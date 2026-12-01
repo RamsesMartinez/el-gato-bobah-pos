@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alTocarUnaSola, cabeOtra, cantidadDe, esNoAplica, sinNoAplica, sumarUna, type Picks } from './seleccionModificadores';
+import { alTocarUnaSola, cabeOtra, cantidadDe, coincideOpcion, esNoAplica, sinNoAplica, sumarUna, type Picks } from './seleccionModificadores';
 import type { MenuOption } from '../../types/pos';
 
 const salsa = (id: number, maxPerLine = 2): MenuOption =>
@@ -94,5 +94,32 @@ describe('«No aplica» es excluyente con el resto del grupo', () => {
   it('reconoce el nombre sin importar mayúsculas ni acento', () => {
     expect(esNoAplica('no aplicá')).toBe(true);
     expect(esNoAplica('No aplica tocino')).toBe(false);
+  });
+});
+
+// Issue #408 (prueba con usuario nuevo a 1024×600): «Sin aderezo» no apagaba el aderezo que venía
+// marcado y la comanda decía «Catsup · Sin aderezo». «Sin X» es excluyente cuando X es de lo que trata
+// el grupo; «Sin cebolla» en un grupo de ingredientes no lo es (se combina con «Sin tomate»).
+describe('«Sin …» excluyente cuando es la ausencia de lo que ofrece el grupo', () => {
+  const aderezos = [{ id: 1, name: 'Catsup' }, { id: 2, name: 'Queso para nachos' }, { id: 3, name: 'Sin aderezo' }];
+  it('«Sin aderezo» en «Aderezos para papas» apaga los demás, y al revés', () => {
+    expect(sinNoAplica({ 1: 1 }, 3, aderezos, 'Aderezos para papas')).toEqual({});
+    expect(sinNoAplica({ 3: 1 }, 1, aderezos, 'Aderezos para papas')).toEqual({});
+  });
+  it('«Sin salsa» en unas salsas que piden dos ocupa un lugar junto a otra', () => {
+    const salsas = [{ id: 10, name: 'BBQ' }, { id: 12, name: 'Sin salsa' }];
+    expect(sinNoAplica({ 10: 1 }, 12, salsas, 'Salsas', 2)).toEqual({ 10: 1 });
+  });
+  it('«Sin cebolla» en «Ingredientes» se combina con lo demás', () => {
+    const ingredientes = [{ id: 7, name: 'Sin cebolla' }, { id: 8, name: 'Sin tomate' }];
+    expect(sinNoAplica({ 7: 1 }, 8, ingredientes, 'Ingredientes')).toEqual({ 7: 1 });
+  });
+});
+
+// Issue #408: el portal escribe «Mozzarella» y el POS «Mozarella - Ramen»; buscarla no la encontraba.
+describe('buscar una opción con la ortografía del portal', () => {
+  it('ignora letras dobles', () => {
+    expect(coincideOpcion('Mozarella - Ramen', 'Mozzarella')).toBe(true);
+    expect(coincideOpcion('Mozarella - Ramen', 'jamón')).toBe(false);
   });
 });

@@ -20,7 +20,7 @@ import { can } from '../../app/permissions';
 import { adminApi, type AdminModifierOption } from '../../api/admin';
 import { toaster } from '../../components/ui/toaster';
 import { deltaDeLista, desgloseDelta, desglosePrecio, nombreDeLista, precioDeLista } from './precioPlataforma';
-import { alTocarUnaSola, cabeOtra, cantidadDe, sinNoAplica, sumarUna } from './seleccionModificadores';
+import { alTocarUnaSola, cabeOtra, cantidadDe, coincideOpcion, sinNoAplica, sumarUna } from './seleccionModificadores';
 import { combinacionGuardada, completarConLaUltima, guardarCombinacion } from './ultimaCombinacion';
 import { OptionPriceFields } from './OptionPriceFields';
 import { PlatformPriceDialog } from './PlatformPriceDialog';
@@ -213,7 +213,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
       if (g.max === 1) inicial[g.id] = { [preselectOptionId]: 1 };
       else {
         // Sin pasar el máximo: con el grupo lleno, la del buscador entra en lugar de la primera.
-        const grp = sinNoAplica(inicial[g.id] ?? {}, preselectOptionId, g.options);
+        const grp = sinNoAplica(inicial[g.id] ?? {}, preselectOptionId, g.options, g.title, g.min);
         delete grp[preselectOptionId];
         while (Object.values(grp).reduce((a, b) => a + b, 0) >= g.max) delete grp[Number(Object.keys(grp)[0])];
         inicial[g.id] = { ...grp, [preselectOptionId]: 1 };
@@ -243,7 +243,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
   const tocarUnaSola = (gid: number, oid: number, min: number) =>
     setSel((s) => ({ ...s, [gid]: alTocarUnaSola(s[gid] ?? {}, oid, min) }));
 
-  const toggleMulti = (gid: number, oid: number, max: number, opciones: { id: number; name: string }[]) =>
+  const toggleMulti = (gid: number, oid: number, max: number, opciones: { id: number; name: string }[], grupo: string, min: number) =>
     setSel((s) => {
       let grp = { ...(s[gid] ?? {}) };
       if (grp[oid]) {
@@ -251,7 +251,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
         delete pickOrder.current[okey(gid, oid)];
       } else {
         // «No aplica» y otra del mismo grupo no van juntas (spec 100, FR-018).
-        grp = sinNoAplica(grp, oid, opciones);
+        grp = sinNoAplica(grp, oid, opciones, grupo, min);
         // al tope: FIFO — expulsa la más antigua para que el nuevo pick entre en un solo toque.
         if (Object.values(grp).reduce((a, b) => a + b, 0) >= max) {
           let oldest: number | null = null, min = Infinity;
@@ -311,7 +311,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
   const q = normalize(optQuery);
   const showSearch = product.groups.reduce((n, g) => n + g.options.length, 0) > SEARCH_THRESHOLD;
   const visibleOptions = (g: MenuGroup) =>
-    optsOf(g).filter((o) => !hiddenIds.has(o.id) && (!q || normalize(o.name).includes(q)));
+    optsOf(g).filter((o) => !hiddenIds.has(o.id) && (!q || coincideOpcion(o.name, optQuery)));
 
   const confirm = () => {
     const modifiers: TicketModifier[] = [];
@@ -361,7 +361,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
             borderRightRadius={repetible ? 0 : undefined}
             onClick={() => {
               if (suppressClick.current) { suppressClick.current = false; return; } // fue long-press
-              if (single) tocarUnaSola(g.id, o.id, g.min); else toggleMulti(g.id, o.id, g.max, g.options);
+              if (single) tocarUnaSola(g.id, o.id, g.min); else toggleMulti(g.id, o.id, g.max, g.options, g.title, g.min);
             }}
             {...manageHandlers(o)}
           >

@@ -167,3 +167,23 @@ func TestIsNotApplicableOption(t *testing.T) {
 }
 
 var _ = decimal.Zero
+
+// Issue #408: «Sin aderezo» es excluyente en un grupo de aderezos; «Sin cebolla» no en uno de ingredientes.
+func TestExclusiveOptionByGroup(t *testing.T) {
+	cases := []struct {
+		name, group string
+		min         int
+		want        bool
+	}{
+		{"No aplica", "Ingrediente extra", 1, true},
+		{"Sin aderezo", "Aderezos para papas", 1, true},
+		{"Sin cebolla", "Ingredientes", 0, false},
+		{"Catsup", "Aderezos para papas", 1, false},
+		{"Sin salsa", "Salsas", 2, false},
+	}
+	for _, c := range cases {
+		if got := IsExclusiveOption(c.name, c.group, c.min); got != c.want {
+			t.Errorf("IsExclusiveOption(%q, %q) = %v, quiere %v", c.name, c.group, got, c.want)
+		}
+	}
+}
