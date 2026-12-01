@@ -416,6 +416,17 @@ test('un pedido de plataforma no se divide: solo se cobra completo', async () =>
   expect(screen.queryByRole('button', { name: 'Dividir' })).toBeNull();
 });
 
+// Spec 100, FR-022: la propina de un pedido de plataforma no pasa por la caja: la cobra la plataforma.
+// Medido el 2026-12-01: el cobro de Uber y de DiDi ofrecía propina del 10, 15 y 20 %.
+test('un pedido de plataforma no ofrece propina', async () => {
+  paymentMethods.mockResolvedValue({ items: [...metodos, { id: 9, name: 'Uber Eats', kind: 'plataforma', deliveryPlatformId: 3 }] });
+  order.mockResolvedValue({ ...pedido({ deliveryPlatformId: 3 }), lines: [], payments: [], canSplit: false });
+  pinta(<CobrarSheet pantalla="pos" order={pedido({ deliveryPlatformId: 3 })} onClose={() => {}} onCobrado={() => {}} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
+  expect(screen.queryByText('Propina')).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Otra propina' })).toBeNull();
+});
+
 // US4 AS2 / caso 11: cerrar la hoja sin cobrar no cancela nada. La cuenta sigue en la fila tal
 // como quedó (en cocina, si «Enviar y cobrar» la mandó).
 test('cerrar la hoja sin cobrar solo la cierra: no cobra ni cancela nada', async () => {

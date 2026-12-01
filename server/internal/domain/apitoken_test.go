@@ -197,6 +197,9 @@ func TestIdempotencyArgsHashIncludesTheTool(t *testing.T) {
 var screenWritesWithoutPermission = map[string]bool{
 	"order_draft_create": true, "order_draft_send": true, "order_draft_discard": true,
 	"order_deliver": true, "order_discount_set": true, "order_pay": true,
+	// Spec 100: sin pagos, cambiar el aderezo de un pedido es la misma captura que levantarlo; con pagos
+	// el servicio exige orders.correct_charges (la condición solo se sabe con el pedido bloqueado).
+	"order_line_modifiers_set": true,
 }
 
 func TestMCPToolCatalog(t *testing.T) {
@@ -234,9 +237,10 @@ func TestMCPToolCatalog(t *testing.T) {
 	}
 	// 094 suma warehouses_list y stock_transfers_list (lecturas) y stock_transfer (escritura); además
 	// order_line_cancel (escritura). 099 suma ingredient_expected_waste_set, category_create y
-	// category_update (escrituras).
-	if len(seen) != 89 || writes != 53 {
-		t.Fatalf("el contrato tiene 89 herramientas y 53 escrituras (099); hay %d y %d", len(seen), writes)
+	// category_update (escrituras). 100 suma order_charge_correct, order_line_modifiers_set y
+	// order_platform_ref_set (escrituras).
+	if len(seen) != 92 || writes != 56 {
+		t.Fatalf("el contrato tiene 92 herramientas y 56 escrituras (100); hay %d y %d", len(seen), writes)
 	}
 	// Las de la 073, con el alcance y el permiso de contracts/mcp-tools.md.
 	for name, want := range map[string]MCPTool{

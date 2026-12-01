@@ -7,11 +7,13 @@
 -- conflict`: esos choques son de otra cuenta, y tienen que llegar como 23505 para resolverse.
 insert into order_drafts (id, order_id, folio_name, folio_scheme, service_type, customer_name,
                           delivery_platform_id, platform_order_ref, delivery_fee, discount_amount,
-                          discount_percent, discount_set_by, platform_ref_set_by, opened_by)
+                          discount_percent, discount_set_by, platform_ref_set_by, opened_by,
+                          platform_portal_total, discount_absorbed_by)
 values (@id, sqlc.narg('order_id'), sqlc.narg('folio_name'), sqlc.narg('folio_scheme'), @service_type,
         sqlc.narg('customer_name'), sqlc.narg('delivery_platform_id'), sqlc.narg('platform_order_ref'),
         @delivery_fee, sqlc.narg('discount_amount'), sqlc.narg('discount_percent'),
-        sqlc.narg('discount_set_by'), sqlc.narg('platform_ref_set_by'), @opened_by)
+        sqlc.narg('discount_set_by'), sqlc.narg('platform_ref_set_by'), @opened_by,
+        sqlc.narg('platform_portal_total'), sqlc.narg('discount_absorbed_by'))
 on conflict (id) do nothing;
 
 -- name: GetDraft :one
@@ -77,6 +79,9 @@ set service_type = @service_type, customer_name = sqlc.narg('customer_name'),
     delivery_fee = @delivery_fee, discount_amount = sqlc.narg('discount_amount'),
     discount_percent = sqlc.narg('discount_percent'), discount_set_by = sqlc.narg('discount_set_by'),
     platform_ref_set_by = sqlc.narg('platform_ref_set_by'),
+    -- Spec 100: el total del portal y quién absorbe el descuento. Los limpia la misma escritura que
+    -- quita la plataforma o el descuento (applyHeader), no un check: la API anterior no los nombra.
+    platform_portal_total = sqlc.narg('platform_portal_total'), discount_absorbed_by = sqlc.narg('discount_absorbed_by'),
     header_version = header_version + 1, version = version + 1, updated_at = now()
 where id = @id and header_version = @expected_version and status = 'capturando';
 

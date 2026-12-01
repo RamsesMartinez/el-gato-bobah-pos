@@ -83,6 +83,27 @@ func Error(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "CATEGORY_HAS_ACTIVE_CHILDREN"
 	case errors.Is(err, domain.ErrCategoryParentInvalid):
 		status, code = http.StatusUnprocessableEntity, "CATEGORY_PARENT_INVALID"
+	// Corregir lo cobrado de un pedido de plataforma y las opciones de un renglón (spec 100).
+	case errors.Is(err, domain.ErrNotPlatformOrder):
+		status, code = http.StatusConflict, "NOT_PLATFORM_ORDER"
+	case errors.Is(err, domain.ErrOrderHasRefund):
+		status, code = http.StatusConflict, "ORDER_HAS_REFUND"
+	case errors.Is(err, domain.ErrChargeCorrectionNeedsSettled):
+		status, code = http.StatusConflict, "CHARGE_CORRECTION_NEEDS_SETTLED"
+	case errors.Is(err, domain.ErrNoPlatformPayment):
+		status, code = http.StatusConflict, "NO_PLATFORM_PAYMENT"
+	case errors.Is(err, domain.ErrChargeCorrectionSplit):
+		status, code = http.StatusConflict, "CHARGE_CORRECTION_SPLIT"
+	case errors.Is(err, domain.ErrChargeCorrectionTooLarge):
+		status, code = http.StatusConflict, "CHARGE_CORRECTION_TOO_LARGE"
+	case errors.Is(err, domain.ErrClosedShiftCountedMethod):
+		status, code = http.StatusConflict, "CLOSED_SHIFT_COUNTED_METHOD"
+	case errors.Is(err, domain.ErrOrderChanged):
+		status, code = http.StatusConflict, "ORDER_CHANGED"
+	case errors.Is(err, domain.ErrModifiersChangePriceWithPayments):
+		status, code = http.StatusConflict, "MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS"
+	case errors.Is(err, domain.ErrModifierGroupLimits):
+		status, code = http.StatusUnprocessableEntity, "MODIFIER_GROUP_LIMITS"
 	// Fotos del catálogo (spec 091): cada rechazo con su código; la pantalla y el MCP actúan distinto.
 	case errors.Is(err, domain.ErrImageInvalid):
 		status, code = http.StatusUnprocessableEntity, "IMAGE_INVALID"

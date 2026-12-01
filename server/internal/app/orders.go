@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -71,7 +72,11 @@ type CreateOrderCmd struct {
 	// servidor, nunca contra uno que mande el cliente.
 	DiscountAmount  *decimal.Decimal
 	DiscountPercent *decimal.Decimal
-	Lines           []domain.OrderLineInput
+	// PlatformPortalTotal y DiscountAbsorbedBy: lo que dijo el portal y quién paga la promoción, desde la
+	// cuenta en captura (spec 100). Solo en pedidos de plataforma; el absorbente, solo con descuento.
+	PlatformPortalTotal *decimal.Decimal
+	DiscountAbsorbedBy  *string
+	Lines               []domain.OrderLineInput
 	// Payments: 0..N líneas de pago (pago dividido). Vacío = enviar a cocina sin cobrar.
 	// La orden queda "pagada" cuando la suma de amounts cubre el total (ver load()).
 	Payments []PaymentInput
@@ -125,11 +130,17 @@ type OrderView struct {
 	Subtotal         decimal.Decimal `json:"subtotal"`
 	// Discount viaja SIEMPRE, también en cero. Un campo que a veces falta obliga a cada pantalla a
 	// adivinar, y este repo ya pagó esa lección con los arreglos que llegaban como `null`.
-	Discount    decimal.Decimal `json:"discount"`
-	DeliveryFee decimal.Decimal `json:"deliveryFee"`
-	Total       decimal.Decimal `json:"total"`
-	Currency    domain.Currency `json:"currency"`
-	Paid        bool            `json:"paid"`
+	Discount decimal.Decimal `json:"discount"`
+	// DiscountAbsorbedBy: quién pagó el descuento de un pedido de plataforma, «store» o «platform»
+	// (spec 100). Null en un descuento de mostrador, en uno de plataforma que no lo registró y sin
+	// descuento: la pantalla dice «Descuento» y no inventa quién lo pagó.
+	DiscountAbsorbedBy *string `json:"discountAbsorbedBy"`
+	// PlatformPortalTotal: lo que dijo el portal de la plataforma al capturar; null si nadie lo tecleó.
+	PlatformPortalTotal *decimal.Decimal `json:"platformPortalTotal"`
+	DeliveryFee         decimal.Decimal  `json:"deliveryFee"`
+	Total               decimal.Decimal  `json:"total"`
+	Currency            domain.Currency  `json:"currency"`
+	Paid                bool             `json:"paid"`
 	// Outstanding es lo que falta por cobrar. Viaja porque la hoja de cobro lo necesita entre pago
 	// y pago de una cuenta dividida: sin él tendría que restar por su cuenta, y dos
 	// implementaciones de la misma cifra ya dejaron a la barra del POS diciendo $2,141 mientras su
@@ -208,6 +219,9 @@ type OrderLineView struct {
 }
 
 type OrderModView struct {
+	// Group: el grupo de la opción. Distingue «Mozzarella» del grupo incluido de la del grupo de
+	// extras cuando un renglón trae las dos (spec 100, FR-021).
+	Group      string          `json:"group"`
 	Name       string          `json:"name"`
 	Quantity   int             `json:"quantity"`
 	PriceDelta decimal.Decimal `json:"priceDelta"`
@@ -397,24 +411,26 @@ func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *create
 		return 0, err
 	}
 	ord, err := q.CreateOrder(ctx, db.CreateOrderParams{
-		ClientUuid:         cmd.ClientUUID,
-		BusinessDate:       p.bizDate,
-		DailyNumber:        num,
-		ServiceType:        db.ServiceType(cmd.ServiceType),
-		DeliveryPlatformID: cmd.DeliveryPlatformID,
-		CustomerName:       cmd.CustomerName,
-		Notes:              cmd.Notes,
-		RegisterSessionID:  &sessionID,
-		OpenedBy:           cmd.OpenedBy,
-		Subtotal:           built.Subtotal,
-		Total:              built.Total,
-		DeliveryFee:        built.DeliveryFee,
-		FolioName:          strPtr(folioNombre),
-		Status:             db.OrderStatusAbierta,
-		PlatformOrderRef:   folio,
-		PlatformRefSetBy:   rastroDe(folio, authorOr(cmd.PlatformRefSetBy, cmd.OpenedBy)),
-		PlatformRefSetAt:   rastroCuando(folio, s.now()),
-		DiscountTotal:      built.Discount,
+		ClientUuid:          cmd.ClientUUID,
+		BusinessDate:        p.bizDate,
+		DailyNumber:         num,
+		ServiceType:         db.ServiceType(cmd.ServiceType),
+		DeliveryPlatformID:  cmd.DeliveryPlatformID,
+		CustomerName:        cmd.CustomerName,
+		Notes:               cmd.Notes,
+		RegisterSessionID:   &sessionID,
+		OpenedBy:            cmd.OpenedBy,
+		Subtotal:            built.Subtotal,
+		Total:               built.Total,
+		DeliveryFee:         built.DeliveryFee,
+		FolioName:           strPtr(folioNombre),
+		Status:              db.OrderStatusAbierta,
+		PlatformOrderRef:    folio,
+		PlatformRefSetBy:    rastroDe(folio, authorOr(cmd.PlatformRefSetBy, cmd.OpenedBy)),
+		PlatformRefSetAt:    rastroCuando(folio, s.now()),
+		DiscountTotal:       built.Discount,
+		PlatformPortalTotal: platformOnly(cmd.DeliveryPlatformID, cmd.PlatformPortalTotal),
+		DiscountAbsorbedBy:  platformOnly(cmd.DeliveryPlatformID, domain.DiscountAbsorber(cmd.DiscountAbsorbedBy, built.Discount)),
 		// El autor del descuento lo estampa la consulta solo si hubo monto (el check de la
 		// tabla exige esa correspondencia); aquí se manda siempre quien capturó el pedido.
 		DiscountSetBy: authorOr(cmd.DiscountSetBy, cmd.OpenedBy),
@@ -506,10 +522,16 @@ type SetPlatformRefResult struct {
 	Actual   string
 }
 
-func (s *OrdersService) SetPlatformRef(ctx context.Context, id int64, raw string, quien int64) (SetPlatformRefResult, error) {
+// SetPlatformRef escribe o corrige el folio de plataforma. reason es opcional (la pantalla no lo
+// manda); el MCP lo exige, y va a la bitácora (spec 100).
+func (s *OrdersService) SetPlatformRef(ctx context.Context, id int64, raw string, quien int64, reason string) (SetPlatformRefResult, error) {
 	ref, err := domain.NormalizePlatformRef(raw)
 	if err != nil {
 		return SetPlatformRefResult{}, err
+	}
+	why := domain.MotivoLimpio(reason)
+	if utf8.RuneCountInString(why) > domain.MaxMotivo {
+		return SetPlatformRefResult{}, fmt.Errorf("%w: el motivo no puede pasar de %d caracteres", domain.ErrValidation, domain.MaxMotivo)
 	}
 	// Se lee el pedido ANTES de escribir para poder distinguir "no existe en esta empresa" de "no
 	// es de plataforma". El update solo devolvería cero filas en los dos casos, y un 404 sobre un
@@ -538,8 +560,12 @@ func (s *OrdersService) SetPlatformRef(ctx context.Context, id int64, raw string
 		}); err != nil {
 			return err
 		}
+		after := map[string]any{"ref": derefStr(row.PlatformOrderRef)}
+		if why != "" {
+			after["reason"] = why
+		}
 		return auditOrder(ctx, q, "order.platform_ref_set", id, &quien,
-			map[string]any{"ref": derefStr(ord.PlatformOrderRef)}, map[string]any{"ref": derefStr(row.PlatformOrderRef)})
+			map[string]any{"ref": derefStr(ord.PlatformOrderRef)}, after)
 	})
 	if err != nil {
 		return SetPlatformRefResult{}, s.traduceFolioRepetido(ctx, err, &ref, ord.DeliveryPlatformID)
@@ -705,7 +731,7 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 	modsByLine := map[int64][]OrderModView{}
 	for _, m := range mods {
 		modsByLine[m.OrderLineID] = append(modsByLine[m.OrderLineID], OrderModView{
-			Name: m.OptionName, Quantity: int(m.Quantity), PriceDelta: m.PriceDelta,
+			Group: m.GroupTitle, Name: m.OptionName, Quantity: int(m.Quantity), PriceDelta: m.PriceDelta,
 		})
 	}
 	var paid decimal.Decimal
@@ -719,7 +745,9 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 		PlatformOrderRef: o.PlatformOrderRef,
 		CustomerName:     o.CustomerName, Notes: o.Notes,
 		Subtotal: o.Subtotal, Discount: o.DiscountTotal, DeliveryFee: o.DeliveryFee,
-		Total: o.Total, Currency: domain.Currency(o.Currency),
+		DiscountAbsorbedBy:  domain.DiscountAbsorber(o.DiscountAbsorbedBy, o.DiscountTotal),
+		PlatformPortalTotal: o.PlatformPortalTotal,
+		Total:               o.Total, Currency: domain.Currency(o.Currency),
 		Paid:        domain.PedidoSaldado(paid, o.Total),
 		Outstanding: domain.Owed(o.Total, paid, o.WrittenOffAmount),
 		WrittenOff:  o.WrittenOffAmount,
@@ -2033,6 +2061,9 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 		if err := domain.ValidarPropina(o.Total, domain.Round2(cmd.Tip)); err != nil {
 			return err
 		}
+		if err := domain.ValidarPropinaDeCanal(o.PlatformID, domain.Round2(cmd.Tip)); err != nil {
+			return err
+		}
 		// El método se resuelve BAJO RLS y contra la plataforma del pedido, igual que al crearlo:
 		// un método de otra empresa entraría por la llave foránea (sus chequeos saltan RLS) y el
 		// pago desaparecería del corte, dejando un faltante por el monto exacto sin explicación.
@@ -2347,4 +2378,12 @@ func stockLinesOf(built domain.BuiltOrder, rows []db.GetPricedProductsRow, platf
 		}
 	}
 	return out
+}
+
+// platformOnly deja pasar un dato que solo existe en un pedido de plataforma.
+func platformOnly[T any](platformID *int16, v *T) *T {
+	if platformID == nil {
+		return nil
+	}
+	return v
 }

@@ -52,3 +52,20 @@ export function alTocarUnaSola(picks: Picks, optionId: number, minDelGrupo: numb
   if (minDelGrupo === 0 && cantidadDe(picks, optionId) > 0) return {};
   return { [optionId]: 1 };
 }
+
+// esNoAplica reconoce la opción «No aplica» de un grupo por su nombre, como el servidor
+// (domain.IsNotApplicableOption). Aquí se quita cualquier acento y allá solo los de las vocales; con
+// nombres en español es el mismo conjunto.
+export function esNoAplica(nombre: string): boolean {
+  const n = nombre.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  return n === 'no aplica';
+}
+
+// sinNoAplica quita del grupo lo que choca con la opción que se va a agregar: si es «No aplica», todas
+// las demás; si es otra, la «No aplica». No agrega la nueva: eso lo hace quien llama (spec 100, FR-018).
+export function sinNoAplica(picks: Picks, optionId: number, opciones: { id: number; name: string }[]): Picks {
+  const noAplica = new Set(opciones.filter((o) => esNoAplica(o.name)).map((o) => o.id));
+  if (noAplica.size === 0) return picks;
+  const nueva = noAplica.has(optionId);
+  return Object.fromEntries(Object.entries(picks).filter(([id]) => nueva ? Number(id) === optionId : !noAplica.has(Number(id))));
+}

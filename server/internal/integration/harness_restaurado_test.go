@@ -323,6 +323,13 @@ func migrarAbajoHastaErr(t *testing.T, pool *pgxpool.Pool, version int64) error 
 // Una migración nueva cuyo Down se niegue con datos agrega aquí su limpieza, o su razón en
 // guardedDownWithoutCleanup; TestEveryGuardedDownHasItsTestCleanup truena si falta.
 var guardedDownCleanup = map[int64][]string{
+	// La 0131 se niega con totales del portal o absorbentes de descuento guardados, o con un rol al que
+	// una empresa le quitó el permiso 42: en la copia de prueba se ponen en nulo y se borran los ajustes.
+	131: {`update orders set platform_portal_total = null, discount_absorbed_by = null
+	        where platform_portal_total is not null or discount_absorbed_by is not null`,
+		`update order_drafts set platform_portal_total = null, discount_absorbed_by = null
+	        where platform_portal_total is not null or discount_absorbed_by is not null`,
+		`delete from role_permission_overrides where permission_id = 42`},
 	// La 0127 se niega con dos lugares activos del mismo nombre en dos almacenes de una empresa: en la
 	// copia de prueba se archivan los que no son del almacén de venta.
 	127: {`update count_places set archived_at = now() where archived_at is null

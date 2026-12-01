@@ -16,6 +16,8 @@ import type { SwipeHandlers } from '../../hooks/useSwipeDownToClose';
 import { money } from '../../utils/format';
 import type { RenglonNuevo, RenglonPedido, VistaCuenta } from './cuentaEnPantalla';
 import { detalleDeModificadores, puedeCancelarLoQueFalta } from './cuentaEnPantalla';
+import { EncabezadoDePlataforma, PorQueNoCuadra } from './CuadreConPortal';
+import { diferenciaConPortal, leerPortal } from './cuadreConPortal';
 
 // EL TICKET DE LA CUENTA ABIERTA (spec 030, US3–US6; lienzo V2-1, V2-3, X1).
 //
@@ -86,6 +88,20 @@ export function Ticket(props: Props) {
   const [envioMal, setEnvioMal] = useState(false);
   const [capturando, setCapturando] = useState<null | 'cliente' | 'descuento'>(null);
   const [descuentoMal, setDescuentoMal] = useState(false);
+  // La hoja «¿Por qué no cuadra?» (spec 100): abierta desde la diferencia, o desde «Enviar y cobrar»
+  // con diferencia, que entonces ofrece cobrar así.
+  const [cuadre, setCuadre] = useState<null | 'ver' | 'cobrar'>(null);
+  const conPortal = vista.tipo === 'captura' && vista.esPlataforma;
+  // Lo tecleado en el campo del portal antes de que el servidor lo guarde (se guarda al salir del campo,
+  // y el toque en «Enviar y cobrar» llega antes que la respuesta).
+  const [tecleado, setTecleado] = useState<{ cuenta: string | null; texto: string } | null>(null);
+  const portalTecleado = tecleado && tecleado.cuenta === vista.borradorId ? leerPortal(tecleado.texto) : undefined;
+  const portal = portalTecleado !== undefined ? portalTecleado.toFixed(2) : vista.portal;
+  const difPortal = conPortal ? diferenciaConPortal(vista.totalNuevo, portal) : null;
+  const cobrar = () => {
+    if (difPortal !== null && Math.abs(difPortal) >= 0.005) setCuadre('cobrar');
+    else onCobrar();
+  };
 
   const hayNuevo = vista.nuevos.length > 0;
   const noSeVende = vista.noDisponibles.length > 0;
@@ -197,6 +213,13 @@ export function Ticket(props: Props) {
         <LeFalta c={props.liveAccount} onDeliver={props.onDeliver} delivering={props.delivering} />
       )}
 
+      {conPortal && <EncabezadoDePlataforma key={`${vista.borradorId}-${vista.portal}`} vista={vista} onCabecera={onCabecera} onAbrir={() => setCuadre('ver')}
+        onTecleado={(texto) => setTecleado({ cuenta: vista.borradorId, texto })} />}
+      {conPortal && (
+        <PorQueNoCuadra open={cuadre !== null} vista={vista} onCabecera={onCabecera} onClose={() => setCuadre(null)}
+          onCobrarAsi={cuadre === 'cobrar' ? () => { setCuadre(null); onCobrar(); } : undefined} />
+      )}
+
       {capturando === 'cliente' && (
         <CampoCliente inicial={vista.customerName} onListo={(nombre) => {
           onCabecera({ customerName: nombre || null });
@@ -257,19 +280,38 @@ export function Ticket(props: Props) {
           abierto Cobrar se va abajo de la pantalla. */}
       <Box p={3} maxH="60dvh" overflowY="auto" flexShrink={0} data-testid="totales">
         {enCaptura ? (
-          <Flex justify="space-between" align="center" mb={2}>
-            <Text fontSize="lg" fontWeight="600">Total</Text>
-            <VStack gap={0} align="end">
-              {vista.descuentoNuevo > 0 && (
-                <Text fontSize="xs" color="fg.muted">
-                  {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)} de descuento
+          <>
+            {/* La línea del descuento va en su renglón, a todo lo ancho: la de una promoción de
+                plataforma es larga y junto al total aplastaba la palabra «Total». */}
+            {vista.descuentoNuevo > 0 && (
+              <Flex justify="space-between" gap={2} fontSize="sm" color="fg.muted">
+                <Text truncate minW={0}>
+                  {vista.promoAbsorbe
+                    ? `Promoción de ${props.canal ?? 'la plataforma'} · la paga ${vista.promoAbsorbe === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'}`
+                    : 'Descuento'}
                 </Text>
-              )}
+                <Text flexShrink={0}>−{money(vista.descuentoNuevo)}</Text>
+              </Flex>
+            )}
+            <Flex justify="space-between" align="center" mb={2}>
+              <Text fontSize="lg" fontWeight="600">Total</Text>
               <Text fontSize="2xl" fontWeight="800">{money(vista.totalNuevo)}</Text>
-            </VStack>
-          </Flex>
+            </Flex>
+          </>
         ) : (
           <VStack align="stretch" gap={0} mb={2}>
+            {/* El descuento del pedido enviado se sigue viendo: sin él, el pedido parecía más caro que su
+                «Falta» (spec 100, prueba con usuario nuevo). */}
+            {Number(vista.pedido?.discount ?? 0) > 0 && (
+              <Flex justify="space-between" gap={2} fontSize="sm" color="fg.muted">
+                <Text truncate minW={0}>
+                  {vista.pedido?.discountAbsorbedBy
+                    ? `Promoción de ${props.canal ?? 'la plataforma'} · la paga ${vista.pedido.discountAbsorbedBy === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'}`
+                    : 'Descuento'}
+                </Text>
+                <Text flexShrink={0}>−{money(Number(vista.pedido?.discount ?? 0))}</Text>
+              </Flex>
+            )}
             {vista.pagado > 0 && (
               <Flex justify="space-between">
                 <Text fontSize="sm" color="fg.muted">Ya pagado</Text>
@@ -300,7 +342,7 @@ export function Ticket(props: Props) {
         <VStack gap={2} align="stretch" role="group" aria-label="Enviar y cobrar">
           {/* Con algo nuevo el botón LO DICE: cobrar manda primero a cocina (research R-5). */}
           <Button w="100%" size="lg" h="56px" colorPalette="green" fontWeight="800"
-            loading={enviando} disabled={cobrarApagado} onClick={onCobrar}>
+            loading={enviando} disabled={cobrarApagado} onClick={cobrar}>
             {etiquetaCobrar}
           </Button>
           <Button w="100%" size="md" minH="44px" variant="outline" colorPalette="blue"
@@ -348,7 +390,8 @@ function Nuevos({ vista, reselectLineId, onMas, onMenos, onQuitar, onEditLine }:
   return (
     <>
       {vista.nuevos.map((l) => (
-        <HStack key={l.id} py={1} px={1} gap={1} minH="44px" borderBottomWidth="1px" borderColor="border.muted"
+        // flexShrink 0: con más renglones de los que caben, la lista desplaza en vez de aplastarlos (spec 100).
+        <HStack key={l.id} py={1} px={1} gap={1} minH="44px" flexShrink={0} borderBottomWidth="1px" borderColor="border.muted"
           opacity={l.guardando ? 0.6 : 1}
           {...(l.id === reselectLineId ? { borderLeftWidth: '4px', borderLeftColor: 'orange.solid', bg: 'orange.subtle' } : {})}>
           {l.guardando ? (
@@ -391,7 +434,7 @@ function Nuevos({ vista, reselectLineId, onMas, onMenos, onQuitar, onEditLine }:
 function EnCocina({ r, onQuitar }: { r: RenglonPedido; onQuitar: () => void }) {
   const entregado = r.delivered >= r.qty;
   return (
-    <HStack px={2} minH="44px" gap={2} borderBottomWidth="1px" borderColor="border.muted">
+    <HStack px={2} minH="44px" gap={2} flexShrink={0} borderBottomWidth="1px" borderColor="border.muted">
       <Box flex="1" minW={0}>
         <Text fontSize="sm" truncate>{r.qty > 1 ? `${r.name} ×${r.qty}` : r.name}</Text>
         {r.detalle && <Text fontSize="2xs" color="fg.muted" truncate>{r.detalle}</Text>}

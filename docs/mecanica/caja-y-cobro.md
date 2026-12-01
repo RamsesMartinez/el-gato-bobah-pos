@@ -137,3 +137,32 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   `olderDebts`). En modo ancho se abre desde el encabezado «Cuentas (N)» de la columna.
 - **Los canales no crecen con plataforma**: el folio va en el mismo renglón y cómo corregir un
   precio queda detrás de la ayuda.
+
+## Corregir lo cobrado en un pedido de plataforma (spec 100)
+
+- **Es el único camino que cambia un corte cerrado.** `POST /orders/{id}/charge-correction` (y la
+  herramienta `order_charge_correct` del MCP) corrige el precio de renglones y el descuento de un
+  pedido de plataforma ya cobrado, también con su turno cerrado. Ajusta **un** pago: el «en línea» de
+  la plataforma del pedido, el de mayor monto. El efectivo (también el «efectivo» de una plataforma)
+  y la tarjeta no se tocan nunca: si la corrección no cabe en el pago en línea, se rechaza.
+- **La foto del corte se mueve con el pago.** En un turno cerrado, `register_session_totals` del
+  método sube o baja `expected` **y** `declared` por la misma diferencia en la misma transacción:
+  la lista de pagos del turno y su resumen siguen diciendo lo mismo y la diferencia del método no
+  cambia. Se decide con la foto, no con el catálogo de hoy: solo si la fila existe, `declared =
+  expected` y no toca el cajón. Un pago con terminal se rechaza (`session_terminal_counts`).
+- **Candados**: el pedido (`for update`) y luego el turno del pago (`for share`), el orden de
+  `VoidPayment`. Un cierre que corre a la vez termina antes o espera; nunca deja la foto vieja.
+- **La huella es la bitácora** (`order.charge_corrected`, con la fecha de negocio del pedido): el
+  corte cerrado no muestra un renglón de «corrección». El resumen diario ya enviado no se reenvía.
+- Un pago que queda en cero se anula con su registro en `order_payment_voids`, no queda en $0.
+
+## Cambiar las opciones de un renglón ya guardado (spec 100)
+
+- **Reposición neta.** Quitar una opción repone el neto de lo que salió por ella (venta + merma
+  esperada − lo ya repuesto), y `RestockCancelledLine` también es neto desde la 100: cancelar un
+  renglón al que ya se le quitó una opción no la repone dos veces.
+- **Se repone aunque ya haya salido a cocina**, a diferencia de cancelar: la edición corrige lo que
+  se capturó contra lo que se sirvió. Un renglón sin movimientos ligados (anterior a la 0060) no mueve
+  inventario.
+- Con pagos, el cambio no puede mover el precio (`MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS`): eso va por
+  la corrección de lo cobrado. Con pagos pide `orders.correct_charges`; sin pagos, nada (es captura).

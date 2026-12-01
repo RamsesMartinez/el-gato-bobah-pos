@@ -84,7 +84,7 @@ export function olvidarNuevoDePedido(orderId: number): void {
 
 function fotoDeBorrador(d: DraftView): FotoDeCuenta {
   return {
-    nombre: d.folioName ?? '', estado: d.status, falta: Number(d.total),
+    nombre: d.folioName ?? '', estado: d.status, falta: Number(d.total), cobrado: 0,
     renglones: Object.fromEntries((d.lines ?? []).map((l) => [l.id, Number(l.qty)])),
   };
 }
@@ -92,6 +92,7 @@ function fotoDeBorrador(d: DraftView): FotoDeCuenta {
 function fotoDePedido(o: OrderView): FotoDeCuenta {
   return {
     nombre: o.folioName, estado: o.status, falta: Number(o.outstanding),
+    cobrado: (o.payments ?? []).filter((p) => !p.voided).reduce((s, p) => s + Number(p.amount), 0),
     renglones: Object.fromEntries((o.lines ?? []).filter((l) => !l.cancelled && l.id !== undefined)
       .map((l) => [String(l.id), Number(l.quantity)])),
   };

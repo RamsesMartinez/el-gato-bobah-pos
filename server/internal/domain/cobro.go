@@ -103,3 +103,13 @@ func ValidarPropina(total, propina decimal.Decimal) error {
 	}
 	return nil
 }
+
+// ValidarPropinaDeCanal rechaza la propina en un pedido de plataforma (spec 100, FR-022): la cobra la
+// plataforma y no pasa por la caja; registrada aquí, entraría al esperado del corte como dinero que el
+// turno nunca tuvo.
+func ValidarPropinaDeCanal(plataforma *int16, propina decimal.Decimal) error {
+	if plataforma != nil && propina.IsPositive() {
+		return fmt.Errorf("%w: un pedido de plataforma no lleva propina en la caja", ErrValidation)
+	}
+	return nil
+}

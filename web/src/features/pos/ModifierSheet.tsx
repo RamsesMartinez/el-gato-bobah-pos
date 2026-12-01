@@ -20,7 +20,7 @@ import { can } from '../../app/permissions';
 import { adminApi, type AdminModifierOption } from '../../api/admin';
 import { toaster } from '../../components/ui/toaster';
 import { deltaDeLista, desgloseDelta, desglosePrecio, nombreDeLista, precioDeLista } from './precioPlataforma';
-import { alTocarUnaSola, cabeOtra, cantidadDe, sumarUna } from './seleccionModificadores';
+import { alTocarUnaSola, cabeOtra, cantidadDe, sinNoAplica, sumarUna } from './seleccionModificadores';
 import { combinacionGuardada, completarConLaUltima, guardarCombinacion } from './ultimaCombinacion';
 import { OptionPriceFields } from './OptionPriceFields';
 import { PlatformPriceDialog } from './PlatformPriceDialog';
@@ -32,6 +32,9 @@ interface Props {
   lista: number | null;
   isOpen: boolean;
   initialModifiers?: TicketModifier[];
+  // preselectOptionId: la opción por la que se encontró el producto en el buscador («Nutella» en «Arma
+  // tu Crepa», spec 100): abre ya elegida, encima del pre-marcado.
+  preselectOptionId?: number;
   initialNotes?: string;
   optionRanks?: Record<string, RankedOption[]>; // grupo(id) → opciones rankeadas (con %) por contexto
   onClose: () => void;
@@ -43,7 +46,7 @@ type Sel = Record<number, Record<number, number>>;
 
 const SEARCH_THRESHOLD = 12; // muestra el buscador de opciones si hay más de esto
 
-export function ModifierSheet({ product, lista, isOpen, initialModifiers, initialNotes, optionRanks, onClose, onConfirm }: Props) {
+export function ModifierSheet({ product, lista, isOpen, initialModifiers, initialNotes, preselectOptionId, optionRanks, onClose, onConfirm }: Props) {
   const [sel, setSel] = useState<Sel>({});
   const [notes, setNotes] = useState('');
   const [qty, setQty] = useState(1);
@@ -204,7 +207,19 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
     // Lo que el pre-marcado por historial no alcanzó a cubrir lo completa la última combinación de
     // ESTA tableta. Rompe el círculo: sin ventas capturadas no hay ranking, y sin ranking capturar
     // cuesta los taps que hacen que no se capture.
-    setSel(completarConLaUltima(s, combinacionGuardada(product.id), product.groups));
+    const inicial = completarConLaUltima(s, combinacionGuardada(product.id), product.groups);
+    const g = preselectOptionId === undefined ? undefined : product.groups.find((x) => x.options.some((o) => o.id === preselectOptionId));
+    if (g && preselectOptionId !== undefined) {
+      if (g.max === 1) inicial[g.id] = { [preselectOptionId]: 1 };
+      else {
+        // Sin pasar el máximo: con el grupo lleno, la del buscador entra en lugar de la primera.
+        const grp = sinNoAplica(inicial[g.id] ?? {}, preselectOptionId, g.options);
+        delete grp[preselectOptionId];
+        while (Object.values(grp).reduce((a, b) => a + b, 0) >= g.max) delete grp[Number(Object.keys(grp)[0])];
+        inicial[g.id] = { ...grp, [preselectOptionId]: 1 };
+      }
+    }
+    setSel(inicial);
     setNotes(initialNotes ?? '');
     setQty(1);
     setOptQuery('');
@@ -228,13 +243,15 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
   const tocarUnaSola = (gid: number, oid: number, min: number) =>
     setSel((s) => ({ ...s, [gid]: alTocarUnaSola(s[gid] ?? {}, oid, min) }));
 
-  const toggleMulti = (gid: number, oid: number, max: number) =>
+  const toggleMulti = (gid: number, oid: number, max: number, opciones: { id: number; name: string }[]) =>
     setSel((s) => {
-      const grp = { ...(s[gid] ?? {}) };
+      let grp = { ...(s[gid] ?? {}) };
       if (grp[oid]) {
         delete grp[oid];
         delete pickOrder.current[okey(gid, oid)];
       } else {
+        // «No aplica» y otra del mismo grupo no van juntas (spec 100, FR-018).
+        grp = sinNoAplica(grp, oid, opciones);
         // al tope: FIFO — expulsa la más antigua para que el nuevo pick entre en un solo toque.
         if (Object.values(grp).reduce((a, b) => a + b, 0) >= max) {
           let oldest: number | null = null, min = Infinity;
@@ -344,7 +361,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
             borderRightRadius={repetible ? 0 : undefined}
             onClick={() => {
               if (suppressClick.current) { suppressClick.current = false; return; } // fue long-press
-              if (single) tocarUnaSola(g.id, o.id, g.min); else toggleMulti(g.id, o.id, g.max);
+              if (single) tocarUnaSola(g.id, o.id, g.min); else toggleMulti(g.id, o.id, g.max, g.options);
             }}
             {...manageHandlers(o)}
           >
@@ -485,13 +502,13 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
             <HStack mt={2} px={3} borderWidth="1px" borderRadius="lg" bg="bg.subtle">
               <LuSearch />
               <Input
-                variant="flushed" border="none" placeholder="Buscar opción…"
+                variant="flushed" border="none" minH="44px" placeholder="Buscar opción…" aria-label="Buscar opción"
                 value={optQuery} onChange={(e) => setOptQuery(e.target.value)}
               />
             </HStack>
           )}
           {canManage && (
-            <Button mt={2} size="sm" variant={showInactive ? 'solid' : 'outline'}
+            <Button mt={2} size="sm" minH="44px" variant={showInactive ? 'solid' : 'outline'}
               colorPalette={showInactive ? 'orange' : 'gray'} onClick={() => setShowInactive((v) => !v)}>
               <LuArchiveRestore /> {showInactive ? 'Ocultar archivadas' : 'Ver archivadas'}
             </Button>

@@ -245,7 +245,7 @@ func TestCorregirElFolioNoMueveNingunaCifra(t *testing.T) {
 	antes := foto()
 
 	orders := app.NewOrdersService(st, clock)
-	if _, err := orders.SetPlatformRef(ctx, pedido, "  UBER-CORREGIDO-1  ", quienSea(t, st, defaultCompanyID)); err != nil {
+	if _, err := orders.SetPlatformRef(ctx, pedido, "  UBER-CORREGIDO-1  ", quienSea(t, st, defaultCompanyID), ""); err != nil {
 		t.Fatalf("SetPlatformRef: %v", err)
 	}
 
@@ -340,7 +340,7 @@ func TestElFolioDeOtraEmpresaNoSeAlcanza(t *testing.T) {
 	}
 	defer release()
 
-	_, err = app.NewOrdersService(st, clock).SetPlatformRef(tenantCtx, ord.ID, "UBER-AJENO-1", cajeroB)
+	_, err = app.NewOrdersService(st, clock).SetPlatformRef(tenantCtx, ord.ID, "UBER-AJENO-1", cajeroB, "")
 	if !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("la empresa B alcanzó el pedido de la A (err=%v): tiene que ser NO ENCONTRADO, y no "+
 			"un 'sin permisos' — decir que no tiene permiso confirmaría que ese pedido existe", err)

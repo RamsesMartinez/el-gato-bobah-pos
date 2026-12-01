@@ -37,7 +37,7 @@ import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import { money } from '../../utils/format';
 import { TicketPreview } from '../../shared/tickets/TicketPreview';
 import { AutoPrintTicket, KitchenTicket } from '../../shared/tickets/AutoPrintTicket';
-import { aliasCoincidente, buscarProductos } from './buscarProducto';
+import { aliasCoincidente, buscarProductos, opcionCoincidente } from './buscarProducto';
 import { CategoryRail, type Selection } from './CategoryRail';
 import { PlatformPicker } from './PlatformPicker';
 import { AvisoSinConexion } from './AvisoSinConexion';
@@ -123,6 +123,8 @@ export function POSPage() {
   // Rechazo por menú viejo: se trae el menú nuevo y, si el producto sigue a la venta con extras, su
   // hoja se reabre con lo actual.
   const [modProduct, setModProduct] = useState<MenuProduct | null>(null);
+  // La opción por la que salió el producto en el buscador (spec 100): la hoja la abre elegida.
+  const [preselect, setPreselect] = useState<number | undefined>(undefined);
   const [editing, setEditing] = useState<RenglonNuevo | null>(null);
   const modSheet = useDisclosure();
   const cuenta = useCuenta({
@@ -491,6 +493,7 @@ export function POSPage() {
     }
     if (p.groups.length > 0) {
       setEditing(null);
+      setPreselect(search.trim() ? opcionCoincidente(p, search) : undefined);
       setModProduct(p);
       modSheet.onOpen();
     } else {
@@ -810,7 +813,8 @@ export function POSPage() {
         optionRanks={modProduct ? modifierDefaults?.[String(modProduct.id)] : undefined}
         initialModifiers={editing && modProduct ? modificadoresDe(editing, modProduct) : undefined}
         initialNotes={editing?.notes || undefined}
-        onClose={() => { modSheet.onClose(); setEditing(null); setModProduct(null); }}
+        preselectOptionId={editing ? undefined : preselect}
+        onClose={() => { modSheet.onClose(); setEditing(null); setModProduct(null); setPreselect(undefined); }}
         onConfirm={confirmModifiers}
       />
 

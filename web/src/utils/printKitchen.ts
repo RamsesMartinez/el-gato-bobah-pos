@@ -1,3 +1,4 @@
+import { nombresDeOpciones } from './nombresDeOpciones';
 import type { ReceiptOrder } from '../types/pos';
 import { soloHora } from './horaDelNegocio';
 import { DEFAULT_TIMEZONE } from './zonaPorDefecto';
@@ -58,8 +59,9 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
 
   const lineas = aImprimir
     .map((l) => {
+      const nombres = nombresDeOpciones(l.modifiers ?? []);
       const mods = (l.modifiers ?? [])
-        .map((m) => `<div class="mod">+ ${esc(m.name)}${m.quantity > 1 ? ` x${m.quantity}` : ''}</div>`)
+        .map((m, i) => `<div class="mod">+ ${esc(nombres[i])}${m.quantity > 1 ? ` x${m.quantity}` : ''}</div>`)
         .join('');
       const nota = l.notes ? `<div class="nota">${esc(l.notes)}</div>` : '';
       return `<div class="linea"><div class="prod">${l.quantity}x ${esc(l.productName)}</div>${mods}${nota}</div>`;

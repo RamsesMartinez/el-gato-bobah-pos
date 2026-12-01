@@ -665,8 +665,9 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
 
             {mode === 'none' && methodsBlock}
 
-            {/* Propina. El porcentaje es de lo que se cobra AHORA, no del total del pedido. */}
-            {metodo !== null && v.monto > 0 && (
+            {/* Propina. El porcentaje es de lo que se cobra AHORA, no del total del pedido. Un pedido de
+                plataforma no la ofrece: esa propina la cobra la plataforma, no pasa por la caja. */}
+            {metodo !== null && v.monto > 0 && plataforma === null && (
               // La etiqueta a la izquierda y no encima: a 600 px cada renglón de alto cuenta.
               <HStack align="center" gap={3}>
                 <Text fontSize="sm" fontWeight="600" w="84px" flexShrink={0}>Propina</Text>

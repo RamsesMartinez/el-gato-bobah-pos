@@ -12,7 +12,7 @@ export function SearchBar({ value, onChange }: Props) {
       startElement={<LuSearch color="fg.subtle" />}
       endElement={
         value ? (
-          <IconButton aria-label="Limpiar" size="sm" variant="ghost" onClick={() => onChange('')}>
+          <IconButton aria-label="Limpiar" size="sm" minW="44px" minH="44px" variant="ghost" onClick={() => onChange('')}>
             <LuX />
           </IconButton>
         ) : undefined
