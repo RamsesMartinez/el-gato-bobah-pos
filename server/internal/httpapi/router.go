@@ -331,6 +331,13 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// empresa. Tope por usuario porque es una escritura de dinero.
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsVoid), rateLimitUser(h.splitWrites)).
 						Post("/{id}/payments/{paymentId}/void", h.VoidOrderPayment)
+					// Corregir lo cobrado en un pedido de plataforma (spec 100): mueve un pago ya cobrado y, con
+					// el turno cerrado, la foto de su corte. Permiso propio (solo el sugerido de administración)
+					// también en la vista previa, que corre la operación entera. Tope por usuario.
+					r.With(RequirePermission(h.permissions, domain.PermOrdersCorrectCharges), rateLimitUser(h.splitWrites)).
+						Post("/{id}/charge-correction/preview", h.PreviewChargeCorrection)
+					r.With(RequirePermission(h.permissions, domain.PermOrdersCorrectCharges), rateLimitUser(h.splitWrites)).
+						Post("/{id}/charge-correction", h.CorrectCharge)
 					// Corregir en qué terminal se cobró (spec 036): mueve dinero entre terminales del corte.
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsChangeTerminal), rateLimitUser(h.splitWrites)).
 						Post("/{id}/payments/{paymentId}/terminal", h.ChangePaymentTerminal)

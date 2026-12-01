@@ -40,6 +40,10 @@ var auditActions = []struct {
 	{"order.cancelled", AuditGroupCancel},
 	{"order.discount_set", AuditGroupMoney},
 	{"order.platform_ref_set", AuditGroupMoney},
+	// Spec 100: corregir lo cobrado de un pedido de plataforma (también en un turno cerrado) y cambiar
+	// las opciones de un renglón ya guardado. Mueven dinero o inventario de un pedido que ya existía.
+	{"order.charge_corrected", AuditGroupMoney},
+	{"order.line_modifiers_changed", AuditGroupMoney},
 	{"payment.charged", AuditGroupMoney},
 	{"payment.voided", AuditGroupCancel},
 	{"payment.refunded", AuditGroupCancel},

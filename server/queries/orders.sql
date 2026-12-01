@@ -300,6 +300,9 @@ for update;
 -- ruidoso en Postgres en vez de dejar un autor colgado de un descuento que ya no existe.
 update orders o
 set discount_total = @descuento,
+    -- Un descuento puesto así es de mostrador (spec 100): si el pedido traía una promoción con quién
+    -- la absorbe, deja de serlo.
+    discount_absorbed_by = null,
     discount_set_by = case when @descuento::numeric > 0 then @quien::bigint end,
     discount_set_at = case when @descuento::numeric > 0 then now() end,
     total = greatest(o.subtotal - @descuento::numeric, 0) + o.delivery_fee,
@@ -923,3 +926,72 @@ select op.card_terminal_name
   join payment_methods pm on pm.id = op.payment_method_id
  where op.order_id = $1 and pm.kind = 'tarjeta'
  order by op.id;
+
+-- CORREGIR LO COBRADO EN UN PEDIDO DE PLATAFORMA (spec 100).
+
+-- name: LockOrderForChargeCorrection :one
+-- El pedido a corregir, bloqueado: el mismo candado que toman cobrar y devolver, antes de leer pagos.
+select id, status::text as status, delivery_platform_id, subtotal, discount_total, delivery_fee, total,
+       refund_amount, discount_absorbed_by, business_date, updated_at
+from orders where id = $1
+for update;
+
+-- name: ListLinesForChargeCorrection :many
+select id, quantity, unit_price, modifiers_total, line_total
+from order_lines where order_id = $1 and cancelled_at is null
+order by id;
+
+-- name: ListPaymentsForChargeCorrection :many
+-- Los pagos vivos con lo que decide si se pueden ajustar: de qué plataforma es el método, si toca el
+-- cajón, si tiene terminal, si cubre renglones o es parte de una cuenta repartida, y su turno.
+select p.id, p.payment_method_id, p.amount, p.tip_amount, p.register_session_id, p.payment_number,
+       p.reference, p.received_by, p.created_at, p.client_uuid,
+       pm.name::text as method_name, pm.delivery_platform_id as method_platform_id, pm.affects_cash_drawer,
+       (p.card_terminal_id is not null)::boolean as has_terminal,
+       (p.split_of is not null
+         or exists (select 1 from order_payment_lines pl where pl.order_payment_id = p.id))::boolean as split
+from order_payments p
+join payment_methods pm on pm.id = p.payment_method_id
+where p.order_id = $1
+order by p.id;
+
+-- name: LockSessionMethodTotal :one
+-- La fila de la foto del corte de ese método, bloqueada. Es la que se mueve junto con el pago.
+select expected, declared, affects_cash_drawer
+from register_session_totals
+where session_id = sqlc.arg(session_id) and payment_method_id = sqlc.arg(payment_method_id)
+for update;
+
+-- name: MoveSessionMethodTotal :execrows
+-- Mueve lo esperado y lo declarado del método por la misma diferencia: la lista de pagos del turno y
+-- su foto siguen diciendo lo mismo y la diferencia del método no cambia. Solo para un método que se
+-- declaró igual a lo esperado y no toca el cajón (lo decide domain.ChargeCorrection con la foto).
+update register_session_totals
+set expected = expected + sqlc.arg(delta)::numeric,
+    declared = declared + sqlc.arg(delta)::numeric
+where session_id = sqlc.arg(session_id) and payment_method_id = sqlc.arg(payment_method_id)
+  and declared = expected and not affects_cash_drawer;
+
+-- name: UpdateOrderPaymentAmount :exec
+update order_payments set amount = sqlc.arg(amount) where id = sqlc.arg(id);
+
+-- name: UpdateOrderLinePrice :exec
+update order_lines set unit_price = sqlc.arg(unit_price), line_total = sqlc.arg(line_total)
+where id = sqlc.arg(id) and order_id = sqlc.arg(order_id);
+
+-- name: SetOrderDiscountCorrected :exec
+-- El descuento de una corrección de lo cobrado, con quién lo absorbe. El total se recalcula después
+-- desde los renglones (RecalcOrderTotals), en la misma transacción.
+update orders
+set discount_total = sqlc.arg(discount),
+    discount_absorbed_by = sqlc.narg(absorbed_by),
+    discount_set_by = case when sqlc.arg(discount)::numeric > 0 then sqlc.arg(actor)::bigint end,
+    discount_set_at = case when sqlc.arg(discount)::numeric > 0 then now() end,
+    updated_at = now()
+where id = sqlc.arg(id);
+
+-- name: OrderPaymentsVersion :one
+-- Resumen de los pagos vivos: cobrar o anular escribe order_payments sin tocar orders.updated_at, así
+-- que la versión de una vista previa lo incluye (FR-014).
+select count(*)::bigint as n, coalesce(max(id), 0)::bigint as last_id, coalesce(sum(amount), 0)::numeric as total
+from order_payments where order_id = $1;

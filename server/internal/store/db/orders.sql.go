@@ -1691,6 +1691,46 @@ func (q *Queries) ListLineSaleMovements(ctx context.Context, orderLineID *int64)
 	return items, nil
 }
 
+const listLinesForChargeCorrection = `-- name: ListLinesForChargeCorrection :many
+select id, quantity, unit_price, modifiers_total, line_total
+from order_lines where order_id = $1 and cancelled_at is null
+order by id
+`
+
+type ListLinesForChargeCorrectionRow struct {
+	ID             int64           `json:"id"`
+	Quantity       decimal.Decimal `json:"quantity"`
+	UnitPrice      decimal.Decimal `json:"unit_price"`
+	ModifiersTotal decimal.Decimal `json:"modifiers_total"`
+	LineTotal      decimal.Decimal `json:"line_total"`
+}
+
+func (q *Queries) ListLinesForChargeCorrection(ctx context.Context, orderID int64) ([]ListLinesForChargeCorrectionRow, error) {
+	rows, err := q.db.Query(ctx, listLinesForChargeCorrection, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLinesForChargeCorrectionRow{}
+	for rows.Next() {
+		var i ListLinesForChargeCorrectionRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Quantity,
+			&i.UnitPrice,
+			&i.ModifiersTotal,
+			&i.LineTotal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLinesForDelivery = `-- name: ListLinesForDelivery :many
 select id, quantity, delivered_qty, cancelled_at
 from order_lines
@@ -2389,6 +2429,75 @@ func (q *Queries) ListPaidQtyForOrders(ctx context.Context, orderIds []int64) ([
 	return items, nil
 }
 
+const listPaymentsForChargeCorrection = `-- name: ListPaymentsForChargeCorrection :many
+select p.id, p.payment_method_id, p.amount, p.tip_amount, p.register_session_id, p.payment_number,
+       p.reference, p.received_by, p.created_at, p.client_uuid,
+       pm.name::text as method_name, pm.delivery_platform_id as method_platform_id, pm.affects_cash_drawer,
+       (p.card_terminal_id is not null)::boolean as has_terminal,
+       (p.split_of is not null
+         or exists (select 1 from order_payment_lines pl where pl.order_payment_id = p.id))::boolean as split
+from order_payments p
+join payment_methods pm on pm.id = p.payment_method_id
+where p.order_id = $1
+order by p.id
+`
+
+type ListPaymentsForChargeCorrectionRow struct {
+	ID                int64           `json:"id"`
+	PaymentMethodID   int16           `json:"payment_method_id"`
+	Amount            decimal.Decimal `json:"amount"`
+	TipAmount         decimal.Decimal `json:"tip_amount"`
+	RegisterSessionID *int64          `json:"register_session_id"`
+	PaymentNumber     *int16          `json:"payment_number"`
+	Reference         *string         `json:"reference"`
+	ReceivedBy        *int64          `json:"received_by"`
+	CreatedAt         time.Time       `json:"created_at"`
+	ClientUuid        *uuid.UUID      `json:"client_uuid"`
+	MethodName        string          `json:"method_name"`
+	MethodPlatformID  *int16          `json:"method_platform_id"`
+	AffectsCashDrawer bool            `json:"affects_cash_drawer"`
+	HasTerminal       bool            `json:"has_terminal"`
+	Split             bool            `json:"split"`
+}
+
+// Los pagos vivos con lo que decide si se pueden ajustar: de qué plataforma es el método, si toca el
+// cajón, si tiene terminal, si cubre renglones o es parte de una cuenta repartida, y su turno.
+func (q *Queries) ListPaymentsForChargeCorrection(ctx context.Context, orderID int64) ([]ListPaymentsForChargeCorrectionRow, error) {
+	rows, err := q.db.Query(ctx, listPaymentsForChargeCorrection, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPaymentsForChargeCorrectionRow{}
+	for rows.Next() {
+		var i ListPaymentsForChargeCorrectionRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PaymentMethodID,
+			&i.Amount,
+			&i.TipAmount,
+			&i.RegisterSessionID,
+			&i.PaymentNumber,
+			&i.Reference,
+			&i.ReceivedBy,
+			&i.CreatedAt,
+			&i.ClientUuid,
+			&i.MethodName,
+			&i.MethodPlatformID,
+			&i.AffectsCashDrawer,
+			&i.HasTerminal,
+			&i.Split,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRefundedLinesOfOrder = `-- name: ListRefundedLinesOfOrder :many
 select distinct order_line_id::bigint as order_line_id from order_refunds
 where order_id = $1 and order_line_id is not null
@@ -2413,6 +2522,75 @@ func (q *Queries) ListRefundedLinesOfOrder(ctx context.Context, orderID int64) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOrderForChargeCorrection = `-- name: LockOrderForChargeCorrection :one
+
+select id, status::text as status, delivery_platform_id, subtotal, discount_total, delivery_fee, total,
+       refund_amount, discount_absorbed_by, business_date, updated_at
+from orders where id = $1
+for update
+`
+
+type LockOrderForChargeCorrectionRow struct {
+	ID                 int64           `json:"id"`
+	Status             string          `json:"status"`
+	DeliveryPlatformID *int16          `json:"delivery_platform_id"`
+	Subtotal           decimal.Decimal `json:"subtotal"`
+	DiscountTotal      decimal.Decimal `json:"discount_total"`
+	DeliveryFee        decimal.Decimal `json:"delivery_fee"`
+	Total              decimal.Decimal `json:"total"`
+	RefundAmount       decimal.Decimal `json:"refund_amount"`
+	DiscountAbsorbedBy *string         `json:"discount_absorbed_by"`
+	BusinessDate       pgtype.Date     `json:"business_date"`
+	UpdatedAt          time.Time       `json:"updated_at"`
+}
+
+// CORREGIR LO COBRADO EN UN PEDIDO DE PLATAFORMA (spec 100).
+// El pedido a corregir, bloqueado: el mismo candado que toman cobrar y devolver, antes de leer pagos.
+func (q *Queries) LockOrderForChargeCorrection(ctx context.Context, id int64) (LockOrderForChargeCorrectionRow, error) {
+	row := q.db.QueryRow(ctx, lockOrderForChargeCorrection, id)
+	var i LockOrderForChargeCorrectionRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.DeliveryPlatformID,
+		&i.Subtotal,
+		&i.DiscountTotal,
+		&i.DeliveryFee,
+		&i.Total,
+		&i.RefundAmount,
+		&i.DiscountAbsorbedBy,
+		&i.BusinessDate,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockSessionMethodTotal = `-- name: LockSessionMethodTotal :one
+select expected, declared, affects_cash_drawer
+from register_session_totals
+where session_id = $1 and payment_method_id = $2
+for update
+`
+
+type LockSessionMethodTotalParams struct {
+	SessionID       int64 `json:"session_id"`
+	PaymentMethodID int16 `json:"payment_method_id"`
+}
+
+type LockSessionMethodTotalRow struct {
+	Expected          decimal.Decimal `json:"expected"`
+	Declared          decimal.Decimal `json:"declared"`
+	AffectsCashDrawer bool            `json:"affects_cash_drawer"`
+}
+
+// La fila de la foto del corte de ese método, bloqueada. Es la que se mueve junto con el pago.
+func (q *Queries) LockSessionMethodTotal(ctx context.Context, arg LockSessionMethodTotalParams) (LockSessionMethodTotalRow, error) {
+	row := q.db.QueryRow(ctx, lockSessionMethodTotal, arg.SessionID, arg.PaymentMethodID)
+	var i LockSessionMethodTotalRow
+	err := row.Scan(&i.Expected, &i.Declared, &i.AffectsCashDrawer)
+	return i, err
 }
 
 const lockSessionStatusForShare = `-- name: LockSessionStatusForShare :one
@@ -2520,6 +2698,31 @@ func (q *Queries) MoveOrderLineToOrder(ctx context.Context, arg MoveOrderLineToO
 	return err
 }
 
+const moveSessionMethodTotal = `-- name: MoveSessionMethodTotal :execrows
+update register_session_totals
+set expected = expected + $1::numeric,
+    declared = declared + $1::numeric
+where session_id = $2 and payment_method_id = $3
+  and declared = expected and not affects_cash_drawer
+`
+
+type MoveSessionMethodTotalParams struct {
+	Delta           decimal.Decimal `json:"delta"`
+	SessionID       int64           `json:"session_id"`
+	PaymentMethodID int16           `json:"payment_method_id"`
+}
+
+// Mueve lo esperado y lo declarado del método por la misma diferencia: la lista de pagos del turno y
+// su foto siguen diciendo lo mismo y la diferencia del método no cambia. Solo para un método que se
+// declaró igual a lo esperado y no toca el cajón (lo decide domain.ChargeCorrection con la foto).
+func (q *Queries) MoveSessionMethodTotal(ctx context.Context, arg MoveSessionMethodTotalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveSessionMethodTotal, arg.Delta, arg.SessionID, arg.PaymentMethodID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextFolioNumber = `-- name: NextFolioNumber :one
 
 insert into folio_counters (register_session_id, last_number)
@@ -2547,6 +2750,26 @@ func (q *Queries) NextFolioNumber(ctx context.Context, registerSessionID int64) 
 	var last_number int32
 	err := row.Scan(&last_number)
 	return last_number, err
+}
+
+const orderPaymentsVersion = `-- name: OrderPaymentsVersion :one
+select count(*)::bigint as n, coalesce(max(id), 0)::bigint as last_id, coalesce(sum(amount), 0)::numeric as total
+from order_payments where order_id = $1
+`
+
+type OrderPaymentsVersionRow struct {
+	N      int64           `json:"n"`
+	LastID int64           `json:"last_id"`
+	Total  decimal.Decimal `json:"total"`
+}
+
+// Resumen de los pagos vivos: cobrar o anular escribe order_payments sin tocar orders.updated_at, así
+// que la versión de una vista previa lo incluye (FR-014).
+func (q *Queries) OrderPaymentsVersion(ctx context.Context, orderID int64) (OrderPaymentsVersionRow, error) {
+	row := q.db.QueryRow(ctx, orderPaymentsVersion, orderID)
+	var i OrderPaymentsVersionRow
+	err := row.Scan(&i.N, &i.LastID, &i.Total)
+	return i, err
 }
 
 const pedidoNecesitaPreparacion = `-- name: PedidoNecesitaPreparacion :one
@@ -2819,6 +3042,9 @@ func (q *Queries) SetLineComponentQty(ctx context.Context, arg SetLineComponentQ
 const setOrderDiscount = `-- name: SetOrderDiscount :exec
 update orders o
 set discount_total = $2,
+    -- Un descuento puesto así es de mostrador (spec 100): si el pedido traía una promoción con quién
+    -- la absorbe, deja de serlo.
+    discount_absorbed_by = null,
     discount_set_by = case when $2::numeric > 0 then $3::bigint end,
     discount_set_at = case when $2::numeric > 0 then now() end,
     total = greatest(o.subtotal - $2::numeric, 0) + o.delivery_fee,
@@ -2842,6 +3068,35 @@ type SetOrderDiscountParams struct {
 // ruidoso en Postgres en vez de dejar un autor colgado de un descuento que ya no existe.
 func (q *Queries) SetOrderDiscount(ctx context.Context, arg SetOrderDiscountParams) error {
 	_, err := q.db.Exec(ctx, setOrderDiscount, arg.ID, arg.Descuento, arg.Quien)
+	return err
+}
+
+const setOrderDiscountCorrected = `-- name: SetOrderDiscountCorrected :exec
+update orders
+set discount_total = $1,
+    discount_absorbed_by = $2,
+    discount_set_by = case when $1::numeric > 0 then $3::bigint end,
+    discount_set_at = case when $1::numeric > 0 then now() end,
+    updated_at = now()
+where id = $4
+`
+
+type SetOrderDiscountCorrectedParams struct {
+	Discount   decimal.Decimal `json:"discount"`
+	AbsorbedBy *string         `json:"absorbed_by"`
+	Actor      int64           `json:"actor"`
+	ID         int64           `json:"id"`
+}
+
+// El descuento de una corrección de lo cobrado, con quién lo absorbe. El total se recalcula después
+// desde los renglones (RecalcOrderTotals), en la misma transacción.
+func (q *Queries) SetOrderDiscountCorrected(ctx context.Context, arg SetOrderDiscountCorrectedParams) error {
+	_, err := q.db.Exec(ctx, setOrderDiscountCorrected,
+		arg.Discount,
+		arg.AbsorbedBy,
+		arg.Actor,
+		arg.ID,
+	)
 	return err
 }
 
@@ -3087,6 +3342,42 @@ func (q *Queries) SumOrderRefunds(ctx context.Context, arg SumOrderRefundsParams
 	var i SumOrderRefundsRow
 	err := row.Scan(&i.DevueltoTotal, &i.DevueltoDelRenglon)
 	return i, err
+}
+
+const updateOrderLinePrice = `-- name: UpdateOrderLinePrice :exec
+update order_lines set unit_price = $1, line_total = $2
+where id = $3 and order_id = $4
+`
+
+type UpdateOrderLinePriceParams struct {
+	UnitPrice decimal.Decimal `json:"unit_price"`
+	LineTotal decimal.Decimal `json:"line_total"`
+	ID        int64           `json:"id"`
+	OrderID   int64           `json:"order_id"`
+}
+
+func (q *Queries) UpdateOrderLinePrice(ctx context.Context, arg UpdateOrderLinePriceParams) error {
+	_, err := q.db.Exec(ctx, updateOrderLinePrice,
+		arg.UnitPrice,
+		arg.LineTotal,
+		arg.ID,
+		arg.OrderID,
+	)
+	return err
+}
+
+const updateOrderPaymentAmount = `-- name: UpdateOrderPaymentAmount :exec
+update order_payments set amount = $1 where id = $2
+`
+
+type UpdateOrderPaymentAmountParams struct {
+	Amount decimal.Decimal `json:"amount"`
+	ID     int64           `json:"id"`
+}
+
+func (q *Queries) UpdateOrderPaymentAmount(ctx context.Context, arg UpdateOrderPaymentAmountParams) error {
+	_, err := q.db.Exec(ctx, updateOrderPaymentAmount, arg.Amount, arg.ID)
+	return err
 }
 
 const writeOffOrder = `-- name: WriteOffOrder :execrows

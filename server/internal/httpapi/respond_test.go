@@ -617,3 +617,38 @@ func TestErrorCategoryRulesHaveTheirCode(t *testing.T) {
 		})
 	}
 }
+
+// Corregir lo cobrado y las opciones de un renglón (spec 100): cada rechazo lleva su código, porque el
+// MCP le dice al agente de finanzas qué hacer por el código (repetir la vista previa, usar otra
+// herramienta) y con el CONFLICT genérico no sabría cuál.
+func TestErrorChargeCorrectionHasItsCodes(t *testing.T) {
+	cases := []struct {
+		err  error
+		code string
+	}{
+		{domain.ErrNotPlatformOrder, "NOT_PLATFORM_ORDER"},
+		{domain.ErrOrderHasRefund, "ORDER_HAS_REFUND"},
+		{domain.ErrChargeCorrectionNeedsSettled, "CHARGE_CORRECTION_NEEDS_SETTLED"},
+		{domain.ErrNoPlatformPayment, "NO_PLATFORM_PAYMENT"},
+		{domain.ErrChargeCorrectionSplit, "CHARGE_CORRECTION_SPLIT"},
+		{domain.ErrChargeCorrectionTooLarge, "CHARGE_CORRECTION_TOO_LARGE"},
+		{domain.ErrClosedShiftCountedMethod, "CLOSED_SHIFT_COUNTED_METHOD"},
+		{domain.ErrOrderChanged, "ORDER_CHANGED"},
+		{domain.ErrModifiersChangePriceWithPayments, "MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS"},
+	}
+	for _, c := range cases {
+		t.Run(c.code, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			Error(w, c.err)
+			var got struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			_ = json.NewDecoder(w.Body).Decode(&got)
+			if w.Code != http.StatusConflict || got.Error.Code != c.code {
+				t.Fatalf("= %d %q, quiere 409 %q", w.Code, got.Error.Code, c.code)
+			}
+		})
+	}
+}
