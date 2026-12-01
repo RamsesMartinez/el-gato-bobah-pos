@@ -49,10 +49,11 @@ export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir }: {
   const plataforma = nombreDeLista(menu, vista.platformId);
   // Quien lo monta le pone `key` con la cuenta y el total guardado: otra cuenta, u otra tableta que lo
   // cambió, vuelve a montar el campo con lo del servidor.
-  const [texto, setTexto] = useState(vista.portal ?? '');
+  const guardado = vista.portal === null ? '' : Number(vista.portal).toFixed(2);
+  const [texto, setTexto] = useState(guardado);
   const guardar = () => {
     const v = texto.trim() === '' ? null : montoTecleado(texto);
-    if (v === undefined || (v !== null && v < 0)) { setTexto(vista.portal ?? ''); return; }
+    if (v === undefined || (v !== null && v < 0)) { setTexto(guardado); return; }
     const nuevo = v === null ? null : v.toFixed(2);
     if (nuevo !== (vista.portal === null ? null : Number(vista.portal).toFixed(2))) onCabecera({ platformPortalTotal: nuevo });
   };

@@ -83,7 +83,7 @@ description: "Tasks de la 100 — pedidos de plataforma a mano"
 - [X] T036 [US4] «Enviar y cobrar» con diferencia ≠ 0 abre primero la hoja con «Cobrar así, por $X»; cuadrando cobra directo (FR-025). Test.
 - [X] T036b [US4] El detalle del pedido (`GET /orders/{id}` y su pantalla en `web/src/features/sales/` u `orders/`) y la lista de ventas muestran un descuento con absorbente como «Promoción de {plataforma} · la paga la tienda/{plataforma}», distinto del descuento de mostrador; nulo con plataforma y descuento > 0 se muestra «Descuento» sin absorbente (no registrado). Test de componente y de la vista antes del cambio (FR-017, Historia 4 escenario 4).
 - [X] T037 [US4] Subir a 44 px «Limpiar» del buscador, «Buscar opción…» y «Ver archivadas» (medidos en 36–40 px), con su test.
-- [ ] T038 [US4] e2e en `web/e2e/` (capturas a `test-results/` por variable de entorno): capturar el caso de Uber a 1280×854 hasta «Cuadra» sin descuento, corrigiendo el precio desde la hoja; caso con promoción absorbida por la tienda; medir a 1024×600 con 6 renglones (si quedan < 4 visibles, plegar el encabezado a una línea). Cerrar lo que cree.
+- [X] T038 [US4] e2e en `web/e2e/` (capturas a `test-results/` por variable de entorno): capturar el caso de Uber a 1280×854 hasta «Cuadra» sin descuento, corrigiendo el precio desde la hoja; caso con promoción absorbida por la tienda; medir a 1024×600 con 6 renglones (si quedan < 4 visibles, plegar el encabezado a una línea). Cerrar lo que cree.
 
 ## Phase 7: Polish & Cross-Cutting
 

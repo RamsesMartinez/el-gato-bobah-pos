@@ -274,22 +274,22 @@ export function Ticket(props: Props) {
           abierto Cobrar se va abajo de la pantalla. */}
       <Box p={3} maxH="60dvh" overflowY="auto" flexShrink={0} data-testid="totales">
         {enCaptura ? (
-          <Flex justify="space-between" align="center" mb={2}>
-            <Text fontSize="lg" fontWeight="600">Total</Text>
-            <VStack gap={0} align="end">
-              {vista.descuentoNuevo > 0 && (vista.promoAbsorbe ? (
-                <Text fontSize="sm" color="fg.muted">
-                  {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)} promoción de {props.canal ?? 'la plataforma'}
-                  {` (la paga ${vista.promoAbsorbe === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'})`}
-                </Text>
-              ) : (
-                <Text fontSize="xs" color="fg.muted">
-                  {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)} de descuento
-                </Text>
-              ))}
+          <>
+            {/* La línea del descuento va en su renglón, a todo lo ancho: la de una promoción de
+                plataforma es larga y junto al total aplastaba la palabra «Total». */}
+            {vista.descuentoNuevo > 0 && (
+              <Text fontSize="sm" color="fg.muted" textAlign="right">
+                {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)}{' '}
+                {vista.promoAbsorbe
+                  ? `promoción de ${props.canal ?? 'la plataforma'} (la paga ${vista.promoAbsorbe === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'})`
+                  : 'de descuento'}
+              </Text>
+            )}
+            <Flex justify="space-between" align="center" mb={2}>
+              <Text fontSize="lg" fontWeight="600">Total</Text>
               <Text fontSize="2xl" fontWeight="800">{money(vista.totalNuevo)}</Text>
-            </VStack>
-          </Flex>
+            </Flex>
+          </>
         ) : (
           <VStack align="stretch" gap={0} mb={2}>
             {vista.pagado > 0 && (
