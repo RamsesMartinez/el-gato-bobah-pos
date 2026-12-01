@@ -43,6 +43,9 @@ import (
 // noPersonalData son las columnas de texto que pasan intactas a la base de pruebas. El valor dice
 // por qué no llevan datos de una persona.
 var noPersonalData = map[string]string{
+	// Quién absorbió el descuento de un pedido de plataforma (spec 100): «store» o «platform».
+	"orders.discount_absorbed_by":       "quién pagó el descuento: tienda o plataforma, valor de una lista cerrada",
+	"order_drafts.discount_absorbed_by": "quién pagó el descuento: tienda o plataforma, valor de una lista cerrada",
 	// Menú público (097): el nombre de la dirección y el código del QR son públicos por diseño (se
 	// imprimen y se comparten); paleta y plantilla son valores de una lista cerrada.
 	"public_menu_names.name":     "nombre público del menú del negocio",

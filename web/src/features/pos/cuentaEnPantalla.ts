@@ -1,4 +1,6 @@
+import { nombresDeOpciones } from '../../utils/nombresDeOpciones';
 import type {
+  DiscountAbsorbedBy,
   DraftDiscount, DraftModifierView, DraftView, OrderView, ServiceType, TicketModifier,
 } from '../../types/pos';
 import { round2 } from '../../domain/numeros';
@@ -58,6 +60,9 @@ export interface VistaCuenta {
   platformOrderRef: string;
   deliveryFee: string;
   discount: DraftDiscount | null;
+  // Spec 100: el total que dice el portal (texto, como lo guarda el servidor) y quién paga la promoción.
+  portal: string | null;
+  promoAbsorbe: DiscountAbsorbedBy | null;
   nuevos: RenglonNuevo[];
   enCocina: RenglonPedido[];
   pagados: RenglonPedido[];
@@ -97,10 +102,11 @@ function renglonesNuevos(draft: DraftView | undefined, pendientes: Pendiente[]):
   return [...delServidor, ...enVuelo];
 }
 
-export function detalleDeModificadores(mods: Array<{ name: string; quantity?: number; qty?: number }>): string {
-  return mods.map((m) => {
+export function detalleDeModificadores(mods: Array<{ name: string; quantity?: number; qty?: number; priceDelta?: string; group?: string }>): string {
+  const nombres = nombresDeOpciones(mods);
+  return mods.map((m, i) => {
     const n = m.quantity ?? m.qty ?? 1;
-    return n > 1 ? `${m.name} ×${n}` : m.name;
+    return n > 1 ? `${nombres[i]} ×${n}` : nombres[i];
   }).join(' · ');
 }
 
@@ -163,6 +169,8 @@ export function armarVista(args: {
     ...head,
     deliveryFee: draft?.deliveryFee ?? order?.deliveryFee ?? '0.00',
     discount: draft?.discount ?? null,
+    portal: draft?.platformPortalTotal ?? null,
+    promoAbsorbe: draft?.discountAbsorbedBy ?? null,
     nuevos,
     enCocina,
     pagados,

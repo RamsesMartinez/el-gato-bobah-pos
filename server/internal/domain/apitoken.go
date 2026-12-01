@@ -370,8 +370,17 @@ var toolFixByCode = map[string]string{
 	// Las de la 099: categorías del menú. La regla es de domain.CheckCategoryChange.
 	"CATEGORY_NAME_TAKEN": "Usa esa categoría (si está inactiva, reactívala con category_update y active: true) o " +
 		"elige otro nombre.",
-	"CATEGORY_HAS_ACTIVE_PRODUCTS": "Mueve esos productos a otra categoría o desactívalos con product_update, y repite.",
-	"CATEGORY_HAS_ACTIVE_CHILDREN": "Desactiva o mueve primero esas subcategorías con category_update.",
+	"NOT_PLATFORM_ORDER":                   "Esta herramienta es solo para pedidos de plataforma; para uno de mostrador usa order_discount_set antes de cobrar.",
+	"ORDER_HAS_REFUND":                     "El pedido tiene una devolución: no se corrige su cobro. Avísale a la persona.",
+	"CHARGE_CORRECTION_NEEDS_SETTLED":      "El pedido no está saldado: corrígelo con order_discount_set y cóbralo con order_pay.",
+	"NO_PLATFORM_PAYMENT":                  "El pago no es en línea de la plataforma del pedido (es efectivo o tarjeta): no se corrige por aquí.",
+	"CHARGE_CORRECTION_SPLIT":              "El pedido se cobró dividido: no se corrige por aquí. Avísale a la persona.",
+	"CHARGE_CORRECTION_TOO_LARGE":          "El pago en línea de la plataforma no alcanza a absorber la corrección; revisa el monto.",
+	"CLOSED_SHIFT_COUNTED_METHOD":          "En el corte cerrado ese método se contó a mano: no se mueve. Avísale a la persona.",
+	"ORDER_CHANGED":                        "El pedido cambió desde la vista previa: vuelve a pedirla y aplica con su expectedVersion.",
+	"MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS": "El cambio de opciones mueve el precio de un pedido cobrado: corrige el precio con order_charge_correct.",
+	"CATEGORY_HAS_ACTIVE_PRODUCTS":         "Mueve esos productos a otra categoría o desactívalos con product_update, y repite.",
+	"CATEGORY_HAS_ACTIVE_CHILDREN":         "Desactiva o mueve primero esas subcategorías con category_update.",
 	"CATEGORY_PARENT_INVALID": "El padre debe ser una categoría raíz activa y la categoría no debe tener " +
 		"subcategorías; búscalo con categories_list.",
 }
@@ -553,6 +562,15 @@ var mcpTools = []MCPTool{
 	wr("order_line_cancel", "Quita un producto de un pedido aunque figure entregado, SOLO si ningún pago lo cubre "+
 		"(agregado por error a un pedido ya cobrado), con motivo. Un producto pagado se devuelve con order_refund. "+
 		"El pedido debe ser de un turno abierto.", ScopeWriteOrders, PermOrdersCancel),
+	wr("order_charge_correct", "Corrige lo cobrado en un pedido de plataforma ya cobrado, también con el turno cerrado: "+
+		"precio unitario de renglones y descuento de la orden con quién lo absorbe (store o platform), con motivo. Recalcula "+
+		"renglón, total y el pago en línea de esa plataforma; el saldo queda en cero. El efectivo y la tarjeta no se tocan. "+
+		"Aplicar pide el expected_version de la vista previa.", ScopeWriteOrders, PermOrdersCorrectCharges),
+	wr("order_line_modifiers_set", "Cambia las opciones de un renglón ya guardado (aderezo equivocado, cortesía que faltó), "+
+		"con motivo: manda la selección completa nueva. Repone en el almacén lo que salía por las opciones que se van y "+
+		"descuenta las que entran. En un pedido cobrado no puede mover el precio. Aplicar pide el expected_version de la vista previa.",
+		ScopeWriteOrders, ""),
+	wr("order_platform_ref_set", "Escribe o corrige el folio de plataforma de un pedido ya guardado, con motivo.", ScopeWriteOrders, PermOrdersPlatformRef),
 	wr("order_payment_terminal_set", "Corrige en qué terminal se cobró un pago con tarjeta, con motivo.", ScopeWriteOrders, PermPaymentsChangeTerminal),
 	wr("order_refund", "Reembolsa un pedido entregado (todo, un monto o un renglón), con motivo. La vista previa dice "+
 		"cuánto queda por devolver, en qué terminal y si hace falta el folio de la terminal.", ScopeWriteOrders, PermPaymentsVoid),

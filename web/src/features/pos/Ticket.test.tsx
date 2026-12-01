@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider } from '../../components/ui/provider';
 import type { DraftView, OrderView } from '../../types/pos';
 import { armarVista, type Pendiente, type VistaCuenta } from './cuentaEnPantalla';
@@ -65,8 +66,12 @@ beforeEach(() => {
   };
 });
 
+// La cuenta de plataforma lee el menú (los precios de la plataforma para cuadrar con el portal).
+vi.mock('../../hooks/useMenu', () => ({ useMenu: () => ({ data: { products: [], platforms: [{ id: 3, name: 'Uber Eats', markupPct: '0' }], platformPrices: {}, platformModPrices: {} } }) }));
+
 function pinta(v: VistaCuenta, over: Partial<Props> = {}) {
-  return render(<Provider><Ticket vista={v} {...handlers} {...over} /></Provider>);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}><Provider><Ticket vista={v} {...handlers} {...over} /></Provider></QueryClientProvider>);
 }
 
 async function abrirMenu() {
@@ -310,7 +315,10 @@ describe('envío y descuento', () => {
 
   test('un descuento aplicado se ve con el menú cerrado', () => {
     pinta(vista({ draft: draft({ discount: { amount: '20.00' }, discountTotal: '20.00', total: '54.00' }) }));
-    expect(screen.getByText(/\$74 − \$20 de descuento/)).toBeInTheDocument();
+    // Un renglón corto de dos columnas (spec 100): el desglose ya lo dice el Total.
+    const pie = screen.getByTestId('totales');
+    expect(within(pie).getByText('Descuento')).toBeInTheDocument();
+    expect(within(pie).getByText('−$20')).toBeInTheDocument();
   });
 });
 
@@ -518,4 +526,46 @@ describe('lo que le falta a la cuenta abierta', () => {
     render(<Provider><Ticket vista={vista({ draft: draft() })} {...handlers} liveAccount={viva} onDeliver={vi.fn()} /></Provider>);
     expect(screen.queryByTestId('le-falta')).toBeNull();
   });
+});
+
+// Spec 100, FR-024: con más renglones de los que caben, la lista desplaza; ningún renglón se encoge.
+// Medido el 2026-12-01 con el arnés de maquetas: con 14 renglones, cada uno se aplastaba a 44 px y el
+// nombre, las opciones y el precio quedaban uno encima de otro. El `minH` del renglón reemplaza el
+// `min-height: auto` del flex, así que sin `flex-shrink: 0` el contenedor lo encoge en vez de desplazar.
+test('con muchos renglones ninguno se encoge: la lista desplaza', () => {
+  const lines = Array.from({ length: 14 }, (_, i) => ({ id: `l-${i}`, version: 1, productId: i, productName: `Ramen ${i}`, qty: '1',
+    unitPrice: '10.00', modifiers: [], notes: '', lineTotal: '10.00', available: true }));
+  pinta(vista({ draft: draft({ lines }) }));
+  for (const quitar of screen.getAllByRole('button', { name: 'Quitar' })) {
+    const renglon = quitar.parentElement as HTMLElement;
+    expect(getComputedStyle(renglon).flexShrink).toBe('0');
+  }
+});
+
+// Spec 100, FR-025: con el total del portal tecleado y una diferencia, «Enviar y cobrar» enseña primero
+// la diferencia y su causa, con la salida de cobrar así. Cuadrando, cobra directo.
+describe('cobrar una cuenta de plataforma contra el portal', () => {
+  test('con diferencia, primero «¿Por qué no cuadra?»', async () => {
+    pinta(vista({ draft: draft({ platformId: 3, serviceType: 'domicilio', platformPortalTotal: '70.00' }) }), { canal: 'Uber Eats' });
+    await userEvent.click(screen.getByRole('button', { name: /Enviar y cobrar/ }));
+    expect(handlers.onCobrar).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: /Cobrar así, por \$74\.00/ }));
+    expect(handlers.onCobrar).toHaveBeenCalledTimes(1);
+  });
+
+  test('cuadrando cobra directo', async () => {
+    pinta(vista({ draft: draft({ platformId: 3, serviceType: 'domicilio', platformPortalTotal: '74.00' }) }), { canal: 'Uber Eats' });
+    await userEvent.click(screen.getByRole('button', { name: /Enviar y cobrar/ }));
+    expect(handlers.onCobrar).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Prueba con usuario nuevo: después de enviar, la promoción dejaba de verse y el pedido parecía $40
+// más caro de lo que decía «Falta».
+test('la promoción de un pedido enviado se sigue viendo', () => {
+  pinta(vista({ order: pedido({ deliveryPlatformId: 3, discount: '40.00', discountAbsorbedBy: 'store', total: '125.00', outstanding: '125.00' }) }),
+    { canal: 'Didi' });
+  const pie = screen.getByTestId('totales');
+  expect(within(pie).getByText('Promoción de Didi · la paga la tienda')).toBeInTheDocument();
+  expect(within(pie).getByText('−$40')).toBeInTheDocument();
 });

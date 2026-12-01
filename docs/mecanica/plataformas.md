@@ -104,3 +104,18 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   /orders/platform/{id}/accept` y los eventos `platform.order.received`/`platform.order.decided`.
   Siguen esta subida para las tabletas con el front anterior en caché; el front nuevo usa
   `/orders/incoming` y el evento `incoming.changed`.
+
+## Cuadrar la cuenta con el portal (spec 100)
+
+- **El total del portal se guarda** en la cuenta (`order_drafts.platform_portal_total`) y viaja al
+  pedido (`orders.platform_portal_total`). La diferencia la calcula el servidor (`portalDifference`)
+  y la pantalla con la misma cuenta.
+- **Quién paga la promoción** (`discount_absorbed_by`: `store` | `platform`) solo vale con
+  descuento: la base no lo exige (la API anterior a la 0131 baja el descuento sin conocer la
+  columna), así que se lee con `domain.DiscountAbsorber`. **Nulo en un pedido de plataforma con
+  descuento es «no se registró»**, no «la tienda»: nadie lo rellena desde `platform_settlements`.
+- Un descuento puesto sin decir quién lo paga (el del ⋮ de la cuenta, `order_discount_set`) es de
+  mostrador y limpia el absorbente.
+- Corregir un precio desde «¿Por qué no cuadra?» es el mismo `platform_prices.capture` del lápiz y
+  aplica a los pedidos siguientes; con la plataforma conectada (`platformSynced`) el renglón dice
+  «Lo pone {plataforma}» y no se edita.

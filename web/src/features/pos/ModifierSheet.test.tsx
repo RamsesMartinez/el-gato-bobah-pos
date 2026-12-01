@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { Provider } from '../../components/ui/provider';
@@ -385,5 +385,65 @@ describe('archivar opciones se ofrece por permiso', () => {
   it('con menu.configure sí, aunque el rol sea propio', () => {
     pintarCon('', ['menu.configure']);
     expect(screen.getByRole('button', { name: /Ver archivadas/ })).toBeInTheDocument();
+  });
+});
+
+// Spec 100, FR-019: el producto que salió en el buscador por un sabor abre con ese sabor elegido.
+describe('la opción por la que se encontró el producto', () => {
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+
+  it('abre ya elegida', () => {
+    const onConfirm = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'cajero' } as never });
+    render(
+      <QueryClientProvider client={qc}>
+        <Provider>
+          <ModifierSheet product={conCortesia} lista={null} isOpen preselectOptionId={41} onClose={() => {}} onConfirm={onConfirm} />
+        </Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Agregar 1/ }));
+    const elegidas = (onConfirm.mock.calls[0][0] as TicketModifier[]).map((m) => m.optionId);
+    expect(elegidas).toContain(41);
+    expect(elegidas).not.toContain(40);
+  });
+});
+
+// Spec 100: medidos el 2026-12-01 por debajo de 44 px en la captura: «Buscar opción…» (40) y «Ver
+// archivadas» (36). Un control más chico que la yema se toca dos veces y la segunda cae en otra cosa.
+describe('los controles de la hoja miden al menos 44 px', () => {
+  it('buscar opción y ver archivadas', () => {
+    montar(() => {}, { ...producto, groups: [{ ...producto.groups[0], options: Array.from({ length: 30 }, (_, i) => salsa(100 + i, `Salsa ${i}`, 1)) }] } as never);
+    // «Ver archivadas» es de quien configura el menú.
+    act(() => { useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'admin', permissions: ['menu.configure'] } as never }); });
+    for (const el of [screen.getByRole('textbox', { name: 'Buscar opción' }), screen.getByRole('button', { name: /Ver archivadas/ })]) {
+      expect(parseInt(getComputedStyle(el).minHeight, 10)).toBeGreaterThanOrEqual(44);
+    }
+  });
+});
+
+// Revisión de código: el sabor del buscador no puede pasar el máximo del grupo. Con el grupo lleno por
+// la última combinación, entra en lugar de la más vieja.
+describe('la opción del buscador en un grupo lleno', () => {
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+
+  it('no pasa el máximo', () => {
+    const onConfirm = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'cajero' } as never });
+    // Boneless: «Salsas» pide 2 y admite 2; el pre-marcado llena el grupo.
+    localStorage.setItem('pos.ultimaCombinacion', JSON.stringify({ 1: { 7: { 10: 1, 11: 1 } } }));
+    render(
+      <QueryClientProvider client={qc}>
+        <Provider>
+          <ModifierSheet product={producto} lista={null} isOpen preselectOptionId={12} onClose={() => {}} onConfirm={onConfirm} />
+        </Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Agregar 1/ }));
+    const elegidas = (onConfirm.mock.calls[0][0] as TicketModifier[]);
+    expect(elegidas.reduce((n, m) => n + m.qty, 0)).toBeLessThanOrEqual(2);
+    expect(elegidas.map((m) => m.optionId)).toContain(12);
   });
 });

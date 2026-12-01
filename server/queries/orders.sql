@@ -64,7 +64,8 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     customer_name, notes, register_session_id, opened_by, subtotal, total, delivery_fee,
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
-                    discount_total, discount_set_by, discount_set_at, branch_id)
+                    discount_total, discount_set_by, discount_set_at, branch_id,
+                    platform_portal_total, discount_absorbed_by)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         @status, case when @status::order_status = 'entregada' then now() end,
         sqlc.narg('platform_order_ref'), sqlc.narg('platform_ref_set_by'), sqlc.narg('platform_ref_set_at'),
@@ -72,7 +73,9 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         case when @discount_total::numeric > 0 then now() end,
         -- Nulo = la de la caja del turno, o la única de la empresa (trigger de 0076). Solo la manda
         -- el pedido de plataforma, cuya sucursal es la de su tienda.
-        sqlc.narg('branch_id'))
+        sqlc.narg('branch_id'),
+        -- Spec 100: lo que dijo el portal y quién pagó la promoción, desde la cuenta.
+        sqlc.narg('platform_portal_total'), sqlc.narg('discount_absorbed_by'))
 returning *;
 
 -- name: FindOrderByPlatformRef :one
@@ -300,6 +303,9 @@ for update;
 -- ruidoso en Postgres en vez de dejar un autor colgado de un descuento que ya no existe.
 update orders o
 set discount_total = @descuento,
+    -- Un descuento puesto así es de mostrador (spec 100): si el pedido traía una promoción con quién
+    -- la absorbe, deja de serlo.
+    discount_absorbed_by = null,
     discount_set_by = case when @descuento::numeric > 0 then @quien::bigint end,
     discount_set_at = case when @descuento::numeric > 0 then now() end,
     total = greatest(o.subtotal - @descuento::numeric, 0) + o.delivery_fee,
@@ -589,26 +595,35 @@ update order_lines set cancelled_at = now(), cancelled_by = $2, cancel_reason = 
 where id = $1 and cancelled_at is null;
 
 -- name: RestockCancelledLine :exec
--- Repone el insumo de UN renglón, revirtiendo los movimientos que de verdad salieron por él.
+-- Repone el insumo de UN renglón: el NETO de lo que de verdad salió por él menos lo que ya volvió.
 --
 -- Revierte lo registrado y no un recálculo con la receta de HOY: una receta que cambió entre la
 -- venta y la cancelación repondría una cantidad distinta de la que se descontó.
+--
+-- Neto y no la venta (spec 100, FR-027): cambiar las opciones de un renglón ya guardado repone lo de
+-- la opción que sale, y si después se cancela el renglón, invertir toda su venta devolvería esa parte
+-- dos veces. Se suma venta, cancelación y merma esperada por insumo, opción, componente y almacén,
+-- igual que cancelar el pedido completo.
 --
 -- Un renglón anterior a la migración 0060 no tiene movimientos ligados y no repone nada. Es la
 -- decisión: de un movimiento viejo no consta a qué renglón pertenecía, y adivinarlo inventaría
 -- existencias.
 --
--- Al almacén del movimiento que revierte (spec 094, FR-011).
+-- Al almacén del movimiento que revierte (spec 094, FR-011). La merma esperada que descontó la venta
+-- (spec 096) vuelve con ella, y como merma_esperada: sin esto, quitar el renglón dejaba el almacén
+-- descontado de más para siempre.
 insert into stock_movements (item_type, ingredient_id, product_id, movement_type, quantity, order_id, order_line_id, user_id, reason,
                              modifier_option_id, component_of_product_id, warehouse_id)
 select sm.item_type, sm.ingredient_id, sm.product_id,
        (case when sm.movement_type = 'merma_esperada' then 'merma_esperada' else 'cancelacion' end)::stock_movement_type,
-       -sm.quantity, sm.order_id, sm.order_line_id,
+       -sum(sm.quantity), sm.order_id, sm.order_line_id,
        sqlc.arg(actor_id), 'cancelación de renglón', sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id
 from stock_movements sm
--- La merma esperada que descontó la venta (spec 096) vuelve con ella, y como merma_esperada: sin
--- esto, quitar el renglón dejaba el almacén descontado de más para siempre.
-where sm.order_line_id = sqlc.arg(line_id) and sm.movement_type in ('venta', 'merma_esperada');
+where sm.order_line_id = sqlc.arg(line_id) and sm.movement_type in ('venta', 'cancelacion', 'merma_esperada')
+group by sm.item_type, sm.ingredient_id, sm.product_id, sm.order_id, sm.order_line_id,
+         sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id,
+         (sm.movement_type = 'merma_esperada')
+having sum(sm.quantity) <> 0;
 
 -- name: RegistrarLoteDeRenglones :one
 -- Marca que este lote de renglones ya se aplicó. Devuelve la fila SOLO si la insertó.
@@ -685,8 +700,10 @@ update order_lines
 select item_type, ingredient_id, product_id, quantity, unit_cost, order_id,
        modifier_option_id, component_of_product_id, warehouse_id, movement_type
 from stock_movements
--- La merma esperada (spec 096) se parte con su renglón y conserva su tipo.
-where order_line_id = $1 and movement_type in ('venta', 'merma_esperada')
+-- La merma esperada (spec 096) se parte con su renglón y conserva su tipo. La reposición de una
+-- opción quitada (spec 100) también: sin ella, la pieza nueva se llevaba el consumo de una opción que
+-- ya había vuelto al almacén, y al cancelarla volvía dos veces.
+where order_line_id = $1 and movement_type in ('venta', 'cancelacion', 'merma_esperada')
 order by id;
 
 -- ---------------------------------------------------------------------------------------------
@@ -914,3 +931,157 @@ select op.card_terminal_name
   join payment_methods pm on pm.id = op.payment_method_id
  where op.order_id = $1 and pm.kind = 'tarjeta'
  order by op.id;
+
+-- CORREGIR LO COBRADO EN UN PEDIDO DE PLATAFORMA (spec 100).
+
+-- name: LockOrderForChargeCorrection :one
+-- El pedido a corregir, bloqueado: el mismo candado que toman cobrar y devolver, antes de leer pagos.
+select o.id, o.status::text as status, o.delivery_platform_id, o.subtotal, o.discount_total, o.delivery_fee, o.total,
+       o.refund_amount, o.discount_absorbed_by, o.business_date, o.updated_at, o.written_off_amount,
+       coalesce((select rs.status::text from register_sessions rs where rs.id = o.register_session_id), '')::text as session_status
+from orders o where o.id = $1
+for update of o;
+
+-- name: ListLinesForChargeCorrection :many
+select id, quantity, unit_price, modifiers_total, line_total
+from order_lines where order_id = $1 and cancelled_at is null
+order by id;
+
+-- name: ListPaymentsForChargeCorrection :many
+-- Los pagos vivos con lo que decide si se pueden ajustar: de qué plataforma es el método, si toca el
+-- cajón, si tiene terminal, si cubre renglones o es parte de una cuenta repartida, y su turno.
+select p.id, p.payment_method_id, p.amount, p.tip_amount, p.register_session_id, p.payment_number,
+       p.reference, p.received_by, p.created_at, p.client_uuid,
+       pm.name::text as method_name, pm.delivery_platform_id as method_platform_id, pm.affects_cash_drawer,
+       (p.card_terminal_id is not null)::boolean as has_terminal,
+       (p.split_of is not null
+         or exists (select 1 from order_payment_lines pl where pl.order_payment_id = p.id))::boolean as split
+from order_payments p
+join payment_methods pm on pm.id = p.payment_method_id
+where p.order_id = $1
+order by p.id;
+
+-- name: LockSessionMethodTotal :one
+-- La fila de la foto del corte de ese método, bloqueada. Es la que se mueve junto con el pago.
+select expected, declared, affects_cash_drawer
+from register_session_totals
+where session_id = sqlc.arg(session_id) and payment_method_id = sqlc.arg(payment_method_id)
+for update;
+
+-- name: MoveSessionMethodTotal :execrows
+-- Mueve lo esperado y lo declarado del método por la misma diferencia: la lista de pagos del turno y
+-- su foto siguen diciendo lo mismo y la diferencia del método no cambia. Solo para un método que se
+-- declaró igual a lo esperado y no toca el cajón (lo decide domain.ChargeCorrection con la foto).
+update register_session_totals
+set expected = expected + sqlc.arg(delta)::numeric,
+    declared = declared + sqlc.arg(delta)::numeric
+where session_id = sqlc.arg(session_id) and payment_method_id = sqlc.arg(payment_method_id)
+  and declared = expected and not affects_cash_drawer;
+
+-- name: UpdateOrderPaymentAmount :exec
+update order_payments set amount = sqlc.arg(amount) where id = sqlc.arg(id);
+
+-- name: UpdateOrderLinePrice :exec
+update order_lines set unit_price = sqlc.arg(unit_price), line_total = sqlc.arg(line_total)
+where id = sqlc.arg(id) and order_id = sqlc.arg(order_id);
+
+-- name: SetOrderDiscountCorrected :exec
+-- El descuento de una corrección de lo cobrado, con quién lo absorbe. El total se recalcula después
+-- desde los renglones (RecalcOrderTotals), en la misma transacción.
+update orders
+-- Un descuento que no cambió conserva quién lo puso y cuándo: corregir solo un precio no reescribe
+-- ese rastro (es el control del descuento, que no pide rol).
+set discount_total = sqlc.arg(discount),
+    discount_absorbed_by = sqlc.narg(absorbed_by),
+    discount_set_by = case when sqlc.arg(discount)::numeric <= 0 then null
+                           when sqlc.arg(discount)::numeric = discount_total then coalesce(discount_set_by, sqlc.arg(actor)::bigint)
+                           else sqlc.arg(actor)::bigint end,
+    discount_set_at = case when sqlc.arg(discount)::numeric <= 0 then null
+                           when sqlc.arg(discount)::numeric = discount_total then coalesce(discount_set_at, now())
+                           else now() end,
+    updated_at = now()
+where id = sqlc.arg(id);
+
+-- name: OrderPaymentsVersion :one
+-- Resumen de los pagos vivos: cobrar o anular escribe order_payments sin tocar orders.updated_at, así
+-- que la versión de una vista previa lo incluye (FR-014).
+select count(*)::bigint as n, coalesce(max(id), 0)::bigint as last_id, coalesce(sum(amount), 0)::numeric as total
+from order_payments where order_id = $1;
+
+-- CAMBIAR LAS OPCIONES DE UN RENGLÓN YA GUARDADO (spec 100).
+
+-- name: LockLineForModifiers :one
+-- El renglón vivo con el producto y su pedido. Se lee DESPUÉS de bloquear el pedido.
+select ol.id, ol.product_id, ol.quantity, ol.unit_price, ol.modifiers_total, ol.line_total, ol.unit_cost, ol.cancelled_at
+from order_lines ol
+where ol.id = sqlc.arg(line_id) and ol.order_id = sqlc.arg(order_id)
+for update;
+
+-- name: ListLineModifiersForEdit :many
+select modifier_option_id, group_title, option_name, quantity, price_delta, unit_cost
+from order_line_modifiers where order_line_id = $1 order by id;
+
+-- name: ListProductGroupsForEdit :many
+-- Los grupos que admite el producto, con sus límites EN ese producto.
+-- Sin límite propio en el producto, el del grupo.
+select pmg.group_id, coalesce(pmg.title, mg.name::text)::text as title,
+       coalesce(pmg.min_select, mg.default_min_select)::smallint as min_select,
+       coalesce(pmg.max_select, mg.default_max_select)::smallint as max_select
+from product_modifier_groups pmg join modifier_groups mg on mg.id = pmg.group_id
+-- Como el menú: un grupo apagado no se ofrece, y exigir su mínimo dejaría el renglón sin poder guardarse.
+where pmg.product_id = $1 and mg.is_active;
+
+-- name: ListGroupOptionsForEdit :many
+select mo.id, mo.group_id, mo.name, mo.price_delta, mo.current_cost, mo.max_per_line, mo.is_active, mg.name as group_title
+from modifier_options mo
+join modifier_groups mg on mg.id = mo.group_id
+where mo.group_id = any(sqlc.arg(group_ids)::bigint[]);
+
+-- name: DeleteLineModifiers :exec
+delete from order_line_modifiers where order_line_id = $1;
+
+-- name: InsertLineModifier :exec
+insert into order_line_modifiers (order_line_id, modifier_option_id, group_title, option_name, quantity, price_delta, unit_cost)
+values (sqlc.arg(order_line_id), sqlc.arg(modifier_option_id), sqlc.arg(group_title), sqlc.arg(option_name),
+        sqlc.arg(quantity), sqlc.arg(price_delta), sqlc.arg(unit_cost));
+
+-- name: UpdateLineModifiersTotals :exec
+update order_lines set modifiers_total = sqlc.arg(modifiers_total), line_total = sqlc.arg(line_total), unit_cost = sqlc.arg(unit_cost)
+where id = sqlc.arg(id);
+
+-- name: LineHasMovements :one
+select exists (select 1 from stock_movements where order_line_id = sqlc.arg(line_id)::bigint)::boolean;
+
+-- name: LineMovementWarehouse :one
+-- El almacén del que salió el renglón: lo que entra con una opción nueva sale del mismo.
+select warehouse_id from stock_movements where order_line_id = sqlc.arg(line_id)::bigint order by id limit 1;
+
+-- name: RestockLineOptionsNet :exec
+-- Repone el NETO de lo que salió por las opciones que se quitan de un renglón: venta menos lo que ya
+-- volvió. Neto y no la venta, por lo mismo que RestockCancelledLine: quitar, agregar y quitar la
+-- misma opción no repone dos veces.
+insert into stock_movements (item_type, ingredient_id, product_id, movement_type, quantity, order_id, order_line_id, user_id, reason,
+                             modifier_option_id, component_of_product_id, warehouse_id)
+select sm.item_type, sm.ingredient_id, sm.product_id,
+       (case when sm.movement_type = 'merma_esperada' then 'merma_esperada' else 'cancelacion' end)::stock_movement_type,
+       -sum(sm.quantity), sm.order_id, sm.order_line_id,
+       sqlc.arg(actor_id), 'opción corregida', sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id
+from stock_movements sm
+where sm.order_line_id = sqlc.arg(line_id) and sm.movement_type in ('venta', 'cancelacion', 'merma_esperada')
+  and sm.modifier_option_id = any(sqlc.arg(option_ids)::bigint[])
+group by sm.item_type, sm.ingredient_id, sm.product_id, sm.order_id, sm.order_line_id,
+         sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id,
+         (sm.movement_type = 'merma_esperada')
+having sum(sm.quantity) <> 0;
+
+-- name: LineOptionNetMovements :many
+-- Lo que salió (neto) por cada opción de un renglón, con el nombre del insumo o producto: es lo que
+-- la vista previa enseña que va a volver al almacén.
+select sm.modifier_option_id, sm.item_type::text as item_type, sm.ingredient_id, sm.product_id,
+       coalesce(i.name::text, p.name::text, '')::text as name, sum(sm.quantity)::numeric as net
+from stock_movements sm
+left join ingredients i on i.id = sm.ingredient_id
+left join products p on p.id = sm.product_id
+where sm.order_line_id = sqlc.arg(line_id)::bigint and sm.movement_type in ('venta', 'cancelacion') and sm.modifier_option_id is not null
+group by sm.modifier_option_id, sm.item_type, sm.ingredient_id, sm.product_id, i.name, p.name
+having sum(sm.quantity) <> 0;

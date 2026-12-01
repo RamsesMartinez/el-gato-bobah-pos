@@ -127,6 +127,7 @@ func TestEveryPermissionHasADeniedMessageWithoutRoleNames(t *testing.T) {
 		PermIntegrationsManage:         "Tu usuario no puede crear ni revocar tokens de integración",
 		PermInventoryWarehouseManage:   "Tu usuario no puede dar de alta ni cambiar almacenes",
 		PermInventoryTransfer:          "Tu usuario no puede traspasar entre almacenes",
+		PermOrdersCorrectCharges:       "Tu usuario no puede corregir lo cobrado en un pedido de plataforma",
 	}
 	for _, p := range AllPermissions() {
 		msg := PermissionDeniedMessage(p)
@@ -158,5 +159,18 @@ func TestEveryPermissionHasAreaAndLabel(t *testing.T) {
 		if PermissionLabel(p) == "" || PermissionLabel(p) == string(p) {
 			t.Errorf("%q no tiene etiqueta para quien opera", p)
 		}
+	}
+}
+
+// Corregir lo cobrado en un pedido de plataforma (spec 100) mueve dinero de un corte ya cerrado:
+// solo lo trae el sugerido de administración. Un cajero, que sí corrige precios por plataforma, no.
+func TestCorrectChargesIsOnlyForTheAdminSuggestedRole(t *testing.T) {
+	for _, r := range []Role{RoleGerente, RoleCajero, RoleMesero} {
+		if slices.Contains(PermissionsFor(r), PermOrdersCorrectCharges) {
+			t.Errorf("el sugerido %q trae orders.correct_charges: podría reescribir cortes cerrados", r)
+		}
+	}
+	if !slices.Contains(PermissionsFor(RoleAdmin), PermOrdersCorrectCharges) {
+		t.Error("el administrador no puede corregir cobros de plataforma")
 	}
 }

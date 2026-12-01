@@ -1508,6 +1508,8 @@ type Order struct {
 	WrittenOffBy           *int64             `json:"written_off_by"`
 	WrittenOffAt           pgtype.Timestamptz `json:"written_off_at"`
 	WrittenOffBusinessDate pgtype.Date        `json:"written_off_business_date"`
+	PlatformPortalTotal    *decimal.Decimal   `json:"platform_portal_total"`
+	DiscountAbsorbedBy     *string            `json:"discount_absorbed_by"`
 }
 
 type OrderCounter struct {
@@ -1516,30 +1518,32 @@ type OrderCounter struct {
 }
 
 type OrderDraft struct {
-	ID                 uuid.UUID          `json:"id"`
-	CompanyID          int64              `json:"company_id"`
-	OrderID            *int64             `json:"order_id"`
-	Status             string             `json:"status"`
-	FolioName          *string            `json:"folio_name"`
-	FolioScheme        *FolioScheme       `json:"folio_scheme"`
-	ServiceType        ServiceType        `json:"service_type"`
-	CustomerName       *string            `json:"customer_name"`
-	DeliveryPlatformID *int16             `json:"delivery_platform_id"`
-	PlatformOrderRef   *string            `json:"platform_order_ref"`
-	DeliveryFee        decimal.Decimal    `json:"delivery_fee"`
-	DiscountAmount     *decimal.Decimal   `json:"discount_amount"`
-	DiscountPercent    *decimal.Decimal   `json:"discount_percent"`
-	DiscountSetBy      *int64             `json:"discount_set_by"`
-	PlatformRefSetBy   *int64             `json:"platform_ref_set_by"`
-	OpenedBy           int64              `json:"opened_by"`
-	HeaderVersion      int32              `json:"header_version"`
-	CreatedAt          time.Time          `json:"created_at"`
-	UpdatedAt          time.Time          `json:"updated_at"`
-	SentAt             pgtype.Timestamptz `json:"sent_at"`
-	DiscardedAt        pgtype.Timestamptz `json:"discarded_at"`
-	DiscardedBy        *int64             `json:"discarded_by"`
-	DiscardReason      *string            `json:"discard_reason"`
-	Version            int32              `json:"version"`
+	ID                  uuid.UUID          `json:"id"`
+	CompanyID           int64              `json:"company_id"`
+	OrderID             *int64             `json:"order_id"`
+	Status              string             `json:"status"`
+	FolioName           *string            `json:"folio_name"`
+	FolioScheme         *FolioScheme       `json:"folio_scheme"`
+	ServiceType         ServiceType        `json:"service_type"`
+	CustomerName        *string            `json:"customer_name"`
+	DeliveryPlatformID  *int16             `json:"delivery_platform_id"`
+	PlatformOrderRef    *string            `json:"platform_order_ref"`
+	DeliveryFee         decimal.Decimal    `json:"delivery_fee"`
+	DiscountAmount      *decimal.Decimal   `json:"discount_amount"`
+	DiscountPercent     *decimal.Decimal   `json:"discount_percent"`
+	DiscountSetBy       *int64             `json:"discount_set_by"`
+	PlatformRefSetBy    *int64             `json:"platform_ref_set_by"`
+	OpenedBy            int64              `json:"opened_by"`
+	HeaderVersion       int32              `json:"header_version"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+	SentAt              pgtype.Timestamptz `json:"sent_at"`
+	DiscardedAt         pgtype.Timestamptz `json:"discarded_at"`
+	DiscardedBy         *int64             `json:"discarded_by"`
+	DiscardReason       *string            `json:"discard_reason"`
+	Version             int32              `json:"version"`
+	PlatformPortalTotal *decimal.Decimal   `json:"platform_portal_total"`
+	DiscountAbsorbedBy  *string            `json:"discount_absorbed_by"`
 }
 
 type OrderDraftAdd struct {

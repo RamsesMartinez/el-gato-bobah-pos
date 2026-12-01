@@ -154,3 +154,18 @@ func TestUnCobroDeMenosDeUnCentavoSeRechaza(t *testing.T) {
 		t.Errorf("exponente absurdo debía rechazarse sin reescalar: %v", err)
 	}
 }
+
+// Spec 100, FR-022: la propina de un pedido de plataforma la cobra la plataforma y no pasa por la caja.
+// La pantalla ya no la ofrece; el servidor la rechaza para que una llamada directa no la meta al corte.
+func TestPlatformOrderTakesNoTip(t *testing.T) {
+	uber := int16(6)
+	if err := ValidarPropinaDeCanal(&uber, decimal.RequireFromString("10")); !errors.Is(err, ErrValidation) {
+		t.Fatalf("propina en pedido de plataforma = %v; quiere 400", err)
+	}
+	if err := ValidarPropinaDeCanal(&uber, decimal.Zero); err != nil {
+		t.Fatalf("sin propina en plataforma = %v", err)
+	}
+	if err := ValidarPropinaDeCanal(nil, decimal.RequireFromString("10")); err != nil {
+		t.Fatalf("propina en mostrador = %v", err)
+	}
+}

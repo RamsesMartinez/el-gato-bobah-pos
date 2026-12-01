@@ -778,6 +778,8 @@ func (h *Handlers) SetOrderDiscount(w http.ResponseWriter, r *http.Request) {
 
 type platformRefBody struct {
 	PlatformOrderRef string `json:"platformOrderRef"`
+	// Reason: opcional; la pantalla no lo manda y el MCP sí (spec 100). Va a la bitácora.
+	Reason string `json:"reason"`
 }
 
 // PATCH /orders/{id}/platform-ref
@@ -796,7 +798,7 @@ func (h *Handlers) SetOrderPlatformRef(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := userFrom(r.Context())
-	res, err := h.orders.SetPlatformRef(r.Context(), id, body.PlatformOrderRef, u.ID)
+	res, err := h.orders.SetPlatformRef(r.Context(), id, body.PlatformOrderRef, u.ID, body.Reason)
 	if err != nil {
 		Error(w, err)
 		return
