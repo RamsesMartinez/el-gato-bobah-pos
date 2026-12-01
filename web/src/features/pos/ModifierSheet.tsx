@@ -495,13 +495,13 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
             <HStack mt={2} px={3} borderWidth="1px" borderRadius="lg" bg="bg.subtle">
               <LuSearch />
               <Input
-                variant="flushed" border="none" placeholder="Buscar opción…"
+                variant="flushed" border="none" minH="44px" placeholder="Buscar opción…" aria-label="Buscar opción"
                 value={optQuery} onChange={(e) => setOptQuery(e.target.value)}
               />
             </HStack>
           )}
           {canManage && (
-            <Button mt={2} size="sm" variant={showInactive ? 'solid' : 'outline'}
+            <Button mt={2} size="sm" minH="44px" variant={showInactive ? 'solid' : 'outline'}
               colorPalette={showInactive ? 'orange' : 'gray'} onClick={() => setShowInactive((v) => !v)}>
               <LuArchiveRestore /> {showInactive ? 'Ocultar archivadas' : 'Ver archivadas'}
             </Button>

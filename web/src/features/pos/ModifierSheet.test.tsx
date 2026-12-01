@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { Provider } from '../../components/ui/provider';
@@ -407,5 +407,18 @@ describe('la opción por la que se encontró el producto', () => {
     const elegidas = (onConfirm.mock.calls[0][0] as TicketModifier[]).map((m) => m.optionId);
     expect(elegidas).toContain(41);
     expect(elegidas).not.toContain(40);
+  });
+});
+
+// Spec 100: medidos el 2026-12-01 por debajo de 44 px en la captura: «Buscar opción…» (40) y «Ver
+// archivadas» (36). Un control más chico que la yema se toca dos veces y la segunda cae en otra cosa.
+describe('los controles de la hoja miden al menos 44 px', () => {
+  it('buscar opción y ver archivadas', () => {
+    montar(() => {}, { ...producto, groups: [{ ...producto.groups[0], options: Array.from({ length: 30 }, (_, i) => salsa(100 + i, `Salsa ${i}`, 1)) }] } as never);
+    // «Ver archivadas» es de quien configura el menú.
+    act(() => { useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'admin', permissions: ['menu.configure'] } as never }); });
+    for (const el of [screen.getByRole('textbox', { name: 'Buscar opción' }), screen.getByRole('button', { name: /Ver archivadas/ })]) {
+      expect(parseInt(getComputedStyle(el).minHeight, 10)).toBeGreaterThanOrEqual(44);
+    }
   });
 });

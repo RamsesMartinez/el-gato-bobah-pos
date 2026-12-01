@@ -160,7 +160,11 @@ export function SaleDetailDialog({ venta: sale, isOpen, onClose }: {
               {/* Solo cuando hubo: un renglón que siempre dice $0 enseña a no leer esta zona, que
                   es donde vive el dinero. */}
               {Number(sale.discount) > 0 && (
-                <DetailRow k="Descuento"
+                // Una promoción de plataforma se lee distinta de un descuento de mostrador (spec 100).
+                // Sin quién la pagó dice «Descuento»: nulo es «no se registró», no «la tienda».
+                <DetailRow k={data?.discountAbsorbedBy
+                  ? `Promoción de ${sale.platform || 'la plataforma'} · la paga ${data.discountAbsorbedBy === 'store' ? 'la tienda' : sale.platform || 'la plataforma'}`
+                  : 'Descuento'}
                   v={sale.discountBy
                     ? `-${money(sale.discount)} · ${sale.discountBy}`
                     : `-${money(sale.discount)}`} />
