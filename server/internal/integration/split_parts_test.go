@@ -122,7 +122,7 @@ func TestPayBySplitContract(t *testing.T) {
 	t.Run("plataforma y turno cerrado", func(t *testing.T) {
 		didi := platformID(t, st, defaultCompanyID, "Didi")
 		p := newOrder(&didi)
-		if code, m := post(t, p.ID, "/pay", map[string]any{"methodId": cash, "split": split}); code != http.StatusConflict || msg(m) != "Los pedidos de plataforma no se dividen" {
+		if code, m := post(t, p.ID, "/pay", map[string]any{"methodId": cash, "split": split}); code != http.StatusConflict || msg(m) != "Los pedidos de plataforma se cobran completos, con el monto que pagó la plataforma" {
 			t.Errorf("plataforma = %d %q", code, msg(m))
 		}
 		c := newOrder(nil)

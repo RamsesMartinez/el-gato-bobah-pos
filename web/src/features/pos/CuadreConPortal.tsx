@@ -13,7 +13,6 @@ import { useMenu } from '../../hooks/useMenu';
 import { usePlatformOptionPrice, usePlatformPrice } from '../../hooks/usePlatformPrice';
 import { montoTecleado } from '../../domain/numeros';
 import { round2 } from '../../domain/cobro';
-import { diffColor } from '../caja/montosDeCaja';
 import type { DiscountAbsorbedBy, DraftHeader } from '../../types/pos';
 import { moneyExact as money } from '../../utils/format';
 import { TAP_LG } from '../../theme/ui';
@@ -33,7 +32,9 @@ export function Diferencia({ dif }: { dif: number }) {
     return <HStack gap={1} color="fg.muted" fontWeight="600" fontSize="sm"><LuCheck aria-hidden /><Text>Cuadra</Text></HStack>;
   }
   return (
-    <Text color={diffColor(dif)} fontWeight="700" fontSize="sm" whiteSpace="nowrap">
+    // Tono de aviso en los dos sentidos: el verde de diffColor es el del sobrante de caja y aquí
+    // «de más» no es buena noticia, es algo por revisar (issue #408).
+    <Text color="fg.warning" data-tono="aviso" fontWeight="700" fontSize="sm" whiteSpace="nowrap">
       {money(Math.abs(dif))} {dif > 0 ? 'de más' : 'de menos'}
     </Text>
   );
@@ -71,8 +72,9 @@ export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir, onTecleado 
   return (
     <HStack px={3} py={1} gap={2} minH="52px" bg="bg.muted" data-testid="encabezado-plataforma">
       {/* Corta y fija: la plataforma ya se lee arriba, y con su nombre la etiqueta se cortaba. */}
-      <Text fontSize="sm" color="fg.muted" truncate flexShrink={1} minW={0}>Total del portal</Text>
+      <Text fontSize="sm" color="fg.muted" truncate flexShrink={1} minW={0}>Portal</Text>
       <Input w="96px" flexShrink={0} minH="44px" inputMode="decimal" aria-label={`Total en ${plataforma}`}
+        placeholder="Total"
         aria-invalid={mal || undefined} borderColor={mal ? 'border.error' : undefined}
         value={texto} onChange={(e) => { setTexto(e.target.value); setMal(false); onTecleado?.(e.target.value); }} onBlur={guardar}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
@@ -283,15 +285,17 @@ function CorregirPrecio({ precio, plataforma, plataformaId, onListo }: {
           aria-label={`Precio en ${plataforma}`} value={texto} onChange={(e) => setTexto(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && valido) guardar(); }} />
       </Field>
+      {/* Botones pegados al campo y el aviso debajo: con el teclado del sistema abierto, «Guardar»
+          quedaba bajo el aviso y se cortaba (issue #408). */}
+      <HStack justify="flex-end" gap={3}>
+        <Button variant="ghost" minH="48px" onClick={onListo}>Cancelar</Button>
+        <Button minH="48px" disabled={!valido} loading={guardando} onClick={guardar}>Guardar</Button>
+      </HStack>
       <Box bg="bg.muted" borderRadius="lg" p={3}>
         <Text fontSize="sm">
           Cambia el precio de {plataforma} para los pedidos siguientes, no solo para éste. Antes: {money(precio.vigente)}.
         </Text>
       </Box>
-      <HStack justify="flex-end" gap={3}>
-        <Button variant="ghost" minH="48px" onClick={onListo}>Cancelar</Button>
-        <Button minH="48px" disabled={!valido} loading={guardando} onClick={guardar}>Guardar</Button>
-      </HStack>
     </VStack>
   );
 }

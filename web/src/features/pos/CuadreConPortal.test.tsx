@@ -61,6 +61,18 @@ describe('el encabezado de plataforma', () => {
     expect(screen.getByRole('button', { name: /\$19\.00 de más/ })).toBeInTheDocument();
   });
 
+  // Issue #408: la etiqueta se cortaba a «Tota…» a 1024×600 y el campo no decía qué va ahí; y «de más»
+  // salía en verde, el color del sobrante de caja, y no se leía como aviso.
+  test('el campo dice qué va y la diferencia se lee como aviso', () => {
+    pinta(<EncabezadoDePlataforma vista={cuenta({ platformPortalTotal: null })} onCabecera={() => {}} onAbrir={() => {}} />);
+    expect(screen.getByRole('textbox', { name: 'Total en Uber Eats' })).toHaveAttribute('placeholder', 'Total');
+  });
+
+  test('«de más» y «de menos» llevan el tono de aviso', () => {
+    pinta(<EncabezadoDePlataforma vista={cuenta()} onCabecera={() => {}} onAbrir={() => {}} />);
+    expect(screen.getByText('$9.00 de más')).toHaveAttribute('data-tono', 'aviso');
+  });
+
   test('sin total del portal no hay diferencia que mostrar', () => {
     pinta(<EncabezadoDePlataforma vista={cuenta({ platformPortalTotal: null })} onCabecera={() => {}} onAbrir={() => {}} />);
     expect(screen.queryByRole('button', { name: /cuadra/i })).toBeNull();
@@ -83,7 +95,7 @@ describe('el encabezado de plataforma', () => {
     menuMock.current = { ...menuMock.current, platforms: [{ id: 6, name: 'Plataforma de reparto con un nombre larguísimo', markupPct: '0' }] };
     pinta(<EncabezadoDePlataforma vista={cuenta()} onCabecera={() => {}} onAbrir={() => {}} />);
     // La etiqueta visible es corta y fija; el nombre completo queda en el nombre accesible del campo.
-    expect(screen.getByText('Total del portal')).toBeInTheDocument();
+    expect(screen.getByText('Portal')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Total en Plataforma de reparto con un nombre larguísimo' })).toBeInTheDocument();
   });
 });
@@ -100,6 +112,15 @@ describe('la hoja «¿Por qué no cuadra?»', () => {
     await userEvent.type(campo, '110');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(setPlatformPrice).toHaveBeenCalledWith(1, 6, 110);
+  });
+
+  // Issue #408: con el teclado del sistema abierto, «Guardar» quedaba debajo del aviso y se cortaba.
+  test('«Guardar» va pegado al campo, antes del aviso', async () => {
+    pinta(<PorQueNoCuadra open vista={cuenta()} onCabecera={() => {}} onClose={() => {}} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ramen queso · $119.00' }));
+    const guardar = screen.getByRole('button', { name: 'Guardar' });
+    const aviso = screen.getByText(/para los pedidos siguientes/);
+    expect(guardar.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test('sin permiso de precios por plataforma se ve pero no se corrige', async () => {

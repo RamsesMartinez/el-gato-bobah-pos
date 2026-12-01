@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/shopspring/decimal"
@@ -245,3 +246,14 @@ func TestChargeCorrectionPaymentWithoutShiftHasNoSnapshotToMove(t *testing.T) {
 
 func decP(v decimal.Decimal) *decimal.Decimal { return &v }
 func strP(v string) *string                   { return &v }
+
+// Issue #408: cobrar un pedido de plataforma con «todo lo que falta» respondía «Los pedidos de
+// plataforma no se dividen», que no dice qué hacer.
+func TestPlatformChargeByAmountSaysWhatToDo(t *testing.T) {
+	if !errors.Is(ErrPlatformChargeByAmount, ErrConflict) {
+		t.Fatal("dejó de ser un conflicto")
+	}
+	if !strings.Contains(ErrPlatformChargeByAmount.Error(), "completo") {
+		t.Fatalf("%q no dice que se cobra completo", ErrPlatformChargeByAmount.Error())
+	}
+}
