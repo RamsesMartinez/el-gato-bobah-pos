@@ -104,4 +104,12 @@ describe('buscar con las palabras del portal', () => {
   it('el nombre del producto gana a la opción', () => {
     expect(opcionCoincidente(menu[0], 'ramen')).toBeUndefined();
   });
+
+  // Prueba con usuario nuevo (2026-12-01): el nombre del portal de DiDi «Papas Corte Recto J 500 g»
+  // no encontraba «(500g)», y «papas 500 g» traía el corte gajo solo porque «gajo» empieza con g.
+  it('las palabras pegadas en el nombre se juntan', () => {
+    const papas = [p(20, 'Papas Fritas - Corte Recto J (500g)', null), p(21, 'Papas Fritas - Corte Gajo (380g)', null)];
+    expect(buscarProductos(papas, 'Papas Corte Recto J 500 g').map((x) => x.id)).toEqual([20]);
+    expect(buscarProductos(papas, 'papas 500 g').map((x) => x.id)).toEqual([20]);
+  });
 });

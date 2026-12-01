@@ -44,7 +44,7 @@ test('la diferencia contra el portal se registra como promoción y la cuenta cua
   const encabezado = page.getByTestId('encabezado-plataforma');
   await expect(encabezado).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('textbox', { name: 'Total en Uber Eats' })).toHaveValue(portal);
-  const diferencia = page.getByRole('button', { name: '¿Por qué no cuadra?' });
+  const diferencia = page.getByRole('button', { name: /ver por qué no cuadra/ });
   await expect(diferencia).toContainText('$10.00 de más');
   await page.screenshot({ path: `${CAPTURAS}/1-diferencia.png` });
 

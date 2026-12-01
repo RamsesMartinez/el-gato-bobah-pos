@@ -51,7 +51,14 @@ describe('el encabezado de plataforma', () => {
   test('dice la diferencia contra el portal', () => {
     pinta(<EncabezadoDePlataforma vista={cuenta()} onCabecera={() => {}} onAbrir={() => {}} />);
     expect(screen.getByRole('textbox', { name: 'Total en Uber Eats' })).toHaveValue('110.00');
-    expect(screen.getByRole('button', { name: '¿Por qué no cuadra?' })).toHaveTextContent('$9.00 de más');
+    expect(screen.getByRole('button', { name: /\$9\.00 de más/ })).toHaveTextContent('$9.00 de más');
+  });
+
+  // Prueba con usuario nuevo: la diferencia no cambiaba hasta salir del campo o tocar Enter.
+  test('la diferencia cambia mientras se teclea', async () => {
+    pinta(<EncabezadoDePlataforma vista={cuenta({ platformPortalTotal: null })} onCabecera={() => {}} onAbrir={() => {}} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Total en Uber Eats' }), '100');
+    expect(screen.getByRole('button', { name: /\$19\.00 de más/ })).toBeInTheDocument();
   });
 
   test('sin total del portal no hay diferencia que mostrar', () => {

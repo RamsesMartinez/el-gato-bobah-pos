@@ -37,11 +37,19 @@ function palabras(s: string): string[] {
   return normalize(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
+// Una palabra buscada cuenta si empieza una palabra del nombre; dos seguidas que en el nombre van
+// pegadas («500 g» contra «(500g)») cuentan juntas. Sin juntarlas, «g» sola empataba con «gajo».
 function tieneLasPalabras(nombre: string, busqueda: string): boolean {
   const buscadas = palabras(busqueda);
   if (buscadas.length < 2) return false;
   const del = palabras(nombre);
-  return buscadas.every((b) => del.some((w) => w.startsWith(b)));
+  const empieza = (b: string) => del.some((w) => w.startsWith(b));
+  for (let i = 0; i < buscadas.length; i++) {
+    const juntas = i + 1 < buscadas.length ? buscadas[i] + buscadas[i + 1] : null;
+    if (juntas && empieza(juntas)) { i++; continue; }
+    if (!empieza(buscadas[i])) return false;
+  }
+  return true;
 }
 
 // opcionCoincidente es la opción del producto por la que salió en la búsqueda («Nutella» en «Arma tu

@@ -559,3 +559,13 @@ describe('cobrar una cuenta de plataforma contra el portal', () => {
     expect(handlers.onCobrar).toHaveBeenCalledTimes(1);
   });
 });
+
+// Prueba con usuario nuevo: después de enviar, la promoción dejaba de verse y el pedido parecía $40
+// más caro de lo que decía «Falta».
+test('la promoción de un pedido enviado se sigue viendo', () => {
+  pinta(vista({ order: pedido({ deliveryPlatformId: 3, discount: '40.00', discountAbsorbedBy: 'store', total: '125.00', outstanding: '125.00' }) }),
+    { canal: 'Didi' });
+  const pie = screen.getByTestId('totales');
+  expect(within(pie).getByText('Promoción de Didi · la paga la tienda')).toBeInTheDocument();
+  expect(within(pie).getByText('−$40')).toBeInTheDocument();
+});

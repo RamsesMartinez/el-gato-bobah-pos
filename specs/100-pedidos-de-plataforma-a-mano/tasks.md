@@ -89,7 +89,7 @@ description: "Tasks de la 100 — pedidos de plataforma a mano"
 
 - [X] T039 [P] Documentar lo que no se ve en `docs/mecanica/plataformas.md` (total del portal, absorbente: nulo = no registrado, la hoja) y `docs/mecanica/caja-y-cobro.md` (un corte cerrado cambia solo por la corrección de cobro de plataforma; la foto se mueve; la huella es la bitácora; reposición neta).
 - [X] T040 `/revision-de-codigo` (hook `after_implement`) y corregir lo que encuentre con su test.
-- [ ] T041 Prueba con usuario nuevo (persona de otra fonda o taquería) a 1280×854 y 2K contra el `make start` del worktree y el build servido en local (`bun run build && bun run preview`); comparar toques con la medición del plan. Cerrar pedidos creados.
+- [X] T041 Prueba con usuario nuevo (persona de otra fonda o taquería) a 1280×854 y 2K contra el `make start` del worktree y el build servido en local (`bun run build && bun run preview`); comparar toques con la medición del plan. Cerrar pedidos creados.
 - [ ] T042 `make ci-local` verde; PR a `develop`, CI verde, merge; PR de release a `main`, CI, merge, despliegue y `readyz` en producción.
 - [ ] T043 Al llegar a producción: `respuesta_pos_a_finanzas_2026-12-DD.md` en el buzón pos-finanzas (sin secretos) diciendo que ya pueden corregir los 5 pedidos de noviembre y los 2 del 28-nov con las herramientas; nota en el issue sin montos ni folios sobre las dos órdenes corregidas por SQL el 28-nov sin bitácora; `make cerrar-worktree datos=1` y borrar la rama remota.
 

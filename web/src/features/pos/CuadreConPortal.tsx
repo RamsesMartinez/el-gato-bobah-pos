@@ -63,7 +63,11 @@ export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir, onTecleado 
     const nuevo = v === null ? null : v.toFixed(2);
     if (nuevo !== (vista.portal === null ? null : Number(vista.portal).toFixed(2))) onCabecera({ platformPortalTotal: nuevo });
   };
-  const dif = diferenciaConPortal(vista.totalNuevo, vista.portal);
+  // Mientras se teclea, la diferencia sale de lo tecleado (se guarda al salir del campo).
+  const tecleado = texto.trim() === '' ? null : leerPortal(texto);
+  const dif = tecleado !== undefined && tecleado !== null
+    ? diferenciaConPortal(vista.totalNuevo, tecleado.toFixed(2))
+    : diferenciaConPortal(vista.totalNuevo, vista.portal);
   return (
     <HStack px={3} py={1} gap={2} minH="52px" bg="bg.muted" data-testid="encabezado-plataforma">
       {/* Corta y fija: la plataforma ya se lee arriba, y con su nombre la etiqueta se cortaba. */}
@@ -75,7 +79,7 @@ export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir, onTecleado 
       <Box flex="1" />
       {dif !== null && (
         <Button variant="outline" colorPalette="gray" minH="44px" px={2} gap={1} flexShrink={0} onClick={onAbrir}
-          aria-label={Math.abs(dif) < 0.005 ? 'Cuadra con el portal' : '¿Por qué no cuadra?'}>
+          aria-label={Math.abs(dif) < 0.005 ? 'Cuadra con el portal' : `${money(Math.abs(dif))} ${dif > 0 ? 'de más' : 'de menos'}: ver por qué no cuadra`}>
           <Diferencia dif={dif} /><LuChevronRight />
         </Button>
       )}
@@ -115,7 +119,9 @@ export function PorQueNoCuadra({ open, vista, onCabecera, onClose, onCobrarAsi }
   return (
     <DrawerRoot open={open} placement="bottom" onOpenChange={(e) => { if (!e.open) cerrar(); }}>
       <DrawerBackdrop />
-      <DrawerContent borderTopRadius="l3" maxH="85dvh" display="flex" flexDirection="column">
+      {/* Ancho acotado y centrado: en una pantalla 2K, a todo lo ancho el precio quedaba a 2,000 px de
+          su nombre y no se sabía de qué renglón era. */}
+      <DrawerContent borderTopRadius="l3" maxH="85dvh" display="flex" flexDirection="column" maxW="720px" mx="auto">
         <DrawerHeader pb={1}>
           <HStack gap={2}>
             {corrigiendo && (

@@ -300,6 +300,18 @@ export function Ticket(props: Props) {
           </>
         ) : (
           <VStack align="stretch" gap={0} mb={2}>
+            {/* El descuento del pedido enviado se sigue viendo: sin él, el pedido parecía más caro que su
+                «Falta» (spec 100, prueba con usuario nuevo). */}
+            {Number(vista.pedido?.discount ?? 0) > 0 && (
+              <Flex justify="space-between" gap={2} fontSize="sm" color="fg.muted">
+                <Text truncate minW={0}>
+                  {vista.pedido?.discountAbsorbedBy
+                    ? `Promoción de ${props.canal ?? 'la plataforma'} · la paga ${vista.pedido.discountAbsorbedBy === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'}`
+                    : 'Descuento'}
+                </Text>
+                <Text flexShrink={0}>−{money(Number(vista.pedido?.discount ?? 0))}</Text>
+              </Flex>
+            )}
             {vista.pagado > 0 && (
               <Flex justify="space-between">
                 <Text fontSize="sm" color="fg.muted">Ya pagado</Text>

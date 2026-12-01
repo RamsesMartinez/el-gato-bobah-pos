@@ -253,3 +253,18 @@ prueba en rojo primero:
 | Etiqueta del encabezado truncada, línea de promoción en dos renglones, «Quitar promoción» junto a «Guardar», error técnico en el aviso | «Total del portal», renglón de dos columnas, quitar aparte, aviso para quien opera |
 
 No se cambió: exigir `paymentId` al aplicar (la versión ya resume los pagos vivos).
+
+## Prueba con usuario nuevo (después de implementar)
+
+Persona de una fonda, Playwright con `hasTouch` contra el worktree con datos restaurados, 2026-12-01.
+
+| Pedido | Toques antes | Toques ahora | ¿Cuadró? |
+|---|---|---|---|
+| Uber (ramen con extra y papas) | ~27 | 16 | Sí, corrigiendo dos precios desde la hoja, sin descuento |
+| DiDi con promoción de la tienda | ~15 (sin promoción) | 16 | Sí, con «Es promoción de Didi» y «La tienda» |
+
+Lo que encontró y se corrigió con su prueba: el nombre del portal «… 500 g» no encontraba «(500g)»;
+la promoción dejaba de verse en el pedido enviado; la diferencia no cambiaba hasta salir del campo;
+el nombre accesible del botón no decía lo que se ve; la hoja ocupaba los 2,560 px en 2K. No se tocó:
+la extra que el historial premarca («Más pedidas», comportamiento previo) y el botón de versión de
+14 px del menú lateral (fuera de esta pantalla).
