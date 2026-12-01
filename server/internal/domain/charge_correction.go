@@ -111,7 +111,7 @@ func ChargeCorrection(in ChargeCorrectionInput) (ChargeCorrectionResult, error) 
 	if in.HasRefund {
 		return out, ErrOrderHasRefund
 	}
-	if len(in.NewUnitPrices) == 0 && in.NewDiscount == nil {
+	if len(in.NewUnitPrices) == 0 && in.NewDiscount == nil && in.NewAbsorber == nil {
 		return out, fmt.Errorf("%w: no hay nada que corregir: manda precios de renglón o el descuento", ErrValidation)
 	}
 
@@ -135,6 +135,11 @@ func ChargeCorrection(in ChargeCorrectionInput) (ChargeCorrectionResult, error) 
 			c.UnitPrice = Round2(p)
 			c.LineTotal = Round2(c.UnitPrice.Add(l.ModifiersTotal).Mul(l.Qty))
 			c.Changed = !c.UnitPrice.Equal(l.UnitPrice)
+			// El importe, no solo el precio: un precio válido por una cantidad grande no cabe en
+			// numeric(10,2), y Postgres respondería 22003 (un 500) en vez de un 400.
+			if !ValidMoney(c.LineTotal, true) {
+				return out, fmt.Errorf("%w: el importe del renglón %d no es un monto válido", ErrValidation, l.ID)
+			}
 		}
 		subtotal = subtotal.Add(c.LineTotal)
 		out.Lines = append(out.Lines, c)
@@ -142,6 +147,15 @@ func ChargeCorrection(in ChargeCorrectionInput) (ChargeCorrectionResult, error) 
 	out.Subtotal = Round2(subtotal)
 
 	out.Discount, out.Absorber = in.Discount, in.CurrentAbsorber
+	// Quién absorbe sin descuento nuevo etiqueta el que ya hay (uno de plataforma anterior a la 0131
+	// que no lo registró); sin descuento que absorber, se rechaza: quien lo manda creería que cambió algo.
+	if in.NewDiscount == nil && in.NewAbsorber != nil {
+		if !in.Discount.IsPositive() || !ValidDiscountAbsorber(*in.NewAbsorber) {
+			return out, fmt.Errorf("%w: quién absorbe va con un descuento: store o platform", ErrValidation)
+		}
+		a := *in.NewAbsorber
+		out.Absorber = &a
+	}
 	if in.NewDiscount != nil {
 		disc := Round2(*in.NewDiscount)
 		if !ValidMoney(disc, true) {
@@ -149,6 +163,9 @@ func ChargeCorrection(in ChargeCorrectionInput) (ChargeCorrectionResult, error) 
 		}
 		out.Discount = disc
 		out.Absorber = nil
+		if !disc.IsPositive() && in.NewAbsorber != nil {
+			return out, fmt.Errorf("%w: una promoción de $0 no tiene quién la absorba", ErrValidation)
+		}
 		if disc.IsPositive() {
 			if in.NewAbsorber == nil || !ValidDiscountAbsorber(*in.NewAbsorber) {
 				return out, fmt.Errorf("%w: di quién absorbe el descuento: store o platform", ErrValidation)
@@ -161,6 +178,9 @@ func ChargeCorrection(in ChargeCorrectionInput) (ChargeCorrectionResult, error) 
 		return out, fmt.Errorf("%w: el descuento no puede pasar del subtotal (%s)", ErrValidation, out.Subtotal.StringFixed(2))
 	}
 	out.Total = Round2(out.Subtotal.Sub(out.Discount).Add(in.DeliveryFee))
+	if !ValidMoney(out.Subtotal, true) || !ValidMoney(out.Total, true) {
+		return out, fmt.Errorf("%w: el total corregido no es un monto válido", ErrValidation)
+	}
 
 	paid := decimal.Zero
 	for _, p := range in.Payments {

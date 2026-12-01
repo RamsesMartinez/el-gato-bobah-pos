@@ -365,3 +365,24 @@ func TestChargeCorrectionHTTPGateAndBoundary(t *testing.T) {
 		t.Fatalf("aplicar dos veces con la misma versión = %d; quiere 409 ORDER_CHANGED", w.Code)
 	}
 }
+
+// Revisión de código (medio): corregir solo un precio no reescribe quién puso el descuento ni cuándo.
+func TestChargeCorrectionKeepsWhoSetAnUnchangedDiscount(t *testing.T) {
+	t.Parallel()
+	k := newChargeKit(t)
+	o := k.sell(t, k.uberLinea, true)
+	if _, err := k.correct(t, promo(o.ID, "35", "store", k.admin)); err != nil {
+		t.Fatal(err)
+	}
+	var before, after int64
+	_ = k.st.Pool.QueryRow(k.ctx, `select discount_set_by from orders where id = $1`, o.ID).Scan(&before)
+	otro := makeUser(t, k.st, "admin_otro_100", "admin")
+	if _, err := k.correct(t, app.ChargeCorrectionCmd{OrderID: o.ID, LinePrices: map[int64]decimal.Decimal{o.Lines[0].ID: pesos("120")},
+		Reason: "precio viejo", Actor: otro}); err != nil {
+		t.Fatal(err)
+	}
+	_ = k.st.Pool.QueryRow(k.ctx, `select discount_set_by from orders where id = $1`, o.ID).Scan(&after)
+	if before != after {
+		t.Fatalf("corregir un precio cambió quién puso el descuento de %d a %d", before, after)
+	}
+}

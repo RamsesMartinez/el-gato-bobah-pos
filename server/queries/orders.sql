@@ -700,8 +700,10 @@ update order_lines
 select item_type, ingredient_id, product_id, quantity, unit_cost, order_id,
        modifier_option_id, component_of_product_id, warehouse_id, movement_type
 from stock_movements
--- La merma esperada (spec 096) se parte con su renglón y conserva su tipo.
-where order_line_id = $1 and movement_type in ('venta', 'merma_esperada')
+-- La merma esperada (spec 096) se parte con su renglón y conserva su tipo. La reposición de una
+-- opción quitada (spec 100) también: sin ella, la pieza nueva se llevaba el consumo de una opción que
+-- ya había vuelto al almacén, y al cancelarla volvía dos veces.
+where order_line_id = $1 and movement_type in ('venta', 'cancelacion', 'merma_esperada')
 order by id;
 
 -- ---------------------------------------------------------------------------------------------
@@ -934,10 +936,11 @@ select op.card_terminal_name
 
 -- name: LockOrderForChargeCorrection :one
 -- El pedido a corregir, bloqueado: el mismo candado que toman cobrar y devolver, antes de leer pagos.
-select id, status::text as status, delivery_platform_id, subtotal, discount_total, delivery_fee, total,
-       refund_amount, discount_absorbed_by, business_date, updated_at
-from orders where id = $1
-for update;
+select o.id, o.status::text as status, o.delivery_platform_id, o.subtotal, o.discount_total, o.delivery_fee, o.total,
+       o.refund_amount, o.discount_absorbed_by, o.business_date, o.updated_at, o.written_off_amount,
+       coalesce((select rs.status::text from register_sessions rs where rs.id = o.register_session_id), '')::text as session_status
+from orders o where o.id = $1
+for update of o;
 
 -- name: ListLinesForChargeCorrection :many
 select id, quantity, unit_price, modifiers_total, line_total
@@ -986,10 +989,16 @@ where id = sqlc.arg(id) and order_id = sqlc.arg(order_id);
 -- El descuento de una corrección de lo cobrado, con quién lo absorbe. El total se recalcula después
 -- desde los renglones (RecalcOrderTotals), en la misma transacción.
 update orders
+-- Un descuento que no cambió conserva quién lo puso y cuándo: corregir solo un precio no reescribe
+-- ese rastro (es el control del descuento, que no pide rol).
 set discount_total = sqlc.arg(discount),
     discount_absorbed_by = sqlc.narg(absorbed_by),
-    discount_set_by = case when sqlc.arg(discount)::numeric > 0 then sqlc.arg(actor)::bigint end,
-    discount_set_at = case when sqlc.arg(discount)::numeric > 0 then now() end,
+    discount_set_by = case when sqlc.arg(discount)::numeric <= 0 then null
+                           when sqlc.arg(discount)::numeric = discount_total then coalesce(discount_set_by, sqlc.arg(actor)::bigint)
+                           else sqlc.arg(actor)::bigint end,
+    discount_set_at = case when sqlc.arg(discount)::numeric <= 0 then null
+                           when sqlc.arg(discount)::numeric = discount_total then coalesce(discount_set_at, now())
+                           else now() end,
     updated_at = now()
 where id = sqlc.arg(id);
 
@@ -1019,7 +1028,8 @@ select pmg.group_id, coalesce(pmg.title, mg.name::text)::text as title,
        coalesce(pmg.min_select, mg.default_min_select)::smallint as min_select,
        coalesce(pmg.max_select, mg.default_max_select)::smallint as max_select
 from product_modifier_groups pmg join modifier_groups mg on mg.id = pmg.group_id
-where pmg.product_id = $1;
+-- Como el menú: un grupo apagado no se ofrece, y exigir su mínimo dejaría el renglón sin poder guardarse.
+where pmg.product_id = $1 and mg.is_active;
 
 -- name: ListGroupOptionsForEdit :many
 select mo.id, mo.group_id, mo.name, mo.price_delta, mo.current_cost, mo.max_per_line, mo.is_active, mg.name as group_title

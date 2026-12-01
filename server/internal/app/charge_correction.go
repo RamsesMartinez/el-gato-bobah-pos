@@ -107,9 +107,9 @@ func (s *OrdersService) CorrectCharge(ctx context.Context, cmd ChargeCorrectionC
 }
 
 func (s *OrdersService) correctCharge(ctx context.Context, q *db.Queries, cmd ChargeCorrectionCmd, preview bool) (*ChargeCorrectionView, error) {
-	why := domain.MotivoLimpio(cmd.Reason)
-	if why == "" || len([]rune(why)) > 200 {
-		return nil, fmt.Errorf("%w: el motivo va de 1 a 200 letras", domain.ErrValidation)
+	why, err := domain.MotivoValido(cmd.Reason)
+	if err != nil {
+		return nil, err
 	}
 	o, err := q.LockOrderForChargeCorrection(ctx, cmd.OrderID)
 	if errors.Is(err, pgx.ErrNoRows) {

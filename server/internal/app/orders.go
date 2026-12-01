@@ -2061,6 +2061,9 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 		if err := domain.ValidarPropina(o.Total, domain.Round2(cmd.Tip)); err != nil {
 			return err
 		}
+		if err := domain.ValidarPropinaDeCanal(o.PlatformID, domain.Round2(cmd.Tip)); err != nil {
+			return err
+		}
 		// El método se resuelve BAJO RLS y contra la plataforma del pedido, igual que al crearlo:
 		// un método de otra empresa entraría por la llave foránea (sus chequeos saltan RLS) y el
 		// pago desaparecería del corte, dejando un faltante por el monto exacto sin explicación.

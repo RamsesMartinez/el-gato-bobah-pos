@@ -146,6 +146,10 @@ func ModifierEditPlan(in ModifierEditInput) (ModifierEditResult, error) {
 	}
 	out.ModifiersTotal = Round2(mods)
 	out.LineTotal = Round2(in.UnitPrice.Add(mods).Mul(in.LineQty))
+	// Un importe que no cabe en numeric(10,2) sería un 22003 (500) en vez de un 400.
+	if !ValidMoney(out.LineTotal, true) || !ValidMoney(out.ModifiersTotal.Abs(), true) {
+		return out, fmt.Errorf("%w: el importe del renglón no es un monto válido", ErrValidation)
+	}
 	out.PriceChanged = !out.LineTotal.Equal(in.LineTotal)
 	if out.PriceChanged && in.HasPayments {
 		return out, ErrModifiersChangePriceWithPayments

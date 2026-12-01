@@ -1843,7 +1843,7 @@ const listLineSaleMovements = `-- name: ListLineSaleMovements :many
 select item_type, ingredient_id, product_id, quantity, unit_cost, order_id,
        modifier_option_id, component_of_product_id, warehouse_id, movement_type
 from stock_movements
-where order_line_id = $1 and movement_type in ('venta', 'merma_esperada')
+where order_line_id = $1 and movement_type in ('venta', 'cancelacion', 'merma_esperada')
 order by id
 `
 
@@ -1864,7 +1864,9 @@ type ListLineSaleMovementsRow struct {
 // pares de particiones anteriores: cada uno se parte en proporción y la suma sigue cuadrando. El
 // extra o el paquete de origen viaja con el par: sin él, la perla extra quedaría contada como el
 // producto mismo y el reporte por extra y por paquete dejaría de cuadrar.
-// La merma esperada (spec 096) se parte con su renglón y conserva su tipo.
+// La merma esperada (spec 096) se parte con su renglón y conserva su tipo. La reposición de una
+// opción quitada (spec 100) también: sin ella, la pieza nueva se llevaba el consumo de una opción que
+// ya había vuelto al almacén, y al cancelarla volvía dos veces.
 func (q *Queries) ListLineSaleMovements(ctx context.Context, orderLineID *int64) ([]ListLineSaleMovementsRow, error) {
 	rows, err := q.db.Query(ctx, listLineSaleMovements, orderLineID)
 	if err != nil {
@@ -2708,7 +2710,7 @@ select pmg.group_id, coalesce(pmg.title, mg.name::text)::text as title,
        coalesce(pmg.min_select, mg.default_min_select)::smallint as min_select,
        coalesce(pmg.max_select, mg.default_max_select)::smallint as max_select
 from product_modifier_groups pmg join modifier_groups mg on mg.id = pmg.group_id
-where pmg.product_id = $1
+where pmg.product_id = $1 and mg.is_active
 `
 
 type ListProductGroupsForEditRow struct {
@@ -2720,6 +2722,7 @@ type ListProductGroupsForEditRow struct {
 
 // Los grupos que admite el producto, con sus límites EN ese producto.
 // Sin límite propio en el producto, el del grupo.
+// Como el menú: un grupo apagado no se ofrece, y exigir su mínimo dejaría el renglón sin poder guardarse.
 func (q *Queries) ListProductGroupsForEdit(ctx context.Context, productID int64) ([]ListProductGroupsForEditRow, error) {
 	rows, err := q.db.Query(ctx, listProductGroupsForEdit, productID)
 	if err != nil {
@@ -2815,10 +2818,11 @@ func (q *Queries) LockLineForModifiers(ctx context.Context, arg LockLineForModif
 
 const lockOrderForChargeCorrection = `-- name: LockOrderForChargeCorrection :one
 
-select id, status::text as status, delivery_platform_id, subtotal, discount_total, delivery_fee, total,
-       refund_amount, discount_absorbed_by, business_date, updated_at
-from orders where id = $1
-for update
+select o.id, o.status::text as status, o.delivery_platform_id, o.subtotal, o.discount_total, o.delivery_fee, o.total,
+       o.refund_amount, o.discount_absorbed_by, o.business_date, o.updated_at, o.written_off_amount,
+       coalesce((select rs.status::text from register_sessions rs where rs.id = o.register_session_id), '')::text as session_status
+from orders o where o.id = $1
+for update of o
 `
 
 type LockOrderForChargeCorrectionRow struct {
@@ -2833,6 +2837,8 @@ type LockOrderForChargeCorrectionRow struct {
 	DiscountAbsorbedBy *string         `json:"discount_absorbed_by"`
 	BusinessDate       pgtype.Date     `json:"business_date"`
 	UpdatedAt          time.Time       `json:"updated_at"`
+	WrittenOffAmount   decimal.Decimal `json:"written_off_amount"`
+	SessionStatus      string          `json:"session_status"`
 }
 
 // CORREGIR LO COBRADO EN UN PEDIDO DE PLATAFORMA (spec 100).
@@ -2852,6 +2858,8 @@ func (q *Queries) LockOrderForChargeCorrection(ctx context.Context, id int64) (L
 		&i.DiscountAbsorbedBy,
 		&i.BusinessDate,
 		&i.UpdatedAt,
+		&i.WrittenOffAmount,
+		&i.SessionStatus,
 	)
 	return i, err
 }
@@ -3394,8 +3402,12 @@ const setOrderDiscountCorrected = `-- name: SetOrderDiscountCorrected :exec
 update orders
 set discount_total = $1,
     discount_absorbed_by = $2,
-    discount_set_by = case when $1::numeric > 0 then $3::bigint end,
-    discount_set_at = case when $1::numeric > 0 then now() end,
+    discount_set_by = case when $1::numeric <= 0 then null
+                           when $1::numeric = discount_total then coalesce(discount_set_by, $3::bigint)
+                           else $3::bigint end,
+    discount_set_at = case when $1::numeric <= 0 then null
+                           when $1::numeric = discount_total then coalesce(discount_set_at, now())
+                           else now() end,
     updated_at = now()
 where id = $4
 `
@@ -3409,6 +3421,8 @@ type SetOrderDiscountCorrectedParams struct {
 
 // El descuento de una corrección de lo cobrado, con quién lo absorbe. El total se recalcula después
 // desde los renglones (RecalcOrderTotals), en la misma transacción.
+// Un descuento que no cambió conserva quién lo puso y cuándo: corregir solo un precio no reescribe
+// ese rastro (es el control del descuento, que no pide rol).
 func (q *Queries) SetOrderDiscountCorrected(ctx context.Context, arg SetOrderDiscountCorrectedParams) error {
 	_, err := q.db.Exec(ctx, setOrderDiscountCorrected,
 		arg.Discount,

@@ -124,6 +124,11 @@ func TestModifierEditRejects(t *testing.T) {
 		{"«No aplica» junto con otra del grupo", func(in *ModifierEditInput) {
 			in.New = []ModifierPick{{OptionID: 1256, Qty: 1}, {OptionID: 1302, Qty: 1}, {OptionID: 1300, Qty: 1}}
 		}, ErrModifierGroupLimits, "la comanda diría «No aplica» y un extra a la vez, como en el pedido de Uber"},
+		{"un importe que no cabe en la columna", func(in *ModifierEditInput) {
+			in.LineQty = dd("200")
+			in.Options[1300] = EditOption{ID: 1300, GroupID: 99, Name: "Queso extra", Active: true, MaxPerLine: 2, PriceDelta: dd("9999999")}
+			in.New = []ModifierPick{{OptionID: 1256, Qty: 1}, {OptionID: 1300, Qty: 1}}
+		}, ErrValidation, "Postgres respondería 22003 y el cliente vería un 500"},
 		{"sin cambios", func(in *ModifierEditInput) { in.New = []ModifierPick{{OptionID: 1256, Qty: 1}} },
 			ErrValidation, "un evento de bitácora de algo que no cambió"},
 	}

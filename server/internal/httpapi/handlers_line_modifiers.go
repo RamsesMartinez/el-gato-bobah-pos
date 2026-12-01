@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,7 +14,9 @@ import (
 )
 
 type lineModifiersBody struct {
-	Modifiers []struct {
+	// Puntero: ausente no es «sin opciones». Leído como lista vacía, un cliente con un defecto de
+	// serialización vaciaría el renglón y repondría su inventario sin un error.
+	Modifiers *[]struct {
 		OptionID int64 `json:"optionId"`
 		Quantity int   `json:"quantity"`
 	} `json:"modifiers"`
@@ -36,6 +39,10 @@ func (h *Handlers) lineModifiersCmd(w http.ResponseWriter, r *http.Request) (app
 		Error(w, err)
 		return app.LineModifiersCmd{}, 0, false
 	}
+	if body.Modifiers == nil {
+		Error(w, fmt.Errorf("%w: manda modifiers (una lista vacía si el renglón va sin opciones)", domain.ErrValidation))
+		return app.LineModifiersCmd{}, 0, false
+	}
 	u, ok := userFrom(r.Context())
 	if !ok {
 		Error(w, domain.ErrUnauthorized)
@@ -48,8 +55,8 @@ func (h *Handlers) lineModifiersCmd(w http.ResponseWriter, r *http.Request) (app
 	}
 	cmd := app.LineModifiersCmd{OrderID: orderID, LineID: lineID, Reason: body.Reason, Actor: u.ID,
 		CanCorrectCharges: slices.Contains(perms, domain.PermOrdersCorrectCharges), ExpectedVersion: body.ExpectedVersion,
-		Picks: make([]domain.ModifierPick, 0, len(body.Modifiers))}
-	for _, m := range body.Modifiers {
+		Picks: make([]domain.ModifierPick, 0, len(*body.Modifiers))}
+	for _, m := range *body.Modifiers {
 		cmd.Picks = append(cmd.Picks, domain.ModifierPick{OptionID: m.OptionID, Qty: m.Quantity})
 	}
 	return cmd, u.CompanyID, true

@@ -140,6 +140,17 @@ func TestChargeCorrectionRejects(t *testing.T) {
 		{"precio de un renglón que no es del pedido", func(in *ChargeCorrectionInput) { in.NewUnitPrices = map[int64]decimal.Decimal{99: dd("10")} }, ErrValidation,
 			"cambiaría un renglón ajeno"},
 		{"nada que corregir", func(in *ChargeCorrectionInput) { in.NewUnitPrices = nil }, ErrValidation, "una corrección vacía no deja rastro útil"},
+		{"un importe que no cabe en la columna", func(in *ChargeCorrectionInput) {
+			in.Lines[1].Qty = dd("20")
+			in.NewUnitPrices = map[int64]decimal.Decimal{2: dd("9999999")}
+		}, ErrValidation, "Postgres respondería 22003 y el cliente vería un 500 en vez de un 400"},
+		{"quién absorbe sin descuento que absorber", func(in *ChargeCorrectionInput) { in.NewAbsorber = strP("platform") },
+			ErrValidation, "quien lo manda cree que reasignó la promoción y no cambió nada"},
+		{"quién absorbe con descuento en cero", func(in *ChargeCorrectionInput) {
+			in.NewUnitPrices = nil
+			in.NewDiscount = decP(dd("0"))
+			in.NewAbsorber = strP("store")
+		}, ErrValidation, "una promoción de $0 no existe"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -166,6 +177,21 @@ func TestChargeCorrectionPaymentToZeroIsVoided(t *testing.T) {
 	}
 	if !out.Total.IsZero() || out.Adjust == nil || !out.Adjust.Void {
 		t.Fatalf("total %s ajuste %+v; un pago de $0 no existe: se anula", out.Total, out.Adjust)
+	}
+}
+
+// Un descuento de plataforma anterior a la 0131 no dice quién lo pagó: se etiqueta sin volver a
+// mandar su monto.
+func TestChargeCorrectionLabelsTheAbsorberOfAnExistingDiscount(t *testing.T) {
+	in := pedidoUber()
+	in.Discount, in.Total, in.Payments[0].Amount = dd("50"), dd("237"), dd("237")
+	in.NewAbsorber = strP("platform")
+	out, err := ChargeCorrection(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Adjust != nil || out.Absorber == nil || *out.Absorber != "platform" || !out.Discount.Equal(dd("50")) {
+		t.Fatalf("absorbente %v descuento %s ajuste %+v; quiere platform, 50 y sin ajuste", orNil(out.Absorber), out.Discount, out.Adjust)
 	}
 }
 

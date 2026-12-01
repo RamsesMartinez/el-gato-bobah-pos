@@ -248,3 +248,56 @@ func TestLineModifiersHTTP(t *testing.T) {
 		t.Fatalf("vista previa del admin = %d %s; quiere 200 con lo que se repone", w.Code, w.Body.String())
 	}
 }
+
+// Revisión de código (db-architect, alto): partir un renglón al que ya se le quitó una opción
+// repartía solo la venta de esa opción y no su reposición. La pieza nueva se llevaba un consumo de algo
+// que ya no lleva, y al cancelarla volvía al almacén un insumo que ya había vuelto.
+func TestLineModifiersThenSplittingTheLineKeepsTheNet(t *testing.T) {
+	t.Parallel()
+	k := newModKit(t)
+	o, err := k.svc.Create(k.ctx, app.CreateOrderCmd{ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: k.admin,
+		Lines: []domain.OrderLineInput{{ProductID: k.papas, Qty: pesos("2"), Modifiers: []domain.OrderModInput{{OptionID: k.catsup, Qty: 1}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.set(t, o, k.admin, domain.ModifierPick{OptionID: k.queso, Qty: 1}); err != nil {
+		t.Fatal(err)
+	}
+	uno := pesos("1")
+	if _, err := k.svc.RemovePieces(k.ctx, o.ID, o.Lines[0].ID, k.admin, "sobró una", &uno); err != nil {
+		t.Fatal(err)
+	}
+	if got := k.moved(t, k.catsupIng); !got.IsZero() {
+		t.Fatalf("el catsup quedó movido %s tras quitarlo y partir el renglón; quiere 0 (salió y volvió una sola vez)", got)
+	}
+	if got := k.moved(t, k.quesoIng); !got.Equal(pesos("-40")) {
+		t.Fatalf("el queso quedó movido %s; quiere -40 (una pieza se quedó, la otra se repuso)", got)
+	}
+}
+
+// Revisión de seguridad (medio): sin el permiso de corregir cobros, cambiar opciones solo vale en un
+// pedido que todavía se está atendiendo. Un pedido entregado (aunque no tenga pagos: total $0, o de un
+// turno ya cerrado) o con algo dado por perdido ya está en un corte o en un reporte, y moverle el total o
+// el inventario desde la caja reescribe un día cerrado.
+func TestLineModifiersWithoutPermissionOnlyOnALiveOrder(t *testing.T) {
+	t.Parallel()
+	k := newModKit(t)
+	entregado := k.sell(t, false)
+	if err := k.svc.DeliverAll(k.ctx, entregado.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.set(t, entregado, k.cajero, domain.ModifierPick{OptionID: k.queso, Qty: 1}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("un cajero cambiando las opciones de un pedido entregado = %v; quiere prohibido", err)
+	}
+	perdido := k.sell(t, false)
+	if _, err := k.st.Pool.Exec(k.ctx, `update orders set written_off_amount = 10, written_off_reason = 'x', written_off_by = $2,
+		written_off_at = now(), written_off_business_date = business_date where id = $1`, perdido.ID, k.admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.set(t, perdido, k.cajero, domain.ModifierPick{OptionID: k.queso, Qty: 1}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("un cajero sobre un pedido con algo dado por perdido = %v; quiere prohibido", err)
+	}
+	if _, err := k.set(t, entregado, k.admin, domain.ModifierPick{OptionID: k.queso, Qty: 1}); err != nil {
+		t.Fatalf("con el permiso de corregir cobros sí se corrige un pedido entregado: %v", err)
+	}
+}

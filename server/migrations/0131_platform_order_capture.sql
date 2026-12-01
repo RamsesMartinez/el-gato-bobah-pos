@@ -22,6 +22,9 @@ set local lock_timeout = '3s';
 
 -- Un solo `alter` por tabla: el ACCESS EXCLUSIVE se pide una vez. Si no se consigue en 3 s (una
 -- transacción larga de la API vieja), la migración falla, la API nueva no arranca y la vieja sigue.
+-- `not valid` + `validate` NO acorta ese candado: goose corre todo en una transacción y el escaneo del
+-- `validate` ocurre con el candado tomado. Con ~600 pedidos dura milisegundos; en una tabla grande
+-- habría que partir la migración.
 alter table orders
   add column platform_portal_total numeric(10,2),
   add column discount_absorbed_by text,

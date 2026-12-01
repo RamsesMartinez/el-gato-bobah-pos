@@ -121,7 +121,12 @@ func (s *OrdersService) setLineModifiers(ctx context.Context, q *db.Queries, cmd
 		return nil, err
 	}
 	hasPayments := paid.Pagado.IsPositive()
-	if hasPayments && !cmd.CanCorrectCharges {
+	// Sin el permiso de corregir cobros, solo un pedido que todavía se atiende: sin pagos, sin nada dado
+	// por perdido, sin entregar y con su turno abierto. Cualquier otro ya está en un corte o un reporte,
+	// y moverle el total o el inventario desde la caja reescribiría un día cerrado.
+	vivo := !hasPayments && !o.WrittenOffAmount.IsPositive() && (o.Status == "abierta" || o.Status == "lista") &&
+		o.SessionStatus == string(db.SessionStatusAbierta)
+	if !vivo && !cmd.CanCorrectCharges {
 		return nil, fmt.Errorf("%w: %s", domain.ErrForbidden, domain.PermissionDeniedMessage(domain.PermOrdersCorrectCharges))
 	}
 	line, err := q.LockLineForModifiers(ctx, db.LockLineForModifiersParams{LineID: cmd.LineID, OrderID: cmd.OrderID})

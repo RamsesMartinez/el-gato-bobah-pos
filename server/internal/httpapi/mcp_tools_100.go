@@ -50,7 +50,7 @@ type chargeCorrectArgs struct {
 	OrderID            int64          `json:"order_id" jsonschema:"pedido de plataforma (de sales_list)"`
 	LinePrices         []linePriceArg `json:"line_prices,omitempty" jsonschema:"precios unitarios nuevos de renglones; o discount, o los dos"`
 	Discount           *string        `json:"discount,omitempty" jsonschema:"descuento nuevo de la orden en pesos, texto decimal; \"0\" lo quita"`
-	DiscountAbsorbedBy string         `json:"discount_absorbed_by,omitempty" jsonschema:"quién absorbe el descuento: store (la tienda) o platform (la plataforma); obligatorio con descuento"`
+	DiscountAbsorbedBy string         `json:"discount_absorbed_by,omitempty" jsonschema:"quién absorbe el descuento: store (la tienda) o platform (la plataforma); obligatorio con descuento; sin discount, etiqueta el descuento que ya tiene"`
 	Reason             string         `json:"reason" jsonschema:"por qué se corrige (queda en la bitácora), de 1 a 200 letras"`
 	ExpectedVersion    string         `json:"expected_version,omitempty" jsonschema:"obligatorio al aplicar: el expectedVersion que devolvió la vista previa"`
 }
@@ -107,8 +107,8 @@ func (in chargeCorrectArgs) body(withVersion bool) (map[string]any, error) {
 	if err := positive("order_id", in.OrderID); err != nil {
 		return nil, err
 	}
-	if len(in.LinePrices) == 0 && in.Discount == nil {
-		return nil, toolErr("No hay nada que corregir: manda line_prices, discount o los dos.")
+	if len(in.LinePrices) == 0 && in.Discount == nil && in.DiscountAbsorbedBy == "" {
+		return nil, toolErr("No hay nada que corregir: manda line_prices, discount o discount_absorbed_by.")
 	}
 	if err := requireReason(in.Reason, "corrige lo cobrado"); err != nil {
 		return nil, err
@@ -126,9 +126,10 @@ func (in chargeCorrectArgs) body(withVersion bool) (map[string]any, error) {
 	}
 	if in.Discount != nil {
 		b["discount"] = *in.Discount
-		if in.DiscountAbsorbedBy != "" {
-			b["discountAbsorbedBy"] = in.DiscountAbsorbedBy
-		}
+	}
+	// Sin discount, etiqueta quién absorbió el descuento que ya tiene el pedido (uno anterior a la 0131).
+	if in.DiscountAbsorbedBy != "" {
+		b["discountAbsorbedBy"] = in.DiscountAbsorbedBy
 	}
 	if withVersion {
 		if in.ExpectedVersion == "" {
