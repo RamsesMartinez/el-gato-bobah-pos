@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasCoincidente, buscarProductos } from './buscarProducto';
+import { aliasCoincidente, buscarProductos, opcionCoincidente } from './buscarProducto';
 import type { MenuProduct } from '../../types/pos';
 
 const p = (id: number, name: string, sku: string | null): MenuProduct =>
@@ -75,5 +75,33 @@ describe('buscar por otro nombre', () => {
   });
   it('si coincide el nombre no señala otro nombre', () => {
     expect(aliasCoincidente(conAlt(14, 'Café frío', ['Café helado']), 'café')).toBeUndefined();
+  });
+});
+
+// Spec 100, FR-019: el portal nombra distinto. Medido el 2026-12-01: buscar «ramen» no encontraba
+// «Cheese - Ottogi», y en Uber cada crepa va por sabor mientras el POS vende «Arma tu Crepa».
+describe('buscar con las palabras del portal', () => {
+  const conSabores = (id: number, name: string, sabores: string[]): MenuProduct => ({
+    ...p(id, name, null),
+    groups: [{ id: 50 + id, name: 'Sabor', min: 1, max: 1, options: sabores.map((s, i) => ({ id: id * 100 + i, name: s, priceDelta: '0', maxPerLine: 1 })) }],
+  } as unknown as MenuProduct);
+  const menu = [
+    p(10, 'Ramen Cheese - Ottogi', null),
+    conSabores(11, 'Arma tu Crepa', ['Nutella', 'Cajeta']),
+    p(12, 'Papas Corte Recto J (500g)', null),
+  ];
+
+  it('las palabras en otro orden y con otra puntuación', () => {
+    expect(buscarProductos(menu, 'cheese ottogi').map((x) => x.id)).toEqual([10]);
+    expect(buscarProductos(menu, 'papas recto').map((x) => x.id)).toEqual([12]);
+  });
+
+  it('por el sabor, que es una opción del producto', () => {
+    expect(buscarProductos(menu, 'nutella').map((x) => x.id)).toEqual([11]);
+    expect(opcionCoincidente(menu[1], 'nutella')).toBe(1100);
+  });
+
+  it('el nombre del producto gana a la opción', () => {
+    expect(opcionCoincidente(menu[0], 'ramen')).toBeUndefined();
   });
 });

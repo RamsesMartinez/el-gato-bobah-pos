@@ -32,6 +32,9 @@ interface Props {
   lista: number | null;
   isOpen: boolean;
   initialModifiers?: TicketModifier[];
+  // preselectOptionId: la opción por la que se encontró el producto en el buscador («Nutella» en «Arma
+  // tu Crepa», spec 100): abre ya elegida, encima del pre-marcado.
+  preselectOptionId?: number;
   initialNotes?: string;
   optionRanks?: Record<string, RankedOption[]>; // grupo(id) → opciones rankeadas (con %) por contexto
   onClose: () => void;
@@ -43,7 +46,7 @@ type Sel = Record<number, Record<number, number>>;
 
 const SEARCH_THRESHOLD = 12; // muestra el buscador de opciones si hay más de esto
 
-export function ModifierSheet({ product, lista, isOpen, initialModifiers, initialNotes, optionRanks, onClose, onConfirm }: Props) {
+export function ModifierSheet({ product, lista, isOpen, initialModifiers, initialNotes, preselectOptionId, optionRanks, onClose, onConfirm }: Props) {
   const [sel, setSel] = useState<Sel>({});
   const [notes, setNotes] = useState('');
   const [qty, setQty] = useState(1);
@@ -204,7 +207,12 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
     // Lo que el pre-marcado por historial no alcanzó a cubrir lo completa la última combinación de
     // ESTA tableta. Rompe el círculo: sin ventas capturadas no hay ranking, y sin ranking capturar
     // cuesta los taps que hacen que no se capture.
-    setSel(completarConLaUltima(s, combinacionGuardada(product.id), product.groups));
+    const inicial = completarConLaUltima(s, combinacionGuardada(product.id), product.groups);
+    const g = preselectOptionId === undefined ? undefined : product.groups.find((x) => x.options.some((o) => o.id === preselectOptionId));
+    if (g && preselectOptionId !== undefined) {
+      inicial[g.id] = g.max === 1 ? { [preselectOptionId]: 1 } : { ...sinNoAplica(inicial[g.id] ?? {}, preselectOptionId, g.options), [preselectOptionId]: 1 };
+    }
+    setSel(inicial);
     setNotes(initialNotes ?? '');
     setQty(1);
     setOptQuery('');

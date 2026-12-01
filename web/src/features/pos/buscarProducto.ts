@@ -17,14 +17,46 @@ export function buscarProductos(productos: MenuProduct[], busqueda: string): Men
   if (!q) return productos;
 
   const porNombre: MenuProduct[] = [];
+  const porPalabras: MenuProduct[] = [];
   const porOtroNombre: MenuProduct[] = [];
+  const porOpcion: MenuProduct[] = [];
   const porCodigo: MenuProduct[] = [];
   for (const p of productos) {
     if (normalize(p.name).includes(q)) porNombre.push(p);
+    else if (tieneLasPalabras(p.name, busqueda)) porPalabras.push(p);
     else if (aliasCoincidente(p, busqueda)) porOtroNombre.push(p);
+    else if (opcionCoincidente(p, busqueda) !== undefined) porOpcion.push(p);
     else if (p.sku && normalize(p.sku).includes(q)) porCodigo.push(p);
   }
-  return [...porNombre, ...porOtroNombre, ...porCodigo];
+  return [...porNombre, ...porPalabras, ...porOtroNombre, ...porOpcion, ...porCodigo];
+}
+
+// Las palabras del portal en otro orden o con otra puntuación (spec 100, FR-019): «Cheese Ottogi»
+// encuentra «Ramen Cheese - Ottogi». Cada palabra buscada tiene que estar en el nombre.
+function palabras(s: string): string[] {
+  return normalize(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+function tieneLasPalabras(nombre: string, busqueda: string): boolean {
+  const buscadas = palabras(busqueda);
+  if (buscadas.length < 2) return false;
+  const del = palabras(nombre);
+  return buscadas.every((b) => del.some((w) => w.startsWith(b)));
+}
+
+// opcionCoincidente es la opción del producto por la que salió en la búsqueda («Nutella» en «Arma tu
+// Crepa»): en Uber cada sabor es su propio producto y en el POS es una opción. La hoja la abre ya
+// elegida. Nada si el producto salió por su nombre.
+export function opcionCoincidente(p: MenuProduct, busqueda: string): number | undefined {
+  const q = normalize(busqueda.trim());
+  if (!q || normalize(p.name).includes(q) || tieneLasPalabras(p.name, busqueda)) return undefined;
+  for (const g of p.groups ?? []) {
+    for (const o of g.options) {
+      const n = normalize(o.name);
+      if (n.includes(q) || tieneLasPalabras(o.name, busqueda)) return o.id;
+    }
+  }
+  return undefined;
 }
 
 const contiene = (texto: string, busqueda: string) => normalize(texto).includes(normalize(busqueda.trim()));

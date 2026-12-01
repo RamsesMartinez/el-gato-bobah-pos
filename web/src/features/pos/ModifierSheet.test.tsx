@@ -387,3 +387,25 @@ describe('archivar opciones se ofrece por permiso', () => {
     expect(screen.getByRole('button', { name: /Ver archivadas/ })).toBeInTheDocument();
   });
 });
+
+// Spec 100, FR-019: el producto que salió en el buscador por un sabor abre con ese sabor elegido.
+describe('la opción por la que se encontró el producto', () => {
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+
+  it('abre ya elegida', () => {
+    const onConfirm = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'cajero' } as never });
+    render(
+      <QueryClientProvider client={qc}>
+        <Provider>
+          <ModifierSheet product={conCortesia} lista={null} isOpen preselectOptionId={41} onClose={() => {}} onConfirm={onConfirm} />
+        </Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Agregar 1/ }));
+    const elegidas = (onConfirm.mock.calls[0][0] as TicketModifier[]).map((m) => m.optionId);
+    expect(elegidas).toContain(41);
+    expect(elegidas).not.toContain(40);
+  });
+});
