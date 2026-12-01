@@ -87,7 +87,7 @@ description: "Tasks de la 100 — pedidos de plataforma a mano"
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T039 [P] Documentar lo que no se ve en `docs/mecanica/plataformas.md` (total del portal, absorbente: nulo = no registrado, la hoja) y `docs/mecanica/caja-y-cobro.md` (un corte cerrado cambia solo por la corrección de cobro de plataforma; la foto se mueve; la huella es la bitácora; reposición neta).
+- [X] T039 [P] Documentar lo que no se ve en `docs/mecanica/plataformas.md` (total del portal, absorbente: nulo = no registrado, la hoja) y `docs/mecanica/caja-y-cobro.md` (un corte cerrado cambia solo por la corrección de cobro de plataforma; la foto se mueve; la huella es la bitácora; reposición neta).
 - [ ] T040 `/revision-de-codigo` (hook `after_implement`) y corregir lo que encuentre con su test.
 - [ ] T041 Prueba con usuario nuevo (persona de otra fonda o taquería) a 1280×854 y 2K contra el `make start` del worktree y el build servido en local (`bun run build && bun run preview`); comparar toques con la medición del plan. Cerrar pedidos creados.
 - [ ] T042 `make ci-local` verde; PR a `develop`, CI verde, merge; PR de release a `main`, CI, merge, despliegue y `readyz` en producción.
