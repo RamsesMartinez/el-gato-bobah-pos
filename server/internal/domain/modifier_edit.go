@@ -65,9 +65,31 @@ type ModifierEditResult struct {
 // cosas contrarias (spec 100, FR-018). Por nombre y no por columna: se puede marcar después al mismo
 // costo si un negocio la llama distinto.
 func IsNotApplicableOption(name string) bool {
-	n := strings.ToLower(strings.TrimSpace(name))
-	n = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u").Replace(n)
-	return n == "no aplica"
+	return foldName(name) == "no aplica"
+}
+
+// IsExclusiveOption: «No aplica», o «Sin X» cuando X es de lo que trata el grupo («Sin aderezo» en
+// «Aderezos para papas») y el grupo pide a lo más una. Va sola en su grupo (issue #408). «Sin cebolla»
+// en «Ingredientes» no lo es (se combina con «Sin tomate»), ni «Sin salsa» en unas salsas que piden dos:
+// ahí ocupa un lugar junto a otra salsa.
+func IsExclusiveOption(name, group string, groupMin int) bool {
+	if IsNotApplicableOption(name) {
+		return true
+	}
+	if groupMin > 1 {
+		return false
+	}
+	n := foldName(name)
+	if !strings.HasPrefix(n, "sin ") {
+		return false
+	}
+	what := strings.TrimSuffix(strings.Fields(n[len("sin "):])[0], "s")
+	return what != "" && strings.Contains(foldName(group), what)
+}
+
+func foldName(s string) string {
+	n := strings.ToLower(strings.TrimSpace(s))
+	return strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u").Replace(n)
 }
 
 // ModifierEditPlan valida la selección nueva de un renglón y calcula lo que sale, lo que entra y el
@@ -108,14 +130,14 @@ func ModifierEditPlan(in ModifierEditInput) (ModifierEditResult, error) {
 			return out, fmt.Errorf("%w: «%s» está apagada; no se puede agregar", ErrValidation, o.Name)
 		}
 		perGroup[o.GroupID] += p.Qty
-		if IsNotApplicableOption(o.Name) {
+		if IsExclusiveOption(o.Name, groups[o.GroupID].Title, groups[o.GroupID].Min) {
 			notApplicable[o.GroupID] = true
 		}
 	}
 	for _, g := range in.Groups {
 		n := perGroup[g.ID]
 		if notApplicable[g.ID] && n > 1 {
-			return out, fmt.Errorf("%w: en «%s» va «No aplica» o las demás, no las dos", ErrModifierGroupLimits, g.Title)
+			return out, fmt.Errorf("%w: en «%s» va la opción sin nada o las demás, no las dos", ErrModifierGroupLimits, g.Title)
 		}
 		if n < g.Min {
 			return out, fmt.Errorf("%w: «%s» pide al menos %d", ErrModifierGroupLimits, g.Title, g.Min)
