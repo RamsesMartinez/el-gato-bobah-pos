@@ -13,5 +13,7 @@ export function useReprecio() {
   return useCallback(async () => {
     await qc.invalidateQueries({ queryKey: ['menu'] });
     await qc.invalidateQueries({ queryKey: ['pos', 'draft'] });
+    // La lista de cuentas muestra el total de cada una: sin esto seguía con el precio viejo (#408).
+    await qc.invalidateQueries({ queryKey: ['pos', 'accounts'] });
   }, [qc]);
 }

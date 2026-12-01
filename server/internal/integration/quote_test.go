@@ -122,7 +122,7 @@ func TestQuoteMatchesWhatPayChargesAndWritesNothing(t *testing.T) {
 		}
 		didi := platformID(t, st, defaultCompanyID, "Didi")
 		p := newOrder(&didi)
-		if code, m := post(t, p.ID, "/quote", map[string]any{"allRemaining": true}); code != http.StatusConflict || msg(m) != "Los pedidos de plataforma no se dividen" {
+		if code, m := post(t, p.ID, "/quote", map[string]any{"allRemaining": true}); code != http.StatusConflict || msg(m) != "Los pedidos de plataforma se cobran completos, con el monto que pagó la plataforma" {
 			t.Errorf("plataforma = %d %q", code, msg(m))
 		}
 		// Excede: tras un pago por monto, una selección parcial pasa de lo que falta.

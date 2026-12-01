@@ -59,6 +59,10 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'gatobobah_webhook') then
     create role gatobobah_webhook nologin nobypassrls;
   end if;
+  -- El del menú público (0125): sin él el restore muere en su primer GRANT (issue #408).
+  if not exists (select 1 from pg_roles where rolname = 'gatobobah_public_menu') then
+    create role gatobobah_public_menu nologin nobypassrls;
+  end if;
 end $$;
 SQL
 
