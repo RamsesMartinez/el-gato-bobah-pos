@@ -16,6 +16,8 @@ import type { SwipeHandlers } from '../../hooks/useSwipeDownToClose';
 import { money } from '../../utils/format';
 import type { RenglonNuevo, RenglonPedido, VistaCuenta } from './cuentaEnPantalla';
 import { detalleDeModificadores, puedeCancelarLoQueFalta } from './cuentaEnPantalla';
+import { EncabezadoDePlataforma, PorQueNoCuadra } from './CuadreConPortal';
+import { diferenciaConPortal } from './cuadreConPortal';
 
 // EL TICKET DE LA CUENTA ABIERTA (spec 030, US3–US6; lienzo V2-1, V2-3, X1).
 //
@@ -86,6 +88,15 @@ export function Ticket(props: Props) {
   const [envioMal, setEnvioMal] = useState(false);
   const [capturando, setCapturando] = useState<null | 'cliente' | 'descuento'>(null);
   const [descuentoMal, setDescuentoMal] = useState(false);
+  // La hoja «¿Por qué no cuadra?» (spec 100): abierta desde la diferencia, o desde «Enviar y cobrar»
+  // con diferencia, que entonces ofrece cobrar así.
+  const [cuadre, setCuadre] = useState<null | 'ver' | 'cobrar'>(null);
+  const conPortal = vista.tipo === 'captura' && vista.esPlataforma;
+  const difPortal = conPortal ? diferenciaConPortal(vista.totalNuevo, vista.portal) : null;
+  const cobrar = () => {
+    if (difPortal !== null && Math.abs(difPortal) >= 0.005) setCuadre('cobrar');
+    else onCobrar();
+  };
 
   const hayNuevo = vista.nuevos.length > 0;
   const noSeVende = vista.noDisponibles.length > 0;
@@ -197,6 +208,12 @@ export function Ticket(props: Props) {
         <LeFalta c={props.liveAccount} onDeliver={props.onDeliver} delivering={props.delivering} />
       )}
 
+      {conPortal && <EncabezadoDePlataforma key={`${vista.borradorId}-${vista.portal}`} vista={vista} onCabecera={onCabecera} onAbrir={() => setCuadre('ver')} />}
+      {conPortal && (
+        <PorQueNoCuadra open={cuadre !== null} vista={vista} onCabecera={onCabecera} onClose={() => setCuadre(null)}
+          onCobrarAsi={cuadre === 'cobrar' ? () => { setCuadre(null); onCobrar(); } : undefined} />
+      )}
+
       {capturando === 'cliente' && (
         <CampoCliente inicial={vista.customerName} onListo={(nombre) => {
           onCabecera({ customerName: nombre || null });
@@ -260,11 +277,16 @@ export function Ticket(props: Props) {
           <Flex justify="space-between" align="center" mb={2}>
             <Text fontSize="lg" fontWeight="600">Total</Text>
             <VStack gap={0} align="end">
-              {vista.descuentoNuevo > 0 && (
+              {vista.descuentoNuevo > 0 && (vista.promoAbsorbe ? (
+                <Text fontSize="sm" color="fg.muted">
+                  {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)} promoción de {props.canal ?? 'la plataforma'}
+                  {` (la paga ${vista.promoAbsorbe === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'})`}
+                </Text>
+              ) : (
                 <Text fontSize="xs" color="fg.muted">
                   {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)} de descuento
                 </Text>
-              )}
+              ))}
               <Text fontSize="2xl" fontWeight="800">{money(vista.totalNuevo)}</Text>
             </VStack>
           </Flex>
@@ -300,7 +322,7 @@ export function Ticket(props: Props) {
         <VStack gap={2} align="stretch" role="group" aria-label="Enviar y cobrar">
           {/* Con algo nuevo el botón LO DICE: cobrar manda primero a cocina (research R-5). */}
           <Button w="100%" size="lg" h="56px" colorPalette="green" fontWeight="800"
-            loading={enviando} disabled={cobrarApagado} onClick={onCobrar}>
+            loading={enviando} disabled={cobrarApagado} onClick={cobrar}>
             {etiquetaCobrar}
           </Button>
           <Button w="100%" size="md" minH="44px" variant="outline" colorPalette="blue"

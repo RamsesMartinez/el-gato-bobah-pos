@@ -123,6 +123,9 @@ export interface TicketLine {
 // --- Órdenes (respuesta del backend) ---
 
 export interface OrderView {
+  // Spec 100: lo que dijo el portal y quién pagó la promoción. Null = no se registró.
+  platformPortalTotal?: string | null;
+  discountAbsorbedBy?: DiscountAbsorbedBy | null;
   // Los renglones que ACABAN de entrar, para imprimir la comanda del agregado sin volver a
   // preguntar cuáles eran. Vacío en cualquier otra respuesta.
   agregados?: number[];
@@ -389,7 +392,13 @@ export interface DraftHeader {
   platformOrderRef?: string | null;
   deliveryFee?: string;
   discount?: DraftDiscount | null;
+  // Spec 100: el total que dice el portal y quién paga la promoción (store o platform).
+  platformPortalTotal?: string | null;
+  discountAbsorbedBy?: DiscountAbsorbedBy | null;
 }
+
+// Quién paga una promoción de plataforma (spec 100).
+export type DiscountAbsorbedBy = 'store' | 'platform';
 
 export interface DraftView {
   id: string;
@@ -409,6 +418,11 @@ export interface DraftView {
   platformOrderRef: string | null;
   deliveryFee: string;
   discount: DraftDiscount | null;
+  // Spec 100: opcionales para que el compilador obligue a la guarda con una API anterior.
+  platformPortalTotal?: string | null;
+  discountAbsorbedBy?: DiscountAbsorbedBy | null;
+  // total − portal; positivo = la cuenta da de más. Null sin total del portal.
+  portalDifference?: string | null;
   lines?: DraftLineView[];
   subtotal: string;
   discountTotal: string;

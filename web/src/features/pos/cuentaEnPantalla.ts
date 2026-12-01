@@ -1,5 +1,6 @@
 import { nombresDeOpciones } from '../../utils/nombresDeOpciones';
 import type {
+  DiscountAbsorbedBy,
   DraftDiscount, DraftModifierView, DraftView, OrderView, ServiceType, TicketModifier,
 } from '../../types/pos';
 import { round2 } from '../../domain/numeros';
@@ -59,6 +60,9 @@ export interface VistaCuenta {
   platformOrderRef: string;
   deliveryFee: string;
   discount: DraftDiscount | null;
+  // Spec 100: el total que dice el portal (texto, como lo guarda el servidor) y quién paga la promoción.
+  portal: string | null;
+  promoAbsorbe: DiscountAbsorbedBy | null;
   nuevos: RenglonNuevo[];
   enCocina: RenglonPedido[];
   pagados: RenglonPedido[];
@@ -165,6 +169,8 @@ export function armarVista(args: {
     ...head,
     deliveryFee: draft?.deliveryFee ?? order?.deliveryFee ?? '0.00',
     discount: draft?.discount ?? null,
+    portal: draft?.platformPortalTotal ?? null,
+    promoAbsorbe: draft?.discountAbsorbedBy ?? null,
     nuevos,
     enCocina,
     pagados,

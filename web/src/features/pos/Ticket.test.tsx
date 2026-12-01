@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider } from '../../components/ui/provider';
 import type { DraftView, OrderView } from '../../types/pos';
 import { armarVista, type Pendiente, type VistaCuenta } from './cuentaEnPantalla';
@@ -65,8 +66,12 @@ beforeEach(() => {
   };
 });
 
+// La cuenta de plataforma lee el menú (los precios de la plataforma para cuadrar con el portal).
+vi.mock('../../hooks/useMenu', () => ({ useMenu: () => ({ data: { products: [], platforms: [{ id: 3, name: 'Uber Eats', markupPct: '0' }], platformPrices: {}, platformModPrices: {} } }) }));
+
 function pinta(v: VistaCuenta, over: Partial<Props> = {}) {
-  return render(<Provider><Ticket vista={v} {...handlers} {...over} /></Provider>);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}><Provider><Ticket vista={v} {...handlers} {...over} /></Provider></QueryClientProvider>);
 }
 
 async function abrirMenu() {
@@ -532,4 +537,22 @@ test('con muchos renglones ninguno se encoge: la lista desplaza', () => {
     const renglon = quitar.parentElement as HTMLElement;
     expect(getComputedStyle(renglon).flexShrink).toBe('0');
   }
+});
+
+// Spec 100, FR-025: con el total del portal tecleado y una diferencia, «Enviar y cobrar» enseña primero
+// la diferencia y su causa, con la salida de cobrar así. Cuadrando, cobra directo.
+describe('cobrar una cuenta de plataforma contra el portal', () => {
+  test('con diferencia, primero «¿Por qué no cuadra?»', async () => {
+    pinta(vista({ draft: draft({ platformId: 3, serviceType: 'domicilio', platformPortalTotal: '70.00' }) }), { canal: 'Uber Eats' });
+    await userEvent.click(screen.getByRole('button', { name: /Enviar y cobrar/ }));
+    expect(handlers.onCobrar).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: /Cobrar así, por \$74\.00/ }));
+    expect(handlers.onCobrar).toHaveBeenCalledTimes(1);
+  });
+
+  test('cuadrando cobra directo', async () => {
+    pinta(vista({ draft: draft({ platformId: 3, serviceType: 'domicilio', platformPortalTotal: '74.00' }) }), { canal: 'Uber Eats' });
+    await userEvent.click(screen.getByRole('button', { name: /Enviar y cobrar/ }));
+    expect(handlers.onCobrar).toHaveBeenCalledTimes(1);
+  });
 });
