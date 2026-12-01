@@ -201,7 +201,7 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         -- Nulo = la de la caja del turno, o la única de la empresa (trigger de 0076). Solo la manda
         -- el pedido de plataforma, cuya sucursal es la de su tienda.
         $20)
-returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date
+returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by
 `
 
 type CreateOrderParams struct {
@@ -305,6 +305,8 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.WrittenOffBy,
 		&i.WrittenOffAt,
 		&i.WrittenOffBusinessDate,
+		&i.PlatformPortalTotal,
+		&i.DiscountAbsorbedBy,
 	)
 	return i, err
 }
@@ -681,7 +683,7 @@ func (q *Queries) GetLoteDeRenglones(ctx context.Context, clientUuid uuid.UUID) 
 }
 
 const getOrder = `-- name: GetOrder :one
-select id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date from orders where id = $1
+select id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by from orders where id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id int64) (Order, error) {
@@ -728,6 +730,8 @@ func (q *Queries) GetOrder(ctx context.Context, id int64) (Order, error) {
 		&i.WrittenOffBy,
 		&i.WrittenOffAt,
 		&i.WrittenOffBusinessDate,
+		&i.PlatformPortalTotal,
+		&i.DiscountAbsorbedBy,
 	)
 	return i, err
 }
@@ -2720,10 +2724,14 @@ insert into stock_movements (item_type, ingredient_id, product_id, movement_type
                              modifier_option_id, component_of_product_id, warehouse_id)
 select sm.item_type, sm.ingredient_id, sm.product_id,
        (case when sm.movement_type = 'merma_esperada' then 'merma_esperada' else 'cancelacion' end)::stock_movement_type,
-       -sm.quantity, sm.order_id, sm.order_line_id,
+       -sum(sm.quantity), sm.order_id, sm.order_line_id,
        $1, 'cancelación de renglón', sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id
 from stock_movements sm
-where sm.order_line_id = $2 and sm.movement_type in ('venta', 'merma_esperada')
+where sm.order_line_id = $2 and sm.movement_type in ('venta', 'cancelacion', 'merma_esperada')
+group by sm.item_type, sm.ingredient_id, sm.product_id, sm.order_id, sm.order_line_id,
+         sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id,
+         (sm.movement_type = 'merma_esperada')
+having sum(sm.quantity) <> 0
 `
 
 type RestockCancelledLineParams struct {
@@ -2731,18 +2739,23 @@ type RestockCancelledLineParams struct {
 	LineID  *int64 `json:"line_id"`
 }
 
-// Repone el insumo de UN renglón, revirtiendo los movimientos que de verdad salieron por él.
+// Repone el insumo de UN renglón: el NETO de lo que de verdad salió por él menos lo que ya volvió.
 //
 // Revierte lo registrado y no un recálculo con la receta de HOY: una receta que cambió entre la
 // venta y la cancelación repondría una cantidad distinta de la que se descontó.
+//
+// Neto y no la venta (spec 100, FR-027): cambiar las opciones de un renglón ya guardado repone lo de
+// la opción que sale, y si después se cancela el renglón, invertir toda su venta devolvería esa parte
+// dos veces. Se suma venta, cancelación y merma esperada por insumo, opción, componente y almacén,
+// igual que cancelar el pedido completo.
 //
 // Un renglón anterior a la migración 0060 no tiene movimientos ligados y no repone nada. Es la
 // decisión: de un movimiento viejo no consta a qué renglón pertenecía, y adivinarlo inventaría
 // existencias.
 //
-// Al almacén del movimiento que revierte (spec 094, FR-011).
-// La merma esperada que descontó la venta (spec 096) vuelve con ella, y como merma_esperada: sin
-// esto, quitar el renglón dejaba el almacén descontado de más para siempre.
+// Al almacén del movimiento que revierte (spec 094, FR-011). La merma esperada que descontó la venta
+// (spec 096) vuelve con ella, y como merma_esperada: sin esto, quitar el renglón dejaba el almacén
+// descontado de más para siempre.
 func (q *Queries) RestockCancelledLine(ctx context.Context, arg RestockCancelledLineParams) error {
 	_, err := q.db.Exec(ctx, restockCancelledLine, arg.ActorID, arg.LineID)
 	return err

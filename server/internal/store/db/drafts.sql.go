@@ -144,38 +144,40 @@ func (q *Queries) DiscardDraft(ctx context.Context, arg DiscardDraftParams) (Dis
 }
 
 const getDraft = `-- name: GetDraft :one
-select d.id, d.company_id, d.order_id, d.status, d.folio_name, d.folio_scheme, d.service_type, d.customer_name, d.delivery_platform_id, d.platform_order_ref, d.delivery_fee, d.discount_amount, d.discount_percent, d.discount_set_by, d.platform_ref_set_by, d.opened_by, d.header_version, d.created_at, d.updated_at, d.sent_at, d.discarded_at, d.discarded_by, d.discard_reason, d.version, u.name as opened_by_name
+select d.id, d.company_id, d.order_id, d.status, d.folio_name, d.folio_scheme, d.service_type, d.customer_name, d.delivery_platform_id, d.platform_order_ref, d.delivery_fee, d.discount_amount, d.discount_percent, d.discount_set_by, d.platform_ref_set_by, d.opened_by, d.header_version, d.created_at, d.updated_at, d.sent_at, d.discarded_at, d.discarded_by, d.discard_reason, d.version, d.platform_portal_total, d.discount_absorbed_by, u.name as opened_by_name
 from order_drafts d
 join users u on u.id = d.opened_by
 where d.id = $1
 `
 
 type GetDraftRow struct {
-	ID                 uuid.UUID          `json:"id"`
-	CompanyID          int64              `json:"company_id"`
-	OrderID            *int64             `json:"order_id"`
-	Status             string             `json:"status"`
-	FolioName          *string            `json:"folio_name"`
-	FolioScheme        *FolioScheme       `json:"folio_scheme"`
-	ServiceType        ServiceType        `json:"service_type"`
-	CustomerName       *string            `json:"customer_name"`
-	DeliveryPlatformID *int16             `json:"delivery_platform_id"`
-	PlatformOrderRef   *string            `json:"platform_order_ref"`
-	DeliveryFee        decimal.Decimal    `json:"delivery_fee"`
-	DiscountAmount     *decimal.Decimal   `json:"discount_amount"`
-	DiscountPercent    *decimal.Decimal   `json:"discount_percent"`
-	DiscountSetBy      *int64             `json:"discount_set_by"`
-	PlatformRefSetBy   *int64             `json:"platform_ref_set_by"`
-	OpenedBy           int64              `json:"opened_by"`
-	HeaderVersion      int32              `json:"header_version"`
-	CreatedAt          time.Time          `json:"created_at"`
-	UpdatedAt          time.Time          `json:"updated_at"`
-	SentAt             pgtype.Timestamptz `json:"sent_at"`
-	DiscardedAt        pgtype.Timestamptz `json:"discarded_at"`
-	DiscardedBy        *int64             `json:"discarded_by"`
-	DiscardReason      *string            `json:"discard_reason"`
-	Version            int32              `json:"version"`
-	OpenedByName       string             `json:"opened_by_name"`
+	ID                  uuid.UUID          `json:"id"`
+	CompanyID           int64              `json:"company_id"`
+	OrderID             *int64             `json:"order_id"`
+	Status              string             `json:"status"`
+	FolioName           *string            `json:"folio_name"`
+	FolioScheme         *FolioScheme       `json:"folio_scheme"`
+	ServiceType         ServiceType        `json:"service_type"`
+	CustomerName        *string            `json:"customer_name"`
+	DeliveryPlatformID  *int16             `json:"delivery_platform_id"`
+	PlatformOrderRef    *string            `json:"platform_order_ref"`
+	DeliveryFee         decimal.Decimal    `json:"delivery_fee"`
+	DiscountAmount      *decimal.Decimal   `json:"discount_amount"`
+	DiscountPercent     *decimal.Decimal   `json:"discount_percent"`
+	DiscountSetBy       *int64             `json:"discount_set_by"`
+	PlatformRefSetBy    *int64             `json:"platform_ref_set_by"`
+	OpenedBy            int64              `json:"opened_by"`
+	HeaderVersion       int32              `json:"header_version"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+	SentAt              pgtype.Timestamptz `json:"sent_at"`
+	DiscardedAt         pgtype.Timestamptz `json:"discarded_at"`
+	DiscardedBy         *int64             `json:"discarded_by"`
+	DiscardReason       *string            `json:"discard_reason"`
+	Version             int32              `json:"version"`
+	PlatformPortalTotal *decimal.Decimal   `json:"platform_portal_total"`
+	DiscountAbsorbedBy  *string            `json:"discount_absorbed_by"`
+	OpenedByName        string             `json:"opened_by_name"`
 }
 
 func (q *Queries) GetDraft(ctx context.Context, id uuid.UUID) (GetDraftRow, error) {
@@ -206,6 +208,8 @@ func (q *Queries) GetDraft(ctx context.Context, id uuid.UUID) (GetDraftRow, erro
 		&i.DiscardedBy,
 		&i.DiscardReason,
 		&i.Version,
+		&i.PlatformPortalTotal,
+		&i.DiscountAbsorbedBy,
 		&i.OpenedByName,
 	)
 	return i, err
@@ -450,7 +454,7 @@ func (q *Queries) ListLiveDraftNames(ctx context.Context) ([]string, error) {
 }
 
 const listLiveDrafts = `-- name: ListLiveDrafts :many
-select d.id, d.company_id, d.order_id, d.status, d.folio_name, d.folio_scheme, d.service_type, d.customer_name, d.delivery_platform_id, d.platform_order_ref, d.delivery_fee, d.discount_amount, d.discount_percent, d.discount_set_by, d.platform_ref_set_by, d.opened_by, d.header_version, d.created_at, d.updated_at, d.sent_at, d.discarded_at, d.discarded_by, d.discard_reason, d.version, u.name as opened_by_name,
+select d.id, d.company_id, d.order_id, d.status, d.folio_name, d.folio_scheme, d.service_type, d.customer_name, d.delivery_platform_id, d.platform_order_ref, d.delivery_fee, d.discount_amount, d.discount_percent, d.discount_set_by, d.platform_ref_set_by, d.opened_by, d.header_version, d.created_at, d.updated_at, d.sent_at, d.discarded_at, d.discarded_by, d.discard_reason, d.version, d.platform_portal_total, d.discount_absorbed_by, u.name as opened_by_name,
        (select count(*) from order_draft_lines l where l.draft_id = d.id)::int as line_count
 from order_drafts d
 join users u on u.id = d.opened_by
@@ -459,32 +463,34 @@ order by d.created_at
 `
 
 type ListLiveDraftsRow struct {
-	ID                 uuid.UUID          `json:"id"`
-	CompanyID          int64              `json:"company_id"`
-	OrderID            *int64             `json:"order_id"`
-	Status             string             `json:"status"`
-	FolioName          *string            `json:"folio_name"`
-	FolioScheme        *FolioScheme       `json:"folio_scheme"`
-	ServiceType        ServiceType        `json:"service_type"`
-	CustomerName       *string            `json:"customer_name"`
-	DeliveryPlatformID *int16             `json:"delivery_platform_id"`
-	PlatformOrderRef   *string            `json:"platform_order_ref"`
-	DeliveryFee        decimal.Decimal    `json:"delivery_fee"`
-	DiscountAmount     *decimal.Decimal   `json:"discount_amount"`
-	DiscountPercent    *decimal.Decimal   `json:"discount_percent"`
-	DiscountSetBy      *int64             `json:"discount_set_by"`
-	PlatformRefSetBy   *int64             `json:"platform_ref_set_by"`
-	OpenedBy           int64              `json:"opened_by"`
-	HeaderVersion      int32              `json:"header_version"`
-	CreatedAt          time.Time          `json:"created_at"`
-	UpdatedAt          time.Time          `json:"updated_at"`
-	SentAt             pgtype.Timestamptz `json:"sent_at"`
-	DiscardedAt        pgtype.Timestamptz `json:"discarded_at"`
-	DiscardedBy        *int64             `json:"discarded_by"`
-	DiscardReason      *string            `json:"discard_reason"`
-	Version            int32              `json:"version"`
-	OpenedByName       string             `json:"opened_by_name"`
-	LineCount          int32              `json:"line_count"`
+	ID                  uuid.UUID          `json:"id"`
+	CompanyID           int64              `json:"company_id"`
+	OrderID             *int64             `json:"order_id"`
+	Status              string             `json:"status"`
+	FolioName           *string            `json:"folio_name"`
+	FolioScheme         *FolioScheme       `json:"folio_scheme"`
+	ServiceType         ServiceType        `json:"service_type"`
+	CustomerName        *string            `json:"customer_name"`
+	DeliveryPlatformID  *int16             `json:"delivery_platform_id"`
+	PlatformOrderRef    *string            `json:"platform_order_ref"`
+	DeliveryFee         decimal.Decimal    `json:"delivery_fee"`
+	DiscountAmount      *decimal.Decimal   `json:"discount_amount"`
+	DiscountPercent     *decimal.Decimal   `json:"discount_percent"`
+	DiscountSetBy       *int64             `json:"discount_set_by"`
+	PlatformRefSetBy    *int64             `json:"platform_ref_set_by"`
+	OpenedBy            int64              `json:"opened_by"`
+	HeaderVersion       int32              `json:"header_version"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+	SentAt              pgtype.Timestamptz `json:"sent_at"`
+	DiscardedAt         pgtype.Timestamptz `json:"discarded_at"`
+	DiscardedBy         *int64             `json:"discarded_by"`
+	DiscardReason       *string            `json:"discard_reason"`
+	Version             int32              `json:"version"`
+	PlatformPortalTotal *decimal.Decimal   `json:"platform_portal_total"`
+	DiscountAbsorbedBy  *string            `json:"discount_absorbed_by"`
+	OpenedByName        string             `json:"opened_by_name"`
+	LineCount           int32              `json:"line_count"`
 }
 
 // Las cuentas vivas para la fila: las nuevas se pintan como ficha propia; lo «Nuevo» de un pedido se
@@ -523,6 +529,8 @@ func (q *Queries) ListLiveDrafts(ctx context.Context) ([]ListLiveDraftsRow, erro
 			&i.DiscardedBy,
 			&i.DiscardReason,
 			&i.Version,
+			&i.PlatformPortalTotal,
+			&i.DiscountAbsorbedBy,
 			&i.OpenedByName,
 			&i.LineCount,
 		); err != nil {
@@ -562,7 +570,7 @@ func (q *Queries) ListOrderLineIDs(ctx context.Context, orderID int64) ([]int64,
 }
 
 const lockDraft = `-- name: LockDraft :one
-select id, company_id, order_id, status, folio_name, folio_scheme, service_type, customer_name, delivery_platform_id, platform_order_ref, delivery_fee, discount_amount, discount_percent, discount_set_by, platform_ref_set_by, opened_by, header_version, created_at, updated_at, sent_at, discarded_at, discarded_by, discard_reason, version from order_drafts where id = $1 for update
+select id, company_id, order_id, status, folio_name, folio_scheme, service_type, customer_name, delivery_platform_id, platform_order_ref, delivery_fee, discount_amount, discount_percent, discount_set_by, platform_ref_set_by, opened_by, header_version, created_at, updated_at, sent_at, discarded_at, discarded_by, discard_reason, version, platform_portal_total, discount_absorbed_by from order_drafts where id = $1 for update
 `
 
 // Toda escritura de renglones toma esto PRIMERO: serializa por cuenta, así la fusión («no había un
@@ -595,6 +603,8 @@ func (q *Queries) LockDraft(ctx context.Context, id uuid.UUID) (OrderDraft, erro
 		&i.DiscardedBy,
 		&i.DiscardReason,
 		&i.Version,
+		&i.PlatformPortalTotal,
+		&i.DiscountAbsorbedBy,
 	)
 	return i, err
 }

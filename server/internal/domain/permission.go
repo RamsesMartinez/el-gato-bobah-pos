@@ -100,6 +100,11 @@ const (
 	// PermInventoryTransfer: mover mercancía entre almacenes de la misma sucursal (094). Lo traen los
 	// sugeridos que hoy cuentan el almacén: quien cuenta es quien sabe qué falta en el local.
 	PermInventoryTransfer Permission = "inventory.transfer"
+
+	// PermOrdersCorrectCharges: corregir lo cobrado en un pedido de plataforma ya cobrado (precio de un
+	// renglón y descuento), también con el turno cerrado, y editar las opciones de un renglón pagado
+	// (spec 100). Mueve dinero y la foto de un corte cerrado: solo el sugerido de administración.
+	PermOrdersCorrectCharges Permission = "orders.correct_charges"
 )
 
 // AllPermissions devuelve todos los permisos que existen, en un orden fijo.
@@ -112,7 +117,7 @@ func AllPermissions() []Permission {
 		PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermSalesView, PermPlatformSettlementsCapture,
 		PermReportsView, PermExpensesCapture, PermPlatformsConfigure, PermPlatformsCredentials, PermBusinessConfigure,
 		PermEmployeesManage, PermRolesManage, PermIntegrationsManage, PermInventoryReportOut, PermOrdersAcceptIncoming,
-		PermInventoryWarehouseManage, PermInventoryTransfer}
+		PermInventoryWarehouseManage, PermInventoryTransfer, PermOrdersCorrectCharges}
 }
 
 // PermissionsFor devuelve los permisos de un rol. Nunca devuelve nil: la sesión lo entrega como
@@ -231,6 +236,8 @@ func PermissionDeniedMessage(p Permission) string {
 		return "Tu usuario no puede cambiar lo que puede cada rol"
 	case PermIntegrationsManage:
 		return "Tu usuario no puede crear ni revocar tokens de integración"
+	case PermOrdersCorrectCharges:
+		return "Tu usuario no puede corregir lo cobrado en un pedido de plataforma"
 	}
 	return "Tu usuario no puede hacer esto"
 }
@@ -244,6 +251,7 @@ var permissionMeta = map[Permission][2]string{
 	PermOrdersCancelPending:        {"orders", "Quitar lo que falta por entregar"},
 	PermOrdersCancel:               {"orders", "Cancelar pedidos"},
 	PermOrdersPlatformRef:          {"orders", "Corregir el folio de plataforma"},
+	PermOrdersCorrectCharges:       {"orders", "Corregir cobros de plataforma"},
 	PermPaymentsVoid:               {"orders", "Devolver dinero"},
 	PermPaymentsChangeTerminal:     {"orders", "Cambiar la terminal de un pago"},
 	PermCashOperate:                {"cash", "Abrir, cerrar y operar la caja"},

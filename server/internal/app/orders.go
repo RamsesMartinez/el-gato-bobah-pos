@@ -125,11 +125,17 @@ type OrderView struct {
 	Subtotal         decimal.Decimal `json:"subtotal"`
 	// Discount viaja SIEMPRE, también en cero. Un campo que a veces falta obliga a cada pantalla a
 	// adivinar, y este repo ya pagó esa lección con los arreglos que llegaban como `null`.
-	Discount    decimal.Decimal `json:"discount"`
-	DeliveryFee decimal.Decimal `json:"deliveryFee"`
-	Total       decimal.Decimal `json:"total"`
-	Currency    domain.Currency `json:"currency"`
-	Paid        bool            `json:"paid"`
+	Discount decimal.Decimal `json:"discount"`
+	// DiscountAbsorbedBy: quién pagó el descuento de un pedido de plataforma, «store» o «platform»
+	// (spec 100). Null en un descuento de mostrador, en uno de plataforma que no lo registró y sin
+	// descuento: la pantalla dice «Descuento» y no inventa quién lo pagó.
+	DiscountAbsorbedBy *string `json:"discountAbsorbedBy"`
+	// PlatformPortalTotal: lo que dijo el portal de la plataforma al capturar; null si nadie lo tecleó.
+	PlatformPortalTotal *decimal.Decimal `json:"platformPortalTotal"`
+	DeliveryFee         decimal.Decimal  `json:"deliveryFee"`
+	Total               decimal.Decimal  `json:"total"`
+	Currency            domain.Currency  `json:"currency"`
+	Paid                bool             `json:"paid"`
 	// Outstanding es lo que falta por cobrar. Viaja porque la hoja de cobro lo necesita entre pago
 	// y pago de una cuenta dividida: sin él tendría que restar por su cuenta, y dos
 	// implementaciones de la misma cifra ya dejaron a la barra del POS diciendo $2,141 mientras su
@@ -208,6 +214,9 @@ type OrderLineView struct {
 }
 
 type OrderModView struct {
+	// Group: el grupo de la opción. Distingue «Mozzarella» del grupo incluido de la del grupo de
+	// extras cuando un renglón trae las dos (spec 100, FR-021).
+	Group      string          `json:"group"`
 	Name       string          `json:"name"`
 	Quantity   int             `json:"quantity"`
 	PriceDelta decimal.Decimal `json:"priceDelta"`
@@ -705,7 +714,7 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 	modsByLine := map[int64][]OrderModView{}
 	for _, m := range mods {
 		modsByLine[m.OrderLineID] = append(modsByLine[m.OrderLineID], OrderModView{
-			Name: m.OptionName, Quantity: int(m.Quantity), PriceDelta: m.PriceDelta,
+			Group: m.GroupTitle, Name: m.OptionName, Quantity: int(m.Quantity), PriceDelta: m.PriceDelta,
 		})
 	}
 	var paid decimal.Decimal
@@ -719,7 +728,9 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 		PlatformOrderRef: o.PlatformOrderRef,
 		CustomerName:     o.CustomerName, Notes: o.Notes,
 		Subtotal: o.Subtotal, Discount: o.DiscountTotal, DeliveryFee: o.DeliveryFee,
-		Total: o.Total, Currency: domain.Currency(o.Currency),
+		DiscountAbsorbedBy:  domain.DiscountAbsorber(o.DiscountAbsorbedBy, o.DiscountTotal),
+		PlatformPortalTotal: o.PlatformPortalTotal,
+		Total:               o.Total, Currency: domain.Currency(o.Currency),
 		Paid:        domain.PedidoSaldado(paid, o.Total),
 		Outstanding: domain.Owed(o.Total, paid, o.WrittenOffAmount),
 		WrittenOff:  o.WrittenOffAmount,
