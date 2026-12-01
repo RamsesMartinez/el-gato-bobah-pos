@@ -150,6 +150,12 @@ Quien atiende el mostrador captura un pedido que llegó por Uber, DiDi o Rappi. 
 - **FR-022**: El cobro con un método de plataforma NO DEBE ofrecer propina: la propina de un pedido de plataforma no pasa por la caja.
 - **FR-023**: Corregir el precio por plataforma desde la captura DEBE decir, antes de guardar, que el cambio aplica a los pedidos siguientes de esa plataforma (no solo a éste) y mostrar el precio anterior.
 
+- **FR-024**: Con más renglones de los que caben, la cuenta DEBE desplazarse; ningún renglón se encoge por debajo de su contenido (hoy se aplastan a 44 px y el texto se encima).
+
+- **FR-025**: Con el total del portal tecleado y una diferencia distinta de cero, «Enviar y cobrar» DEBE mostrar primero la diferencia y su causa, con la opción de cobrar así; cuadrando, cobra directo. Con diferencia de menos, no se ofrece «Es promoción».
+- **FR-026**: Una promoción registrada en la captura DEBE poder cambiar de absorbente o quitarse desde la misma hoja; cambiar el total del portal después no la recalcula.
+- **FR-027**: La edición de modificadores y la cancelación de un renglón DEBEN reponer el NETO de lo que el renglón descontó menos lo ya repuesto: ninguna secuencia de quitar, agregar o cancelar repone más de lo que salió.
+
 ### Key Entities
 
 - **Pedido de plataforma**: pedido con plataforma de reparto; tiene renglones con opciones, descuento (ahora con quién lo absorbe), total, pagos y, opcionalmente, folio y liquidación.

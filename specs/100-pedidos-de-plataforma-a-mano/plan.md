@@ -98,7 +98,9 @@ Dónde se atoró, de más grave a menos:
    contra el total del portal es lo que lo delata.
 7. Menores: el cobro con método de plataforma ofrece propina (FR-022); el botón dice «Agregar» al
    editar un renglón; el folio no se ve en el encabezado; la lupa no enfoca el campo. Se corrigen
-   los que caen en la pantalla que se rediseña (encabezado de plataforma); el resto queda anotado.
+   los que caen en la pantalla que se rediseña (encabezado de plataforma). Los controles de 36–40 px
+   vistos fuera de esta pantalla («Limpiar» del buscador, «Buscar opción…», «Ver archivadas») se
+   suben a 44 px en esta feature: son de la misma captura.
 
 Diferencias de tamaño: a 1024×600 la cuenta se esconde tras una barra flotante, la hoja de opciones
 muestra 413 px de 1009–1737 de contenido y el grupo de extras empieza debajo del pliegue; a
@@ -112,7 +114,49 @@ mostrador sigue donde está.
 
 ## Pantallas y maquetas
 
-PENDIENTE: /maquetas.
+| Pantalla | Maquetas | Elegida | Por qué |
+|----------|----------|---------|---------|
+| Cuenta de plataforma en captura (panel derecho del POS) | [maquetas](https://claude.ai/artifact/TjfN8QyExdL8WA1U5F5XW6) | A · Total arriba | La diferencia contra el portal está siempre a la vista mientras se captura; la causa se resuelve en una hoja (14 toques caso 1, 8 caso 2; 8 renglones visibles) |
+
+**Cómo queda (opción A)**, en `Ticket.tsx` cuando la cuenta tiene plataforma:
+
+- **Encabezado de plataforma** (52 px, debajo del nombre de la cuenta): «Total en {plataforma}» con
+  campo numérico (≥ 44 px, `inputMode="decimal"`, se guarda en la cuenta en captura) y, a la
+  derecha, un botón con la diferencia («$18 de más», «$26 de menos» o «Cuadra»). Sin total tecleado,
+  el botón no aparece.
+- **Hoja inferior «¿Por qué no cuadra?»** al tocar la diferencia: renglón resumen («La cuenta da
+  $287 · Uber Eats dice $269 · $18 de más»), «Precios de {plataforma} en esta cuenta» con una fila
+  ≥ 44 px por producto y por opción con precio (las opciones como «Extra: Mozzarella · Ramen queso»),
+  y el botón «Es promoción de {plataforma}». La hoja se cierra sola cuando la diferencia llega a cero.
+- **Corregir un precio** se hace dentro de la misma hoja (no un diálogo encima): el precio actual
+  seleccionado, el aviso «Cambia el precio de {plataforma} para los pedidos siguientes; antes $119»
+  y Guardar. Solo con `platform_prices.capture`; sin permiso la fila se ve sin flecha. Con la
+  plataforma conectada por API, la fila dice «Lo pone {plataforma}» y no se edita.
+- **«Es promoción»**: monto (lleva por omisión la diferencia de más) y quién la paga («La tienda» /
+  «{plataforma}», dos botones de 44 px). Guarda el descuento de la cuenta con su absorbente; el pie
+  de la cuenta muestra «Promoción de {plataforma}» en vez de «descuento».
+- **La hoja tiene alto acotado** (`maxH` en dvh): la lista de precios es la única zona con scroll y el
+  bloque de promoción (monto, quién la paga, «Registrar promoción») va fijo al pie; el campo de monto
+  hace `scrollIntoView` al enfocarse. Test: con 10 filas la acción final es alcanzable a 1280×854 y a
+  1024×600. El título cambia a «{Producto} en {plataforma}» al corregir un precio, con regreso.
+- **Diferencia de menos**: la hoja no ofrece «Es promoción» y dice «Faltan $26: revisa los precios de
+  {plataforma}».
+- **Enviar y cobrar con diferencia ≠ 0** (con total del portal tecleado) abre primero «¿Por qué no
+  cuadra?», que agrega «Cobrar así, por $287». Cuadrando, cobra directo: 0 toques de más en el caso
+  común, 1 en el error. No se bloquea: la decisión del dueño es no bloquear.
+- **Corregir una promoción**: con promoción registrada, el botón de diferencia («Cuadra») sigue
+  tocable y abre la hoja con la promoción vigente: cambiar quién la paga (2 toques) o quitarla (1).
+  Cambiar el total del portal después no recalcula la promoción: el botón vuelve a mostrar la
+  diferencia nueva.
+- «Total en {plataforma}» con `truncate`; el pie de la promoción en tamaño `sm`.
+- **A 1024×600** (modo angosto) se mide en la implementación con 6 renglones; si quedan menos de 4
+  visibles, el encabezado de plataforma se pliega a una línea con la diferencia como píldora.
+- Comunes: elegir otra opción de un grupo con «No Aplica» la apaga (y viceversa); el renglón escribe
+  «Extra: …» cuando el nombre de la opción se repite en otro grupo del renglón; el cobro con método
+  de plataforma no ofrece propina.
+- **Defecto que encontró el arnés en la pantalla actual** (FR-024): con más renglones de los que
+  caben, los renglones de la cuenta se aplastan a 44 px y el texto se encima (el `minH` del renglón
+  deja que el flex lo encoja en vez de desplazar). Se corrige con `flexShrink={0}` y su test.
 
 ## Project Structure
 
@@ -166,6 +210,25 @@ docs/mecanica/plataformas.md · caja-y-cobro.md     # lo que no se ve
 ```
 
 **Structure Decision**: las capas existentes de `server/internal` y la feature `pos` del front.
+
+## Revisión de arquitectura (after_plan)
+
+`db-architect` y `tablet-ui-reviewer` sobre este plan, 2026-12-01. Lo que encontraron y cómo quedó:
+
+| Hallazgo | Severidad | Resolución |
+|---|---|---|
+| Reponer una opción quitada y luego cancelar el renglón repone dos veces (`RestockCancelledLine` invierte la venta sin restar reposiciones) | Grave | Reposición neta en la edición **y** en `RestockCancelledLine`, con test de regresión (research R7) |
+| Corrección cruzada con el cierre deja la foto vieja | Grave | Candado del pedido y luego del turno (`LockSessionStatusForShare`), exactamente una fila de foto, test de concurrencia (R3) |
+| `check` cruzados en `order_drafts` rompen a la API vieja; tabla de `orders` contradictoria | Alto | Solo checks de dominio de valor en drafts; tabla corregida (data-model) |
+| Migración sin `lock_timeout` | Alto | `lock_timeout = 3s`, un `alter` por tabla, `validate` aparte |
+| `expectedVersion` no ve pagos | Alto | Versión con resumen de pagos + `paymentId`/`amountBefore` (R9) |
+| `auto_declare` del catálogo en vez de la foto | Alto | Se decide con la foto; terminal de tarjeta rechazada (data-model regla 8) |
+| Reponer lo ya servido contradice `ReponeInventario` | Medio | Decidido por escrito: la edición corrige captura contra lo servido y repone (R7) |
+| Down incompleto | Medio | Se niega con datos; renglón en `guardedDownCleanup` |
+| Corte cerrado cambia sin huella visible | Medio | Bitácora + nota en `docs/mecanica/caja-y-cobro.md` |
+| Hoja sin alto acotado; cobrar con diferencia sin regla; diferencia de menos sin pantalla; deshacer promoción | Alto/Medio (pantalla) | Ver «Cómo queda» arriba |
+
+Sin puertas del principio VIII cerradas. **Veredicto tras aplicar**: aprobado.
 
 ## Complexity Tracking
 

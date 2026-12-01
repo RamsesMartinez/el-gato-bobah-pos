@@ -17,8 +17,9 @@ Todas bajo `/api/v1`, con sesión, dinero como número JSON con dos decimales, e
 - `preview` no escribe (corre la operación en una transacción que se revierte) y devuelve
   `{before, after, payment: {id, method, amountBefore, amountAfter, voided, businessDate,
   sessionClosed}, settlement?: {reportedGross, discountPlatform}, expectedVersion}`.
-- Aplicar exige `expectedVersion` igual al `updated_at` actual del pedido; si no, 409
-  `ORDER_CHANGED`. Devuelve la vista del pedido.
+- Aplicar exige `expectedVersion` (resumen del pedido y de sus pagos vivos, ver research R9) y, si la
+  vista previa ajustaba un pago, `paymentId` y `amountBefore`; si no coinciden, 409 `ORDER_CHANGED`.
+  Devuelve la vista del pedido.
 - 400 por argumentos (`ErrValidation`), 403 sin permiso, 404 pedido ajeno o inexistente (RLS), 409
   por las reglas de `ChargeCorrection` (códigos en [mcp.md](mcp.md)).
 

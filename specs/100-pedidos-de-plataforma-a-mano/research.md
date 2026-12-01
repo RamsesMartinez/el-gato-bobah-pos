@@ -37,9 +37,19 @@ ids de pedidos del negocio no van (repositorio público).
   `expected` **y** `declared` de la fila de ese método por la misma diferencia. Lista (pagos en vivo)
   y resumen (foto) se siguen derivando del mismo predicado y la diferencia del método sigue en cero.
   Lo vigila un test de integración que suma los pagos del turno por método y los compara con la foto.
-- **Restricción**: solo métodos con `delivery_platform_id` = plataforma del pedido,
-  `affects_cash_drawer = false` y `auto_declare = true`. Un método que se cuenta a mano (no
-  `auto_declare`) tiene un `declared` que alguien tecleó; moverlo sería inventar un conteo.
+- **Restricción**: solo métodos con `delivery_platform_id` = plataforma del pedido y
+  `affects_cash_drawer = false`, y en turno cerrado se decide con la foto: la fila del método existe
+  (exactamente una fila afectada), `declared = expected` y `affects_cash_drawer = false` en la foto.
+  `auto_declare` del catálogo no sirve: se puede cambiar después del cierre y la foto no lo guarda.
+  Un pago con terminal de tarjeta se rechaza (`session_terminal_counts` también es foto).
+- **Carrera con el cierre**: dentro de la transacción, `GetOrderForUpdate` y después
+  `LockSessionStatusForShare(payment.register_session_id)`, el mismo orden que `VoidPayment`. Un
+  cierre simultáneo termina antes (y aquí se ve cerrado) o espera a que esto acabe (y su foto ya
+  lee el monto nuevo). Test de concurrencia.
+- **Huella**: el corte cerrado cambia sin un renglón visible en él; la huella es el evento
+  `order.charge_corrected` (append-only). El resumen diario ya enviado no se reenvía. Se documenta en
+  `docs/mecanica/caja-y-cobro.md`; un «pago corregido» visible se puede agregar después al mismo
+  costo, leyendo la bitácora.
 - **Alternativas rechazadas**: (a) dejar la foto y anotar un `cash_session_adjustments` → el
   resumen dejaría de cuadrar con la lista, que es justo lo que prohíbe el principio III; además sus
   `kind` son de conteo de efectivo. (b) Reabrir el turno → reescribe un corte firmado entero.
@@ -83,9 +93,20 @@ ids de pedidos del negocio no van (repositorio público).
   viejas y la selección nueva, valida mínimos/máximos por grupo (las mismas reglas que
   `BuildOrder`), calcula las opciones que salen y las que entran y el precio unitario de opciones
   nuevo con la lista de precios del pedido. El servicio repone los movimientos de las opciones que
-  salen (los movimientos ligados al renglón con ese `modifier_option_id`, invertidos) y descuenta la
-  expansión de las que entran (`ExpandSale` filtrado a esas opciones), en el almacén del movimiento
-  original del renglón.
+  salen y descuenta la expansión de las que entran (`ExpandSale` filtrado a esas opciones).
+- **Reposición NETA, no inversión de la venta** (revisión del `db-architect`): se suma por insumo,
+  producto, opción, componente, almacén y tipo lo que hay en `venta`, `merma_esperada` y
+  `cancelacion` del renglón, y se repone solo el neto distinto de cero. Invertir «la venta de esa
+  opción» repone dos veces en «quitar, agregar, quitar» y, peor, `RestockCancelledLine` (que invierte
+  toda la venta del renglón sin restar reposiciones previas) volvería a reponer la opción ya repuesta
+  al cancelar el renglón después: existencias inventadas. **`RestockCancelledLine` pasa a neto
+  también**, con su test de regresión («quitar una opción y cancelar el renglón deja neto cero»).
+- **Almacén**: el de los movimientos del renglón; si no tiene ninguno, el de venta de la sucursal del
+  pedido. **Un renglón sin movimientos ligados** (anterior a que existieran) no mueve inventario al
+  editarse: no hay qué reponer, y descontar solo lo nuevo dejaría la mitad de una corrección.
+- **Se repone aunque ya haya salido a cocina** (a diferencia de `ReponeInventario` al cancelar): la
+  edición corrige lo que se capturó contra lo que se sirvió. Si el POS guardó catsup y salió queso,
+  el catsup nunca salió del almacén. La vista previa lo dice.
 - **Regla de dinero**: si el pedido tiene pagos y el precio del renglón cambia, se rechaza
   (`MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS`) y se remite a la corrección de lo cobrado: así ningún
   camino deja saldo distinto de cero.
@@ -106,8 +127,11 @@ ids de pedidos del negocio no van (repositorio público).
 - Patrón existente: `writeTool` del paquete `httpapi` maneja `dry_run`, `idempotency_key`, el
   registro de la llamada y las refs (#335). Cada herramienta nueva usa una ruta de **vista previa**
   (POST que no escribe: corre la operación y devuelve antes/después, `strictPreview`) y una ruta que
-  **aplica**. Aplicar manda el `expectedVersion` (el `updated_at` del pedido que vio la vista previa)
-  y la ruta rechaza con 409 si el pedido cambió entre una y otra (FR-014).
+  **aplica**. Aplicar manda `expectedVersion`, que resume el pedido **y sus pagos** (`updated_at` del
+  pedido + número, último id y suma de pagos vivos): anular o cobrar escribe `order_payments` sin
+  tocar `orders.updated_at`, así que solo el `updated_at` dejaría aplicar sobre un pago que la vista
+  previa no mostró. La corrección manda además el `paymentId` y su `amountBefore`. Si algo no
+  coincide → 409 `ORDER_CHANGED` (FR-014).
 
 ## R10. Pantalla de captura (Historia 4)
 
