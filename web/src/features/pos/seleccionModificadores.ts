@@ -63,9 +63,34 @@ export function esNoAplica(nombre: string): boolean {
 
 // sinNoAplica quita del grupo lo que choca con la opción que se va a agregar: si es «No aplica», todas
 // las demás; si es otra, la «No aplica». No agrega la nueva: eso lo hace quien llama (spec 100, FR-018).
-export function sinNoAplica(picks: Picks, optionId: number, opciones: { id: number; name: string }[]): Picks {
-  const noAplica = new Set(opciones.filter((o) => esNoAplica(o.name)).map((o) => o.id));
+export function sinNoAplica(picks: Picks, optionId: number, opciones: { id: number; name: string }[], grupo = '', minDelGrupo = 0): Picks {
+  const noAplica = new Set(opciones.filter((o) => esExcluyente(o.name, grupo, minDelGrupo)).map((o) => o.id));
   if (noAplica.size === 0) return picks;
   const nueva = noAplica.has(optionId);
   return Object.fromEntries(Object.entries(picks).filter(([id]) => nueva ? Number(id) === optionId : !noAplica.has(Number(id))));
+}
+
+// esExcluyente: «No aplica», o «Sin X» cuando X es de lo que trata el grupo y el grupo pide a lo más una
+// («Sin aderezo» en «Aderezos para papas», issue #408). «Sin cebolla» en «Ingredientes» se combina con
+// lo demás, y «Sin salsa» en unas salsas que piden dos ocupa un lugar junto a otra. Misma regla que el
+// servidor (domain.IsExclusiveOption).
+export function esExcluyente(nombre: string, grupo: string, minDelGrupo = 0): boolean {
+  if (esNoAplica(nombre)) return true;
+  if (minDelGrupo > 1) return false;
+  const n = sinAcentos(nombre);
+  if (!n.startsWith('sin ')) return false;
+  const que = (n.slice(4).split(/\s+/)[0] ?? '').replace(/s$/, '');
+  return que !== '' && sinAcentos(grupo).includes(que);
+}
+
+function sinAcentos(s: string): string {
+  return s.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+}
+
+// coincideOpcion busca una opción con la ortografía del portal: sin acentos y sin letras dobles
+// («Mozzarella» encuentra «Mozarella - Ramen», issue #408).
+export function coincideOpcion(nombre: string, busqueda: string): boolean {
+  const simple = (s: string) => sinAcentos(s).replace(/(.)\1+/g, '$1');
+  const q = simple(busqueda);
+  return q === '' || simple(nombre).includes(q);
 }
