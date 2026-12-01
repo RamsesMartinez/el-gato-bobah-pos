@@ -315,7 +315,10 @@ describe('envío y descuento', () => {
 
   test('un descuento aplicado se ve con el menú cerrado', () => {
     pinta(vista({ draft: draft({ discount: { amount: '20.00' }, discountTotal: '20.00', total: '54.00' }) }));
-    expect(screen.getByText(/\$74 − \$20 de descuento/)).toBeInTheDocument();
+    // Un renglón corto de dos columnas (spec 100): el desglose ya lo dice el Total.
+    const pie = screen.getByTestId('totales');
+    expect(within(pie).getByText('Descuento')).toBeInTheDocument();
+    expect(within(pie).getByText('−$20')).toBeInTheDocument();
   });
 });
 

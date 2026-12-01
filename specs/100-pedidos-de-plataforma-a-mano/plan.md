@@ -233,3 +233,23 @@ Sin puertas del principio VIII cerradas. **Veredicto tras aplicar**: aprobado.
 ## Complexity Tracking
 
 Sin violaciones.
+
+## Revisión de código (after_implement)
+
+`go-backend-reviewer`, `security-auditor`, `tablet-ui-reviewer`, `db-architect` y un revisor de la
+lógica del frente sobre el diff, 2026-12-01. Todo lo de severidad media o alta se corrigió con su
+prueba en rojo primero:
+
+| Hallazgo | Corrección |
+|---|---|
+| Partir un renglón tras quitarle una opción reponía de más (alto) | `ListLineSaleMovements` reparte también la reposición; `TestLineModifiersThenSplittingTheLineKeepsTheNet` |
+| Sin permiso se cambiaban opciones de un pedido entregado, de turno cerrado o con algo dado por perdido | Sin `orders.correct_charges` solo un pedido vivo; `TestLineModifiersWithoutPermissionOnlyOnALiveOrder` |
+| Corregir un precio reescribía quién puso el descuento | Autor y fecha se conservan si el descuento no cambia; `TestChargeCorrectionKeepsWhoSetAnUnchangedDiscount` |
+| Un importe fuera de `numeric(10,2)` daba 500 | Tope en importe, subtotal y total (dominio) |
+| Quién absorbe sin descuento se ignoraba | Etiqueta el descuento que ya hay o se rechaza |
+| Propina en un cobro de plataforma por llamada directa | `domain.ValidarPropinaDeCanal` en el cobro |
+| `modifiers` ausente vaciaba el renglón; grupo apagado exigía su mínimo | 400 sin `modifiers`; solo grupos activos |
+| Monto sugerido de la promoción, sabor del buscador sobre el máximo, total del portal mal escrito revertido en silencio, cobrar con el campo enfocado | Corregidos en el frente con su prueba |
+| Etiqueta del encabezado truncada, línea de promoción en dos renglones, «Quitar promoción» junto a «Guardar», error técnico en el aviso | «Total del portal», renglón de dos columnas, quitar aparte, aviso para quien opera |
+
+No se cambió: exigir `paymentId` al aplicar (la versión ya resume los pagos vivos).

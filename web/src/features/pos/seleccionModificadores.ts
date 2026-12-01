@@ -53,9 +53,9 @@ export function alTocarUnaSola(picks: Picks, optionId: number, minDelGrupo: numb
   return { [optionId]: 1 };
 }
 
-// esNoAplica reconoce la opción «No aplica» de un grupo por su nombre: la misma regla que el servidor
-// (domain.IsNotApplicableOption), para que la pantalla no deje pasar lo que el servidor rechaza al
-// corregir.
+// esNoAplica reconoce la opción «No aplica» de un grupo por su nombre, como el servidor
+// (domain.IsNotApplicableOption). Aquí se quita cualquier acento y allá solo los de las vocales; con
+// nombres en español es el mismo conjunto.
 export function esNoAplica(nombre: string): boolean {
   const n = nombre.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
   return n === 'no aplica';

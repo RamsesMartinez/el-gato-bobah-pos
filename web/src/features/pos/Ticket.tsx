@@ -17,7 +17,7 @@ import { money } from '../../utils/format';
 import type { RenglonNuevo, RenglonPedido, VistaCuenta } from './cuentaEnPantalla';
 import { detalleDeModificadores, puedeCancelarLoQueFalta } from './cuentaEnPantalla';
 import { EncabezadoDePlataforma, PorQueNoCuadra } from './CuadreConPortal';
-import { diferenciaConPortal } from './cuadreConPortal';
+import { diferenciaConPortal, leerPortal } from './cuadreConPortal';
 
 // EL TICKET DE LA CUENTA ABIERTA (spec 030, US3–US6; lienzo V2-1, V2-3, X1).
 //
@@ -92,7 +92,12 @@ export function Ticket(props: Props) {
   // con diferencia, que entonces ofrece cobrar así.
   const [cuadre, setCuadre] = useState<null | 'ver' | 'cobrar'>(null);
   const conPortal = vista.tipo === 'captura' && vista.esPlataforma;
-  const difPortal = conPortal ? diferenciaConPortal(vista.totalNuevo, vista.portal) : null;
+  // Lo tecleado en el campo del portal antes de que el servidor lo guarde (se guarda al salir del campo,
+  // y el toque en «Enviar y cobrar» llega antes que la respuesta).
+  const [tecleado, setTecleado] = useState<{ cuenta: string | null; texto: string } | null>(null);
+  const portalTecleado = tecleado && tecleado.cuenta === vista.borradorId ? leerPortal(tecleado.texto) : undefined;
+  const portal = portalTecleado !== undefined ? portalTecleado.toFixed(2) : vista.portal;
+  const difPortal = conPortal ? diferenciaConPortal(vista.totalNuevo, portal) : null;
   const cobrar = () => {
     if (difPortal !== null && Math.abs(difPortal) >= 0.005) setCuadre('cobrar');
     else onCobrar();
@@ -208,7 +213,8 @@ export function Ticket(props: Props) {
         <LeFalta c={props.liveAccount} onDeliver={props.onDeliver} delivering={props.delivering} />
       )}
 
-      {conPortal && <EncabezadoDePlataforma key={`${vista.borradorId}-${vista.portal}`} vista={vista} onCabecera={onCabecera} onAbrir={() => setCuadre('ver')} />}
+      {conPortal && <EncabezadoDePlataforma key={`${vista.borradorId}-${vista.portal}`} vista={vista} onCabecera={onCabecera} onAbrir={() => setCuadre('ver')}
+        onTecleado={(texto) => setTecleado({ cuenta: vista.borradorId, texto })} />}
       {conPortal && (
         <PorQueNoCuadra open={cuadre !== null} vista={vista} onCabecera={onCabecera} onClose={() => setCuadre(null)}
           onCobrarAsi={cuadre === 'cobrar' ? () => { setCuadre(null); onCobrar(); } : undefined} />
@@ -278,12 +284,14 @@ export function Ticket(props: Props) {
             {/* La línea del descuento va en su renglón, a todo lo ancho: la de una promoción de
                 plataforma es larga y junto al total aplastaba la palabra «Total». */}
             {vista.descuentoNuevo > 0 && (
-              <Text fontSize="sm" color="fg.muted" textAlign="right">
-                {money(vista.subtotalNuevo)} − {money(vista.descuentoNuevo)}{' '}
-                {vista.promoAbsorbe
-                  ? `promoción de ${props.canal ?? 'la plataforma'} (la paga ${vista.promoAbsorbe === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'})`
-                  : 'de descuento'}
-              </Text>
+              <Flex justify="space-between" gap={2} fontSize="sm" color="fg.muted">
+                <Text truncate minW={0}>
+                  {vista.promoAbsorbe
+                    ? `Promoción de ${props.canal ?? 'la plataforma'} · la paga ${vista.promoAbsorbe === 'store' ? 'la tienda' : props.canal ?? 'la plataforma'}`
+                    : 'Descuento'}
+                </Text>
+                <Text flexShrink={0}>−{money(vista.descuentoNuevo)}</Text>
+              </Flex>
             )}
             <Flex justify="space-between" align="center" mb={2}>
               <Text fontSize="lg" fontWeight="600">Total</Text>

@@ -210,7 +210,14 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
     const inicial = completarConLaUltima(s, combinacionGuardada(product.id), product.groups);
     const g = preselectOptionId === undefined ? undefined : product.groups.find((x) => x.options.some((o) => o.id === preselectOptionId));
     if (g && preselectOptionId !== undefined) {
-      inicial[g.id] = g.max === 1 ? { [preselectOptionId]: 1 } : { ...sinNoAplica(inicial[g.id] ?? {}, preselectOptionId, g.options), [preselectOptionId]: 1 };
+      if (g.max === 1) inicial[g.id] = { [preselectOptionId]: 1 };
+      else {
+        // Sin pasar el máximo: con el grupo lleno, la del buscador entra en lugar de la primera.
+        const grp = sinNoAplica(inicial[g.id] ?? {}, preselectOptionId, g.options);
+        delete grp[preselectOptionId];
+        while (Object.values(grp).reduce((a, b) => a + b, 0) >= g.max) delete grp[Number(Object.keys(grp)[0])];
+        inicial[g.id] = { ...grp, [preselectOptionId]: 1 };
+      }
     }
     setSel(inicial);
     setNotes(initialNotes ?? '');

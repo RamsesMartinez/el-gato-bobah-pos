@@ -6,8 +6,9 @@ export function nombresDeOpciones(mods: Array<{ name: string; priceDelta?: strin
   for (const m of mods) veces.set(m.name, (veces.get(m.name) ?? 0) + 1);
   return mods.map((m) => {
     if ((veces.get(m.name) ?? 0) < 2) return m.name;
-    const precios = new Set(mods.filter((o) => o.name === m.name).map((o) => Number(o.priceDelta ?? 0)));
-    if (precios.size > 1) return Number(m.priceDelta ?? 0) > 0 ? `Extra: ${m.name}` : m.name;
+    const conCargo = mods.filter((o) => o.name === m.name && Number(o.priceDelta ?? 0) > 0).length;
+    // «Extra:» solo distingue cuando UNA cuesta; si cuestan varias, cada una con su grupo.
+    if (conCargo === 1) return Number(m.priceDelta ?? 0) > 0 ? `Extra: ${m.name}` : m.name;
     return m.group ? `${m.group}: ${m.name}` : m.name;
   });
 }

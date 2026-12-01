@@ -23,3 +23,10 @@ describe('el nombre de una opción que se repite en el renglón', () => {
       .toEqual(['Catsup', 'Queso extra']);
   });
 });
+
+it('si cuestan las dos, cada una con su grupo', () => {
+  expect(nombresDeOpciones([
+    { name: 'Queso', priceDelta: '10', group: 'Extra chico' },
+    { name: 'Queso', priceDelta: '30', group: 'Extra grande' },
+  ])).toEqual(['Extra chico: Queso', 'Extra grande: Queso']);
+});

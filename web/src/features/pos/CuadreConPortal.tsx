@@ -12,12 +12,13 @@ import { can } from '../../app/permissions';
 import { useMenu } from '../../hooks/useMenu';
 import { usePlatformOptionPrice, usePlatformPrice } from '../../hooks/usePlatformPrice';
 import { montoTecleado } from '../../domain/numeros';
+import { round2 } from '../../domain/cobro';
 import { diffColor } from '../caja/montosDeCaja';
 import type { DiscountAbsorbedBy, DraftHeader } from '../../types/pos';
 import { moneyExact as money } from '../../utils/format';
 import { TAP_LG } from '../../theme/ui';
 import type { VistaCuenta } from './cuentaEnPantalla';
-import { diferenciaConPortal, preciosDeLaCuenta, type PrecioEnCuenta } from './cuadreConPortal';
+import { diferenciaConPortal, leerPortal, preciosDeLaCuenta, type PrecioEnCuenta } from './cuadreConPortal';
 import { nombreDeLista } from './precioPlataforma';
 
 // CUADRAR LA CUENTA DE PLATAFORMA CON EL PORTAL (spec 100, opción A de las maquetas).
@@ -38,12 +39,15 @@ export function Diferencia({ dif }: { dif: number }) {
   );
 }
 
-// EncabezadoDePlataforma: «Total en Uber Eats [269] · $18 de más ›». El total se guarda en la cuenta
-// al salir del campo, así que sobrevive a una recarga y a otra tableta.
-export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir }: {
+// EncabezadoDePlataforma: «Total del portal [269] · $18 de más ›». El total se guarda en la cuenta
+// al salir del campo, así que sobrevive a una recarga y a otra tableta. `onTecleado` le avisa al ticket
+// lo que hay en el campo antes de guardarse: «Enviar y cobrar» con el cursor todavía en el campo decide
+// con lo tecleado, no con lo que el servidor aún no recibe.
+export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir, onTecleado }: {
   vista: VistaCuenta;
   onCabecera: (h: DraftHeader) => void;
   onAbrir: () => void;
+  onTecleado?: (texto: string) => void;
 }) {
   const { data: menu } = useMenu();
   const plataforma = nombreDeLista(menu, vista.platformId);
@@ -51,18 +55,22 @@ export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir }: {
   // cambió, vuelve a montar el campo con lo del servidor.
   const guardado = vista.portal === null ? '' : Number(vista.portal).toFixed(2);
   const [texto, setTexto] = useState(guardado);
+  // Mal escrito se marca y se queda: revertirlo en silencio dejaba creer que se guardó.
+  const [mal, setMal] = useState(false);
   const guardar = () => {
-    const v = texto.trim() === '' ? null : montoTecleado(texto);
-    if (v === undefined || (v !== null && v < 0)) { setTexto(guardado); return; }
+    const v = texto.trim() === '' ? null : leerPortal(texto);
+    if (v === undefined || (v !== null && v < 0)) { setMal(true); return; }
     const nuevo = v === null ? null : v.toFixed(2);
     if (nuevo !== (vista.portal === null ? null : Number(vista.portal).toFixed(2))) onCabecera({ platformPortalTotal: nuevo });
   };
   const dif = diferenciaConPortal(vista.totalNuevo, vista.portal);
   return (
     <HStack px={3} py={1} gap={2} minH="52px" bg="bg.muted" data-testid="encabezado-plataforma">
-      <Text fontSize="sm" color="fg.muted" truncate flexShrink={1} minW={0}>Total en {plataforma}</Text>
+      {/* Corta y fija: la plataforma ya se lee arriba, y con su nombre la etiqueta se cortaba. */}
+      <Text fontSize="sm" color="fg.muted" truncate flexShrink={1} minW={0}>Total del portal</Text>
       <Input w="96px" flexShrink={0} minH="44px" inputMode="decimal" aria-label={`Total en ${plataforma}`}
-        value={texto} onChange={(e) => setTexto(e.target.value)} onBlur={guardar}
+        aria-invalid={mal || undefined} borderColor={mal ? 'border.error' : undefined}
+        value={texto} onChange={(e) => { setTexto(e.target.value); setMal(false); onTecleado?.(e.target.value); }} onBlur={guardar}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
       <Box flex="1" />
       {dif !== null && (
@@ -94,12 +102,12 @@ export function PorQueNoCuadra({ open, vista, onCabecera, onClose, onCobrarAsi }
   const precios = preciosDeLaCuenta(vista.nuevos, menu, plataformaId);
   const puedeCorregir = can('platform_prices.capture');
 
-  // Se cierra sola al cuadrar, salvo que haya una promoción por revisar o la haya abierto «Cobrar».
+  // Se cierra sola al cuadrar, salvo con la promoción abierta o si la abrió «Cobrar».
   const cuadraba = useRef(cuadra);
   useEffect(() => {
-    if (open && cuadra && !cuadraba.current && !onCobrarAsi) onClose();
+    if (open && cuadra && !cuadraba.current && !onCobrarAsi && !promoAbierta) onClose();
     cuadraba.current = cuadra;
-  }, [open, cuadra, onClose, onCobrarAsi]);
+  }, [open, cuadra, onClose, onCobrarAsi, promoAbierta]);
   // Se vacía al SALIR, no con un efecto al abrir (como ReasonSheet: la hoja queda montada).
   const cerrar = () => { setCorrigiendo(null); setPromoAbierta(false); onClose(); };
 
@@ -191,8 +199,9 @@ function Promocion({ vista, dif, plataforma, onCabecera, onListo }: {
   onListo: () => void;
 }) {
   const vigente = vista.promoAbsorbe !== null;
-  const sugerido = vigente ? vista.descuentoNuevo : Math.max(0, vista.descuentoNuevo + dif);
-  const [texto, setTexto] = useState(sugerido > 0 ? String(sugerido) : '');
+  // Lo que hace cuadrar la cuenta: el descuento de ahora más la diferencia de ahora, haya o no promoción.
+  const sugerido = round2(Math.max(0, vista.descuentoNuevo + dif));
+  const [texto, setTexto] = useState(sugerido > 0 ? sugerido.toFixed(2) : '');
   const [absorbe, setAbsorbe] = useState<'' | DiscountAbsorbedBy>(vista.promoAbsorbe ?? '');
   const monto = montoTecleado(texto);
   const ref = useRef<HTMLInputElement>(null);
@@ -215,17 +224,16 @@ function Promocion({ vista, dif, plataforma, onCabecera, onListo }: {
           options={[{ value: 'store', label: 'La tienda' }, { value: 'platform', label: plataforma }]}
           onChange={(v) => setAbsorbe(v)} />
       </VStack>
-      <HStack gap={3}>
-        {vigente && (
-          <Button flex="1" minH="48px" variant="outline" colorPalette="red"
-            onClick={() => { onCabecera({ discount: null }); onListo(); }}>
-            Quitar promoción
-          </Button>
-        )}
-        <Button flex="1" minH="48px" disabled={!absorbe || monto === undefined || monto <= 0} onClick={registrar}>
-          {vigente ? 'Guardar promoción' : 'Registrar promoción'}
+      <Button minH="48px" disabled={!absorbe || monto === undefined || monto <= 0} onClick={registrar}>
+        {vigente ? 'Guardar promoción' : 'Registrar promoción'}
+      </Button>
+      {/* Aparte y discreto: quitarla reabre la diferencia, y junto a «Guardar» el dedo se resbala. */}
+      {vigente && (
+        <Button minH="44px" variant="ghost" colorPalette="red" alignSelf="center"
+          onClick={() => { onCabecera({ discount: null }); onListo(); }}>
+          Quitar promoción
         </Button>
-      </HStack>
+      )}
     </VStack>
   );
 }
@@ -251,7 +259,7 @@ function CorregirPrecio({ precio, plataforma, plataformaId, onListo }: {
     if (valor === undefined) return;
     const listo = {
       onSuccess: () => { toaster.create({ title: `${precio.nombre}: ${money(valor)} en ${plataforma}`, type: 'success' }); onListo(); },
-      onError: (e: unknown) => toaster.create({ title: 'No se pudo guardar', description: String(e), type: 'error' }),
+      onError: () => toaster.create({ title: 'No se pudo guardar el precio. Intenta de nuevo.', type: 'error' }),
     };
     if (precio.kind === 'producto') producto.guardar.mutate({ productId: precio.id, platformId: plataformaId, price: valor }, listo);
     else opcion.guardar.mutate({ optionId: precio.id, platformId: plataformaId, priceDelta: valor }, listo);

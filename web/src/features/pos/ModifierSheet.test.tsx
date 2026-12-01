@@ -422,3 +422,28 @@ describe('los controles de la hoja miden al menos 44 px', () => {
     }
   });
 });
+
+// Revisión de código: el sabor del buscador no puede pasar el máximo del grupo. Con el grupo lleno por
+// la última combinación, entra en lugar de la más vieja.
+describe('la opción del buscador en un grupo lleno', () => {
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+
+  it('no pasa el máximo', () => {
+    const onConfirm = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'cajero' } as never });
+    // Boneless: «Salsas» pide 2 y admite 2; el pre-marcado llena el grupo.
+    localStorage.setItem('pos.ultimaCombinacion', JSON.stringify({ 1: { 7: { 10: 1, 11: 1 } } }));
+    render(
+      <QueryClientProvider client={qc}>
+        <Provider>
+          <ModifierSheet product={producto} lista={null} isOpen preselectOptionId={12} onClose={() => {}} onConfirm={onConfirm} />
+        </Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Agregar 1/ }));
+    const elegidas = (onConfirm.mock.calls[0][0] as TicketModifier[]);
+    expect(elegidas.reduce((n, m) => n + m.qty, 0)).toBeLessThanOrEqual(2);
+    expect(elegidas.map((m) => m.optionId)).toContain(12);
+  });
+});

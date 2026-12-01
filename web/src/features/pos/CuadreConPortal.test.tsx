@@ -75,8 +75,9 @@ describe('el encabezado de plataforma', () => {
   test('un nombre de plataforma largo no saca el campo del panel', () => {
     menuMock.current = { ...menuMock.current, platforms: [{ id: 6, name: 'Plataforma de reparto con un nombre larguísimo', markupPct: '0' }] };
     pinta(<EncabezadoDePlataforma vista={cuenta()} onCabecera={() => {}} onAbrir={() => {}} />);
-    const etiqueta = screen.getByText(/Total en Plataforma de reparto/);
-    expect(getComputedStyle(etiqueta).textOverflow).toBe('ellipsis');
+    // La etiqueta visible es corta y fija; el nombre completo queda en el nombre accesible del campo.
+    expect(screen.getByText('Total del portal')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Total en Plataforma de reparto con un nombre larguísimo' })).toBeInTheDocument();
   });
 });
 
@@ -111,7 +112,7 @@ describe('la hoja «¿Por qué no cuadra?»', () => {
     const onCabecera = vi.fn();
     pinta(<PorQueNoCuadra open vista={cuenta()} onCabecera={onCabecera} onClose={() => {}} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Es promoción de Uber Eats' }));
-    expect(screen.getByRole('textbox', { name: 'Monto de la promoción' })).toHaveValue('9');
+    expect(screen.getByRole('textbox', { name: 'Monto de la promoción' })).toHaveValue('9.00');
     await userEvent.click(screen.getByRole('button', { name: 'La tienda' }));
     await userEvent.click(screen.getByRole('button', { name: 'Registrar promoción' }));
     expect(onCabecera).toHaveBeenCalledWith({ discount: { amount: '9.00' }, discountAbsorbedBy: 'store' });
@@ -144,5 +145,39 @@ describe('la hoja «¿Por qué no cuadra?»', () => {
     expect(cobrar.closest('[data-testid="pie-cuadre"]')).not.toBeNull();
     expect(cobrar.closest('[data-testid="lista-cuadre"]')).toBeNull();
     expect(getComputedStyle(screen.getByTestId('lista-cuadre')).overflowY).toBe('auto');
+  });
+
+  // Revisión de código: con una promoción ya registrada, el monto sugerido es el descuento más la
+  // diferencia de AHORA (antes sugería la promoción vieja y la cuenta seguía sin cuadrar).
+  test('con promoción vigente y diferencia nueva, sugiere lo que la hace cuadrar', async () => {
+    pinta(<PorQueNoCuadra open vista={cuenta({ discount: { amount: '18.00' }, discountTotal: '18.00', total: '101.00', discountAbsorbedBy: 'platform',
+      platformPortalTotal: '111.00' })} onCabecera={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole('textbox', { name: 'Monto de la promoción' })).toHaveValue('8.00');
+  });
+
+  test('un descuento de mostrador previo se suma a la diferencia', async () => {
+    pinta(<PorQueNoCuadra open vista={cuenta({ discount: { amount: '5.10' }, discountTotal: '5.10', total: '113.90', platformPortalTotal: '104.70' })}
+      onCabecera={() => {}} onClose={() => {}} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Es promoción de Uber Eats' }));
+    expect(screen.getByRole('textbox', { name: 'Monto de la promoción' })).toHaveValue('14.30');
+  });
+});
+
+describe('el total del portal mal escrito', () => {
+  test('se marca y no se descarta en silencio', async () => {
+    const onCabecera = vi.fn();
+    pinta(<EncabezadoDePlataforma vista={cuenta({ platformPortalTotal: null })} onCabecera={onCabecera} onAbrir={() => {}} />);
+    const campo = screen.getByRole('textbox', { name: 'Total en Uber Eats' });
+    await userEvent.type(campo, 'abc{Enter}');
+    expect(onCabecera).not.toHaveBeenCalled();
+    expect(campo).toHaveValue('abc');
+    expect(campo).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('acepta el total copiado del portal con signo y comas', async () => {
+    const onCabecera = vi.fn();
+    pinta(<EncabezadoDePlataforma vista={cuenta({ platformPortalTotal: null })} onCabecera={onCabecera} onAbrir={() => {}} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Total en Uber Eats' }), '$1,269.00{Enter}');
+    expect(onCabecera).toHaveBeenCalledWith({ platformPortalTotal: '1269.00' });
   });
 });

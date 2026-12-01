@@ -59,12 +59,12 @@ test('la diferencia contra el portal se registra como promoción y la cuenta cua
   await page.waitForTimeout(600); // la hoja termina de subir
   await page.screenshot({ path: `${CAPTURAS}/2-hoja.png` });
   await page.getByRole('button', { name: 'Es promoción de Uber Eats' }).click();
-  await expect(page.getByRole('textbox', { name: 'Monto de la promoción' })).toHaveValue('10');
+  await expect(page.getByRole('textbox', { name: 'Monto de la promoción' })).toHaveValue('10.00');
   await page.getByRole('button', { name: 'La tienda' }).click();
   await page.getByRole('button', { name: 'Registrar promoción' }).click();
 
   await expect(page.getByRole('button', { name: 'Cuadra con el portal' })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(/promoción de Uber Eats \(la paga la tienda\)/)).toBeVisible();
+  await expect(page.getByText('Promoción de Uber Eats · la paga la tienda')).toBeVisible();
   await page.waitForTimeout(600); // la hoja termina de bajar
   await page.screenshot({ path: `${CAPTURAS}/3-cuadra.png` });
 

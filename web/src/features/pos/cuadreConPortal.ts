@@ -1,5 +1,6 @@
 import type { Menu } from '../../types/pos';
 import { round2 } from '../../domain/cobro';
+import { montoTecleado } from '../../domain/numeros';
 import { deltaDeLista, precioDeLista } from './precioPlataforma';
 
 // Un precio de la plataforma que aparece en la cuenta: un producto o el cargo de una opción. Es lo que
@@ -53,4 +54,9 @@ export function preciosDeLaCuenta(renglones: RenglonConPrecio[], menu: Menu | un
 export function diferenciaConPortal(total: number, portal: string | null | undefined): number | null {
   if (portal === null || portal === undefined || portal === '') return null;
   return round2(total - Number(portal));
+}
+
+// leerPortal lee el total como se copia del portal: con signo de pesos y comas de miles.
+export function leerPortal(texto: string): number | undefined {
+  return montoTecleado(texto.replace(/[$\s,]/g, ''));
 }
