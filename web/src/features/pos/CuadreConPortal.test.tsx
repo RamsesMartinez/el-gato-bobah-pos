@@ -65,7 +65,7 @@ describe('el encabezado de plataforma', () => {
   // salía en verde, el color del sobrante de caja, y no se leía como aviso.
   test('el campo dice qué va y la diferencia se lee como aviso', () => {
     pinta(<EncabezadoDePlataforma vista={cuenta({ platformPortalTotal: null })} onCabecera={() => {}} onAbrir={() => {}} />);
-    expect(screen.getByRole('textbox', { name: 'Total en Uber Eats' })).toHaveAttribute('placeholder', 'Total del portal');
+    expect(screen.getByRole('textbox', { name: 'Total en Uber Eats' })).toHaveAttribute('placeholder', 'Total');
   });
 
   test('«de más» y «de menos» llevan el tono de aviso', () => {

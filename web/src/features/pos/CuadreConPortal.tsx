@@ -73,8 +73,8 @@ export function EncabezadoDePlataforma({ vista, onCabecera, onAbrir, onTecleado 
     <HStack px={3} py={1} gap={2} minH="52px" bg="bg.muted" data-testid="encabezado-plataforma">
       {/* Corta y fija: la plataforma ya se lee arriba, y con su nombre la etiqueta se cortaba. */}
       <Text fontSize="sm" color="fg.muted" truncate flexShrink={1} minW={0}>Portal</Text>
-      <Input w="128px" flexShrink={0} minH="44px" inputMode="decimal" aria-label={`Total en ${plataforma}`}
-        placeholder="Total del portal"
+      <Input w="96px" flexShrink={0} minH="44px" inputMode="decimal" aria-label={`Total en ${plataforma}`}
+        placeholder="Total"
         aria-invalid={mal || undefined} borderColor={mal ? 'border.error' : undefined}
         value={texto} onChange={(e) => { setTexto(e.target.value); setMal(false); onTecleado?.(e.target.value); }} onBlur={guardar}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
