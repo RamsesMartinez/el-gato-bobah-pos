@@ -19,15 +19,22 @@ import (
 const (
 	pChargeCorrection        = "/api/v1/orders/{id}/charge-correction"
 	pChargeCorrectionPreview = "/api/v1/orders/{id}/charge-correction/preview"
+	pLineModifiers           = "/api/v1/orders/{id}/lines/{lineId}/modifiers"
+	pLineModifiersPreview    = "/api/v1/orders/{id}/lines/{lineId}/modifiers/preview"
+	pOrderPlatformRef        = "/api/v1/orders/{id}/platform-ref"
 )
 
 func init() {
 	for name, routes := range map[string][]mcpRoute{
-		"order_charge_correct": {{http.MethodPost, pChargeCorrection}, {http.MethodPost, pChargeCorrectionPreview}, get(pOrder)},
+		"order_charge_correct":     {{http.MethodPost, pChargeCorrection}, {http.MethodPost, pChargeCorrectionPreview}, get(pOrder)},
+		"order_line_modifiers_set": {{http.MethodPut, pLineModifiers}, {http.MethodPost, pLineModifiersPreview}, get(pOrder)},
+		"order_platform_ref_set":   {{http.MethodPatch, pOrderPlatformRef}, get(pOrder)},
 	} {
 		mcpToolRoutes[name] = routes
 	}
 	mcpListTool["order_charge_correct"] = "sales_list"
+	mcpListTool["order_line_modifiers_set"] = "order_get"
+	mcpListTool["order_platform_ref_set"] = "sales_list"
 	moneyFields["unit_price"] = true
 	moneyFields["discount"] = true
 	register100()
@@ -46,6 +53,54 @@ type chargeCorrectArgs struct {
 	DiscountAbsorbedBy string         `json:"discount_absorbed_by,omitempty" jsonschema:"quién absorbe el descuento: store (la tienda) o platform (la plataforma); obligatorio con descuento"`
 	Reason             string         `json:"reason" jsonschema:"por qué se corrige (queda en la bitácora), de 1 a 200 letras"`
 	ExpectedVersion    string         `json:"expected_version,omitempty" jsonschema:"obligatorio al aplicar: el expectedVersion que devolvió la vista previa"`
+}
+
+type modifierPickArg struct {
+	OptionID int64 `json:"option_id" jsonschema:"opción (de modifier_options_list o de order_get)"`
+	Quantity int   `json:"quantity" jsonschema:"cuántas veces va en el renglón, de 1 en adelante"`
+}
+
+type lineModifiersArgs struct {
+	writeCommon
+	OrderID         int64             `json:"order_id" jsonschema:"pedido (de sales_list)"`
+	LineID          int64             `json:"line_id" jsonschema:"renglón del pedido (de order_get)"`
+	Modifiers       []modifierPickArg `json:"modifiers" jsonschema:"la selección COMPLETA nueva del renglón (no un cambio): todas las opciones que debe llevar"`
+	Reason          string            `json:"reason" jsonschema:"por qué se cambia (queda en la bitácora), de 1 a 200 letras"`
+	ExpectedVersion string            `json:"expected_version,omitempty" jsonschema:"obligatorio al aplicar: el expectedVersion que devolvió la vista previa"`
+}
+
+func (in lineModifiersArgs) body(withVersion bool) (map[string]any, error) {
+	if err := positive("order_id", in.OrderID); err != nil {
+		return nil, err
+	}
+	if err := positive("line_id", in.LineID); err != nil {
+		return nil, err
+	}
+	if err := requireReason(in.Reason, "cambia las opciones"); err != nil {
+		return nil, err
+	}
+	mods := make([]map[string]any, 0, len(in.Modifiers))
+	for _, m := range in.Modifiers {
+		if err := positive("option_id", m.OptionID); err != nil {
+			return nil, err
+		}
+		mods = append(mods, map[string]any{"optionId": m.OptionID, "quantity": m.Quantity})
+	}
+	b := map[string]any{"modifiers": mods, "reason": strings.TrimSpace(in.Reason)}
+	if withVersion {
+		if in.ExpectedVersion == "" {
+			return nil, toolErr("Falta expected_version: pide primero la vista previa y copia su expectedVersion.")
+		}
+		b["expectedVersion"] = in.ExpectedVersion
+	}
+	return b, nil
+}
+
+type platformRefArgs struct {
+	writeCommon
+	OrderID          int64  `json:"order_id" jsonschema:"pedido de plataforma (de sales_list)"`
+	PlatformOrderRef string `json:"platform_order_ref" jsonschema:"el folio del pedido en el portal de la plataforma"`
+	Reason           string `json:"reason" jsonschema:"por qué se cambia (queda en la bitácora), de 1 a 200 letras"`
 }
 
 func (in chargeCorrectArgs) body(withVersion bool) (map[string]any, error) {
@@ -132,6 +187,74 @@ func register100() {
 		},
 		state: func(s *mcpSession, ctx context.Context, in chargeCorrectArgs, _ json.RawMessage) any {
 			return chargeState(s, ctx, in.OrderID)
+		},
+	})
+
+	modsState := orderState("order_line_modifiers_set")
+	writeTool(writeSpec[lineModifiersArgs]{
+		name: "order_line_modifiers_set",
+		refs: func(in lineModifiersArgs) []domain.Ref {
+			var l refList
+			l.add(domain.RefOrder, in.OrderID)
+			for _, m := range in.Modifiers {
+				l.add(domain.RefOption, m.OptionID)
+			}
+			return l
+		},
+		route: func(_ *mcpSession, _ context.Context, in lineModifiersArgs) (string, string, map[string]int64, url.Values, any, error) {
+			dry := in.DryRun == nil || *in.DryRun
+			body, err := in.body(!dry)
+			if err != nil {
+				return "", "", nil, nil, nil, err
+			}
+			return http.MethodPut, pLineModifiers, orderAndLine(in.OrderID, in.LineID), nil, body, nil
+		},
+		strictPreview: func(s *mcpSession, ctx context.Context, in lineModifiersArgs) (any, []string, error) {
+			body, err := in.body(false)
+			if err != nil {
+				return nil, nil, err
+			}
+			resp, err := previewDispatch(s, ctx, "order_line_modifiers_set", pLineModifiersPreview, orderAndLine(in.OrderID, in.LineID), body)
+			if err != nil {
+				return nil, nil, err
+			}
+			return resp, []string{
+				"Al aplicar manda dry_run: false, una idempotency_key nueva y expected_version con el expectedVersion de aquí.",
+				"restock vuelve al almacén (lo que se capturó y no salió) y deplete sale; un renglón muy viejo puede no mover nada.",
+				"Si el pedido ya está cobrado, el cambio no puede mover su precio: para eso es order_charge_correct.",
+			}, nil
+		},
+		state: func(s *mcpSession, ctx context.Context, in lineModifiersArgs, _ json.RawMessage) any {
+			return modsState(s, ctx, in.OrderID)
+		},
+	})
+
+	refState := orderState("order_platform_ref_set")
+	writeTool(writeSpec[platformRefArgs]{
+		name: "order_platform_ref_set",
+		refs: func(in platformRefArgs) []domain.Ref {
+			var l refList
+			l.add(domain.RefOrder, in.OrderID)
+			return l
+		},
+		route: func(_ *mcpSession, _ context.Context, in platformRefArgs) (string, string, map[string]int64, url.Values, any, error) {
+			if err := positive("order_id", in.OrderID); err != nil {
+				return "", "", nil, nil, nil, err
+			}
+			if strings.TrimSpace(in.PlatformOrderRef) == "" {
+				return "", "", nil, nil, nil, toolErr("platform_order_ref es obligatorio: el folio del portal.")
+			}
+			if err := requireReason(in.Reason, "cambia el folio"); err != nil {
+				return "", "", nil, nil, nil, err
+			}
+			return http.MethodPatch, pOrderPlatformRef, ids(in.OrderID), nil,
+				map[string]any{"platformOrderRef": strings.TrimSpace(in.PlatformOrderRef), "reason": strings.TrimSpace(in.Reason)}, nil
+		},
+		preview: func(_ *mcpSession, _ context.Context, _ platformRefArgs) (any, []string) {
+			return nil, []string{"Si otro pedido de la misma plataforma ya tiene ese folio, aplicar se rechaza y dice cuál (número y fecha)."}
+		},
+		state: func(s *mcpSession, ctx context.Context, in platformRefArgs, _ json.RawMessage) any {
+			return refState(s, ctx, in.OrderID)
 		},
 	})
 }

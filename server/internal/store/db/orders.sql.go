@@ -527,6 +527,15 @@ func (q *Queries) CreateOrderPaymentVoid(ctx context.Context, arg CreateOrderPay
 	return err
 }
 
+const deleteLineModifiers = `-- name: DeleteLineModifiers :exec
+delete from order_line_modifiers where order_line_id = $1
+`
+
+func (q *Queries) DeleteLineModifiers(ctx context.Context, orderLineID int64) error {
+	_, err := q.db.Exec(ctx, deleteLineModifiers, orderLineID)
+	return err
+}
+
 const deleteOrderPayment = `-- name: DeleteOrderPayment :exec
 delete from order_payments where id = $1
 `
@@ -1370,6 +1379,35 @@ func (q *Queries) GetProductModifierGroups(ctx context.Context, dollar_1 []int64
 	return items, nil
 }
 
+const insertLineModifier = `-- name: InsertLineModifier :exec
+insert into order_line_modifiers (order_line_id, modifier_option_id, group_title, option_name, quantity, price_delta, unit_cost)
+values ($1, $2, $3, $4,
+        $5, $6, $7)
+`
+
+type InsertLineModifierParams struct {
+	OrderLineID      int64           `json:"order_line_id"`
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	GroupTitle       string          `json:"group_title"`
+	OptionName       string          `json:"option_name"`
+	Quantity         int16           `json:"quantity"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	UnitCost         decimal.Decimal `json:"unit_cost"`
+}
+
+func (q *Queries) InsertLineModifier(ctx context.Context, arg InsertLineModifierParams) error {
+	_, err := q.db.Exec(ctx, insertLineModifier,
+		arg.OrderLineID,
+		arg.ModifierOptionID,
+		arg.GroupTitle,
+		arg.OptionName,
+		arg.Quantity,
+		arg.PriceDelta,
+		arg.UnitCost,
+	)
+	return err
+}
+
 const insertOrderRefund = `-- name: InsertOrderRefund :one
 insert into order_refunds (order_id, order_line_id, payment_method_id, amount, tip_amount, reason, refunded_by,
                            cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by)
@@ -1415,6 +1453,78 @@ func (q *Queries) InsertOrderRefund(ctx context.Context, arg InsertOrderRefundPa
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lineHasMovements = `-- name: LineHasMovements :one
+select exists (select 1 from stock_movements where order_line_id = $1::bigint)::boolean
+`
+
+func (q *Queries) LineHasMovements(ctx context.Context, lineID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, lineHasMovements, lineID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const lineMovementWarehouse = `-- name: LineMovementWarehouse :one
+select warehouse_id from stock_movements where order_line_id = $1::bigint order by id limit 1
+`
+
+// El almacén del que salió el renglón: lo que entra con una opción nueva sale del mismo.
+func (q *Queries) LineMovementWarehouse(ctx context.Context, lineID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lineMovementWarehouse, lineID)
+	var warehouse_id int64
+	err := row.Scan(&warehouse_id)
+	return warehouse_id, err
+}
+
+const lineOptionNetMovements = `-- name: LineOptionNetMovements :many
+select sm.modifier_option_id, sm.item_type::text as item_type, sm.ingredient_id, sm.product_id,
+       coalesce(i.name::text, p.name::text, '')::text as name, sum(sm.quantity)::numeric as net
+from stock_movements sm
+left join ingredients i on i.id = sm.ingredient_id
+left join products p on p.id = sm.product_id
+where sm.order_line_id = $1::bigint and sm.movement_type in ('venta', 'cancelacion') and sm.modifier_option_id is not null
+group by sm.modifier_option_id, sm.item_type, sm.ingredient_id, sm.product_id, i.name, p.name
+having sum(sm.quantity) <> 0
+`
+
+type LineOptionNetMovementsRow struct {
+	ModifierOptionID *int64          `json:"modifier_option_id"`
+	ItemType         string          `json:"item_type"`
+	IngredientID     *int64          `json:"ingredient_id"`
+	ProductID        *int64          `json:"product_id"`
+	Name             string          `json:"name"`
+	Net              decimal.Decimal `json:"net"`
+}
+
+// Lo que salió (neto) por cada opción de un renglón, con el nombre del insumo o producto: es lo que
+// la vista previa enseña que va a volver al almacén.
+func (q *Queries) LineOptionNetMovements(ctx context.Context, lineID int64) ([]LineOptionNetMovementsRow, error) {
+	rows, err := q.db.Query(ctx, lineOptionNetMovements, lineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LineOptionNetMovementsRow{}
+	for rows.Next() {
+		var i LineOptionNetMovementsRow
+		if err := rows.Scan(
+			&i.ModifierOptionID,
+			&i.ItemType,
+			&i.IngredientID,
+			&i.ProductID,
+			&i.Name,
+			&i.Net,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listActiveOrders = `-- name: ListActiveOrders :many
@@ -1602,6 +1712,53 @@ func (q *Queries) ListDeliveredToday(ctx context.Context, completedAt pgtype.Tim
 	return items, nil
 }
 
+const listGroupOptionsForEdit = `-- name: ListGroupOptionsForEdit :many
+select mo.id, mo.group_id, mo.name, mo.price_delta, mo.current_cost, mo.max_per_line, mo.is_active, mg.name as group_title
+from modifier_options mo
+join modifier_groups mg on mg.id = mo.group_id
+where mo.group_id = any($1::bigint[])
+`
+
+type ListGroupOptionsForEditRow struct {
+	ID          int64           `json:"id"`
+	GroupID     int64           `json:"group_id"`
+	Name        string          `json:"name"`
+	PriceDelta  decimal.Decimal `json:"price_delta"`
+	CurrentCost decimal.Decimal `json:"current_cost"`
+	MaxPerLine  int16           `json:"max_per_line"`
+	IsActive    bool            `json:"is_active"`
+	GroupTitle  string          `json:"group_title"`
+}
+
+func (q *Queries) ListGroupOptionsForEdit(ctx context.Context, groupIds []int64) ([]ListGroupOptionsForEditRow, error) {
+	rows, err := q.db.Query(ctx, listGroupOptionsForEdit, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGroupOptionsForEditRow{}
+	for rows.Next() {
+		var i ListGroupOptionsForEditRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.Name,
+			&i.PriceDelta,
+			&i.CurrentCost,
+			&i.MaxPerLine,
+			&i.IsActive,
+			&i.GroupTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLineComponents = `-- name: ListLineComponents :many
 select id, product_id, quantity from order_line_components where order_line_id = $1 order by id
 `
@@ -1624,6 +1781,47 @@ func (q *Queries) ListLineComponents(ctx context.Context, orderLineID int64) ([]
 	for rows.Next() {
 		var i ListLineComponentsRow
 		if err := rows.Scan(&i.ID, &i.ProductID, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLineModifiersForEdit = `-- name: ListLineModifiersForEdit :many
+select modifier_option_id, group_title, option_name, quantity, price_delta, unit_cost
+from order_line_modifiers where order_line_id = $1 order by id
+`
+
+type ListLineModifiersForEditRow struct {
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	GroupTitle       string          `json:"group_title"`
+	OptionName       string          `json:"option_name"`
+	Quantity         int16           `json:"quantity"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	UnitCost         decimal.Decimal `json:"unit_cost"`
+}
+
+func (q *Queries) ListLineModifiersForEdit(ctx context.Context, orderLineID int64) ([]ListLineModifiersForEditRow, error) {
+	rows, err := q.db.Query(ctx, listLineModifiersForEdit, orderLineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLineModifiersForEditRow{}
+	for rows.Next() {
+		var i ListLineModifiersForEditRow
+		if err := rows.Scan(
+			&i.ModifierOptionID,
+			&i.GroupTitle,
+			&i.OptionName,
+			&i.Quantity,
+			&i.PriceDelta,
+			&i.UnitCost,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2498,6 +2696,48 @@ func (q *Queries) ListPaymentsForChargeCorrection(ctx context.Context, orderID i
 	return items, nil
 }
 
+const listProductGroupsForEdit = `-- name: ListProductGroupsForEdit :many
+select pmg.group_id, coalesce(pmg.title, mg.name::text)::text as title,
+       coalesce(pmg.min_select, mg.default_min_select)::smallint as min_select,
+       coalesce(pmg.max_select, mg.default_max_select)::smallint as max_select
+from product_modifier_groups pmg join modifier_groups mg on mg.id = pmg.group_id
+where pmg.product_id = $1
+`
+
+type ListProductGroupsForEditRow struct {
+	GroupID   int64  `json:"group_id"`
+	Title     string `json:"title"`
+	MinSelect int16  `json:"min_select"`
+	MaxSelect int16  `json:"max_select"`
+}
+
+// Los grupos que admite el producto, con sus límites EN ese producto.
+// Sin límite propio en el producto, el del grupo.
+func (q *Queries) ListProductGroupsForEdit(ctx context.Context, productID int64) ([]ListProductGroupsForEditRow, error) {
+	rows, err := q.db.Query(ctx, listProductGroupsForEdit, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProductGroupsForEditRow{}
+	for rows.Next() {
+		var i ListProductGroupsForEditRow
+		if err := rows.Scan(
+			&i.GroupID,
+			&i.Title,
+			&i.MinSelect,
+			&i.MaxSelect,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRefundedLinesOfOrder = `-- name: ListRefundedLinesOfOrder :many
 select distinct order_line_id::bigint as order_line_id from order_refunds
 where order_id = $1 and order_line_id is not null
@@ -2522,6 +2762,48 @@ func (q *Queries) ListRefundedLinesOfOrder(ctx context.Context, orderID int64) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockLineForModifiers = `-- name: LockLineForModifiers :one
+
+select ol.id, ol.product_id, ol.quantity, ol.unit_price, ol.modifiers_total, ol.line_total, ol.unit_cost, ol.cancelled_at
+from order_lines ol
+where ol.id = $1 and ol.order_id = $2
+for update
+`
+
+type LockLineForModifiersParams struct {
+	LineID  int64 `json:"line_id"`
+	OrderID int64 `json:"order_id"`
+}
+
+type LockLineForModifiersRow struct {
+	ID             int64              `json:"id"`
+	ProductID      *int64             `json:"product_id"`
+	Quantity       decimal.Decimal    `json:"quantity"`
+	UnitPrice      decimal.Decimal    `json:"unit_price"`
+	ModifiersTotal decimal.Decimal    `json:"modifiers_total"`
+	LineTotal      decimal.Decimal    `json:"line_total"`
+	UnitCost       decimal.Decimal    `json:"unit_cost"`
+	CancelledAt    pgtype.Timestamptz `json:"cancelled_at"`
+}
+
+// CAMBIAR LAS OPCIONES DE UN RENGLÓN YA GUARDADO (spec 100).
+// El renglón vivo con el producto y su pedido. Se lee DESPUÉS de bloquear el pedido.
+func (q *Queries) LockLineForModifiers(ctx context.Context, arg LockLineForModifiersParams) (LockLineForModifiersRow, error) {
+	row := q.db.QueryRow(ctx, lockLineForModifiers, arg.LineID, arg.OrderID)
+	var i LockLineForModifiersRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProductID,
+		&i.Quantity,
+		&i.UnitPrice,
+		&i.ModifiersTotal,
+		&i.LineTotal,
+		&i.UnitCost,
+		&i.CancelledAt,
+	)
+	return i, err
 }
 
 const lockOrderForChargeCorrection = `-- name: LockOrderForChargeCorrection :one
@@ -3024,6 +3306,36 @@ func (q *Queries) RestockCancelledOrder(ctx context.Context, arg RestockCancelle
 	return err
 }
 
+const restockLineOptionsNet = `-- name: RestockLineOptionsNet :exec
+insert into stock_movements (item_type, ingredient_id, product_id, movement_type, quantity, order_id, order_line_id, user_id, reason,
+                             modifier_option_id, component_of_product_id, warehouse_id)
+select sm.item_type, sm.ingredient_id, sm.product_id,
+       (case when sm.movement_type = 'merma_esperada' then 'merma_esperada' else 'cancelacion' end)::stock_movement_type,
+       -sum(sm.quantity), sm.order_id, sm.order_line_id,
+       $1, 'opción corregida', sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id
+from stock_movements sm
+where sm.order_line_id = $2 and sm.movement_type in ('venta', 'cancelacion', 'merma_esperada')
+  and sm.modifier_option_id = any($3::bigint[])
+group by sm.item_type, sm.ingredient_id, sm.product_id, sm.order_id, sm.order_line_id,
+         sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id,
+         (sm.movement_type = 'merma_esperada')
+having sum(sm.quantity) <> 0
+`
+
+type RestockLineOptionsNetParams struct {
+	ActorID   *int64  `json:"actor_id"`
+	LineID    *int64  `json:"line_id"`
+	OptionIds []int64 `json:"option_ids"`
+}
+
+// Repone el NETO de lo que salió por las opciones que se quitan de un renglón: venta menos lo que ya
+// volvió. Neto y no la venta, por lo mismo que RestockCancelledLine: quitar, agregar y quitar la
+// misma opción no repone dos veces.
+func (q *Queries) RestockLineOptionsNet(ctx context.Context, arg RestockLineOptionsNetParams) error {
+	_, err := q.db.Exec(ctx, restockLineOptionsNet, arg.ActorID, arg.LineID, arg.OptionIds)
+	return err
+}
+
 const setLineComponentQty = `-- name: SetLineComponentQty :exec
 update order_line_components set quantity = $1 where id = $2
 `
@@ -3342,6 +3654,28 @@ func (q *Queries) SumOrderRefunds(ctx context.Context, arg SumOrderRefundsParams
 	var i SumOrderRefundsRow
 	err := row.Scan(&i.DevueltoTotal, &i.DevueltoDelRenglon)
 	return i, err
+}
+
+const updateLineModifiersTotals = `-- name: UpdateLineModifiersTotals :exec
+update order_lines set modifiers_total = $1, line_total = $2, unit_cost = $3
+where id = $4
+`
+
+type UpdateLineModifiersTotalsParams struct {
+	ModifiersTotal decimal.Decimal `json:"modifiers_total"`
+	LineTotal      decimal.Decimal `json:"line_total"`
+	UnitCost       decimal.Decimal `json:"unit_cost"`
+	ID             int64           `json:"id"`
+}
+
+func (q *Queries) UpdateLineModifiersTotals(ctx context.Context, arg UpdateLineModifiersTotalsParams) error {
+	_, err := q.db.Exec(ctx, updateLineModifiersTotals,
+		arg.ModifiersTotal,
+		arg.LineTotal,
+		arg.UnitCost,
+		arg.ID,
+	)
+	return err
 }
 
 const updateOrderLinePrice = `-- name: UpdateOrderLinePrice :exec

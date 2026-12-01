@@ -197,6 +197,9 @@ func TestIdempotencyArgsHashIncludesTheTool(t *testing.T) {
 var screenWritesWithoutPermission = map[string]bool{
 	"order_draft_create": true, "order_draft_send": true, "order_draft_discard": true,
 	"order_deliver": true, "order_discount_set": true, "order_pay": true,
+	// Spec 100: sin pagos, cambiar el aderezo de un pedido es la misma captura que levantarlo; con pagos
+	// el servicio exige orders.correct_charges (la condición solo se sabe con el pedido bloqueado).
+	"order_line_modifiers_set": true,
 }
 
 func TestMCPToolCatalog(t *testing.T) {

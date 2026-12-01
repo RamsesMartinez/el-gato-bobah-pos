@@ -566,6 +566,11 @@ var mcpTools = []MCPTool{
 		"precio unitario de renglones y descuento de la orden con quién lo absorbe (store o platform), con motivo. Recalcula "+
 		"renglón, total y el pago en línea de esa plataforma; el saldo queda en cero. El efectivo y la tarjeta no se tocan. "+
 		"Aplicar pide el expected_version de la vista previa.", ScopeWriteOrders, PermOrdersCorrectCharges),
+	wr("order_line_modifiers_set", "Cambia las opciones de un renglón ya guardado (aderezo equivocado, cortesía que faltó), "+
+		"con motivo: manda la selección completa nueva. Repone en el almacén lo que salía por las opciones que se van y "+
+		"descuenta las que entran. En un pedido cobrado no puede mover el precio. Aplicar pide el expected_version de la vista previa.",
+		ScopeWriteOrders, ""),
+	wr("order_platform_ref_set", "Escribe o corrige el folio de plataforma de un pedido ya guardado, con motivo.", ScopeWriteOrders, PermOrdersPlatformRef),
 	wr("order_payment_terminal_set", "Corrige en qué terminal se cobró un pago con tarjeta, con motivo.", ScopeWriteOrders, PermPaymentsChangeTerminal),
 	wr("order_refund", "Reembolsa un pedido entregado (todo, un monto o un renglón), con motivo. La vista previa dice "+
 		"cuánto queda por devolver, en qué terminal y si hace falta el folio de la terminal.", ScopeWriteOrders, PermPaymentsVoid),

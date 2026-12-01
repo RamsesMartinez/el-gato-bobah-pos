@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -515,10 +516,16 @@ type SetPlatformRefResult struct {
 	Actual   string
 }
 
-func (s *OrdersService) SetPlatformRef(ctx context.Context, id int64, raw string, quien int64) (SetPlatformRefResult, error) {
+// SetPlatformRef escribe o corrige el folio de plataforma. reason es opcional (la pantalla no lo
+// manda); el MCP lo exige, y va a la bitácora (spec 100).
+func (s *OrdersService) SetPlatformRef(ctx context.Context, id int64, raw string, quien int64, reason string) (SetPlatformRefResult, error) {
 	ref, err := domain.NormalizePlatformRef(raw)
 	if err != nil {
 		return SetPlatformRefResult{}, err
+	}
+	why := domain.MotivoLimpio(reason)
+	if utf8.RuneCountInString(why) > domain.MaxMotivo {
+		return SetPlatformRefResult{}, fmt.Errorf("%w: el motivo no puede pasar de %d caracteres", domain.ErrValidation, domain.MaxMotivo)
 	}
 	// Se lee el pedido ANTES de escribir para poder distinguir "no existe en esta empresa" de "no
 	// es de plataforma". El update solo devolvería cero filas en los dos casos, y un 404 sobre un
@@ -547,8 +554,12 @@ func (s *OrdersService) SetPlatformRef(ctx context.Context, id int64, raw string
 		}); err != nil {
 			return err
 		}
+		after := map[string]any{"ref": derefStr(row.PlatformOrderRef)}
+		if why != "" {
+			after["reason"] = why
+		}
 		return auditOrder(ctx, q, "order.platform_ref_set", id, &quien,
-			map[string]any{"ref": derefStr(ord.PlatformOrderRef)}, map[string]any{"ref": derefStr(row.PlatformOrderRef)})
+			map[string]any{"ref": derefStr(ord.PlatformOrderRef)}, after)
 	})
 	if err != nil {
 		return SetPlatformRefResult{}, s.traduceFolioRepetido(ctx, err, &ref, ord.DeliveryPlatformID)

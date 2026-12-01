@@ -199,7 +199,7 @@ func TestCorrectingThePlatformRefIsAudited(t *testing.T) {
 	orderID := nuevoPedidoDePlataforma(t, st, defaultCompanyID, platform, 9100)
 	who := quienSea(t, st, defaultCompanyID)
 	orders := app.NewOrdersService(st, clock)
-	if _, err := orders.SetPlatformRef(context.Background(), orderID, "UBER-1", who); err != nil {
+	if _, err := orders.SetPlatformRef(context.Background(), orderID, "UBER-1", who, ""); err != nil {
 		t.Fatalf("SetPlatformRef: %v", err)
 	}
 	evs := orderEvents(t, st, orderID)

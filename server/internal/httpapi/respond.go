@@ -102,6 +102,8 @@ func Error(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "ORDER_CHANGED"
 	case errors.Is(err, domain.ErrModifiersChangePriceWithPayments):
 		status, code = http.StatusConflict, "MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS"
+	case errors.Is(err, domain.ErrModifierGroupLimits):
+		status, code = http.StatusUnprocessableEntity, "MODIFIER_GROUP_LIMITS"
 	// Fotos del catálogo (spec 091): cada rechazo con su código; la pantalla y el MCP actúan distinto.
 	case errors.Is(err, domain.ErrImageInvalid):
 		status, code = http.StatusUnprocessableEntity, "IMAGE_INVALID"

@@ -67,7 +67,7 @@ Finanzas corrige o completa el folio de plataforma de un pedido ya guardado, con
 **Acceptance Scenarios**:
 
 1. **Given** un pedido de plataforma sin folio, **When** se aplica un folio con motivo, **Then** queda el folio, quién y cuándo, y el evento con el folio anterior.
-2. **Given** un folio que ya tiene otro pedido de la misma plataforma, **When** se pide la vista previa, **Then** se avisa qué pedido lo tiene y aplicar se rechaza.
+2. **Given** un folio que ya tiene otro pedido de la misma plataforma, **When** se aplica, **Then** se rechaza nombrando el pedido que lo tiene (número y fecha); la vista previa avisa que así será.
 
 ---
 
@@ -129,7 +129,7 @@ Quien atiende el mostrador captura un pedido que llegó por Uber, DiDi o Rappi. 
 
 **Folio de plataforma (Historia 3)**
 
-- **FR-013**: El MCP DEBE ofrecer cambiar el folio de plataforma de un pedido con el mismo permiso y las mismas reglas que la pantalla, avisando en la vista previa si el folio ya lo tiene otro pedido.
+- **FR-013**: El MCP DEBE ofrecer cambiar el folio de plataforma de un pedido con el mismo permiso y las mismas reglas que la pantalla; un folio que ya tiene otro pedido se rechaza nombrando a ese pedido.
 
 **Reglas comunes del MCP**
 

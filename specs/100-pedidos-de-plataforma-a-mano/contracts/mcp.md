@@ -3,7 +3,7 @@
 Las tres son escrituras con el contrato común (`dry_run` true o ausente = vista previa;
 `dry_run: false` + `idempotency_key` = aplica; misma clave y mismos argumentos = misma respuesta;
 misma clave con otros argumentos = error). Refs (#335) declarados para cada id. Las tres piden
-`reason` (1–200). Escala del token: `ScopeWriteSales` (la de `order_discount_set` y
+`reason` (1–200). Escala del token: `write:orders` (la de `order_discount_set` y
 `order_payment_void`). Lo que la ruta exige de permiso lo verifica `TestEveryToolMatchesItsRouteGate`.
 
 ## order_platform_ref_set — `orders.platform_ref`
@@ -14,8 +14,8 @@ misma clave con otros argumentos = error). Refs (#335) declarados para cada id. 
 | `platform_order_ref` | texto | el folio (se normaliza como en la pantalla); vacío = quitarlo |
 | `reason` | texto | 1–200 |
 
-- Vista previa: el pedido (plataforma, folio actual) y, si otro pedido de la misma plataforma ya
-  tiene ese folio, `attention` con su número y fecha (búsqueda bajo RLS).
+- Vista previa: el pedido (plataforma, folio actual) y la nota de que un folio que ya tiene otro
+  pedido de la misma plataforma se rechaza al aplicar, nombrando a ese pedido.
 - Aplica: `PATCH /orders/{id}/platform-ref` con `{"platformOrderRef": …, "reason": …}`.
 - Estado antes/después: `GET /orders/{id}`.
 
@@ -25,6 +25,7 @@ misma clave con otros argumentos = error). Refs (#335) declarados para cada id. 
 |---|---|---|
 | `order_id` | int | > 0 (ref `order`) |
 | `line_id` | int | > 0, renglón vivo del pedido |
+| `expected_version` | texto | obligatorio al aplicar: el de la vista previa |
 | `modifiers` | arreglo de `{option_id, quantity}` | la selección COMPLETA nueva del renglón (no un delta); refs `modifier_option` |
 | `reason` | texto | 1–200 |
 

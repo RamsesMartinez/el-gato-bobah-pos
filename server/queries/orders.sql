@@ -995,3 +995,80 @@ where id = sqlc.arg(id);
 -- que la versión de una vista previa lo incluye (FR-014).
 select count(*)::bigint as n, coalesce(max(id), 0)::bigint as last_id, coalesce(sum(amount), 0)::numeric as total
 from order_payments where order_id = $1;
+
+-- CAMBIAR LAS OPCIONES DE UN RENGLÓN YA GUARDADO (spec 100).
+
+-- name: LockLineForModifiers :one
+-- El renglón vivo con el producto y su pedido. Se lee DESPUÉS de bloquear el pedido.
+select ol.id, ol.product_id, ol.quantity, ol.unit_price, ol.modifiers_total, ol.line_total, ol.unit_cost, ol.cancelled_at
+from order_lines ol
+where ol.id = sqlc.arg(line_id) and ol.order_id = sqlc.arg(order_id)
+for update;
+
+-- name: ListLineModifiersForEdit :many
+select modifier_option_id, group_title, option_name, quantity, price_delta, unit_cost
+from order_line_modifiers where order_line_id = $1 order by id;
+
+-- name: ListProductGroupsForEdit :many
+-- Los grupos que admite el producto, con sus límites EN ese producto.
+-- Sin límite propio en el producto, el del grupo.
+select pmg.group_id, coalesce(pmg.title, mg.name::text)::text as title,
+       coalesce(pmg.min_select, mg.default_min_select)::smallint as min_select,
+       coalesce(pmg.max_select, mg.default_max_select)::smallint as max_select
+from product_modifier_groups pmg join modifier_groups mg on mg.id = pmg.group_id
+where pmg.product_id = $1;
+
+-- name: ListGroupOptionsForEdit :many
+select mo.id, mo.group_id, mo.name, mo.price_delta, mo.current_cost, mo.max_per_line, mo.is_active, mg.name as group_title
+from modifier_options mo
+join modifier_groups mg on mg.id = mo.group_id
+where mo.group_id = any(sqlc.arg(group_ids)::bigint[]);
+
+-- name: DeleteLineModifiers :exec
+delete from order_line_modifiers where order_line_id = $1;
+
+-- name: InsertLineModifier :exec
+insert into order_line_modifiers (order_line_id, modifier_option_id, group_title, option_name, quantity, price_delta, unit_cost)
+values (sqlc.arg(order_line_id), sqlc.arg(modifier_option_id), sqlc.arg(group_title), sqlc.arg(option_name),
+        sqlc.arg(quantity), sqlc.arg(price_delta), sqlc.arg(unit_cost));
+
+-- name: UpdateLineModifiersTotals :exec
+update order_lines set modifiers_total = sqlc.arg(modifiers_total), line_total = sqlc.arg(line_total), unit_cost = sqlc.arg(unit_cost)
+where id = sqlc.arg(id);
+
+-- name: LineHasMovements :one
+select exists (select 1 from stock_movements where order_line_id = sqlc.arg(line_id)::bigint)::boolean;
+
+-- name: LineMovementWarehouse :one
+-- El almacén del que salió el renglón: lo que entra con una opción nueva sale del mismo.
+select warehouse_id from stock_movements where order_line_id = sqlc.arg(line_id)::bigint order by id limit 1;
+
+-- name: RestockLineOptionsNet :exec
+-- Repone el NETO de lo que salió por las opciones que se quitan de un renglón: venta menos lo que ya
+-- volvió. Neto y no la venta, por lo mismo que RestockCancelledLine: quitar, agregar y quitar la
+-- misma opción no repone dos veces.
+insert into stock_movements (item_type, ingredient_id, product_id, movement_type, quantity, order_id, order_line_id, user_id, reason,
+                             modifier_option_id, component_of_product_id, warehouse_id)
+select sm.item_type, sm.ingredient_id, sm.product_id,
+       (case when sm.movement_type = 'merma_esperada' then 'merma_esperada' else 'cancelacion' end)::stock_movement_type,
+       -sum(sm.quantity), sm.order_id, sm.order_line_id,
+       sqlc.arg(actor_id), 'opción corregida', sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id
+from stock_movements sm
+where sm.order_line_id = sqlc.arg(line_id) and sm.movement_type in ('venta', 'cancelacion', 'merma_esperada')
+  and sm.modifier_option_id = any(sqlc.arg(option_ids)::bigint[])
+group by sm.item_type, sm.ingredient_id, sm.product_id, sm.order_id, sm.order_line_id,
+         sm.modifier_option_id, sm.component_of_product_id, sm.warehouse_id,
+         (sm.movement_type = 'merma_esperada')
+having sum(sm.quantity) <> 0;
+
+-- name: LineOptionNetMovements :many
+-- Lo que salió (neto) por cada opción de un renglón, con el nombre del insumo o producto: es lo que
+-- la vista previa enseña que va a volver al almacén.
+select sm.modifier_option_id, sm.item_type::text as item_type, sm.ingredient_id, sm.product_id,
+       coalesce(i.name::text, p.name::text, '')::text as name, sum(sm.quantity)::numeric as net
+from stock_movements sm
+left join ingredients i on i.id = sm.ingredient_id
+left join products p on p.id = sm.product_id
+where sm.order_line_id = sqlc.arg(line_id)::bigint and sm.movement_type in ('venta', 'cancelacion') and sm.modifier_option_id is not null
+group by sm.modifier_option_id, sm.item_type, sm.ingredient_id, sm.product_id, i.name, p.name
+having sum(sm.quantity) <> 0;

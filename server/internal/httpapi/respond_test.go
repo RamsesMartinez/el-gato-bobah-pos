@@ -621,6 +621,14 @@ func TestErrorCategoryRulesHaveTheirCode(t *testing.T) {
 // Corregir lo cobrado y las opciones de un renglón (spec 100): cada rechazo lleva su código, porque el
 // MCP le dice al agente de finanzas qué hacer por el código (repetir la vista previa, usar otra
 // herramienta) y con el CONFLICT genérico no sabría cuál.
+func TestErrorModifierGroupLimitsHasItsCode(t *testing.T) {
+	w := httptest.NewRecorder()
+	Error(w, fmt.Errorf("%w: «Aderezos» pide al menos 1", domain.ErrModifierGroupLimits))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "MODIFIER_GROUP_LIMITS") {
+		t.Fatalf("= %d %s; quiere 422 MODIFIER_GROUP_LIMITS (cayó al VALIDATION genérico)", w.Code, w.Body.String())
+	}
+}
+
 func TestErrorChargeCorrectionHasItsCodes(t *testing.T) {
 	cases := []struct {
 		err  error

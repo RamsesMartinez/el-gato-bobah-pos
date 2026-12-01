@@ -47,13 +47,13 @@ description: "Tasks de la 100 — pedidos de plataforma a mano"
 
 **Independent Test**: quickstart §2 paso 3.
 
-- [ ] T017 [P] [US2] Tests de `domain.ModifierEditPlan` en `server/internal/domain/modifier_edit_test.go`: mín/máx por grupo (el error nombra el grupo), opción de otro grupo o de un grupo que el producto no admite, opción inactiva que entra (y que sale sí se permite), «No Aplica» con otra del mismo grupo, cambio de cantidad = sale y entra, precio con la lista de la plataforma, precio que cambia con pagos → `ErrModifiersChangePriceWithPayments`, sin pagos → total nuevo; y `IsNotApplicableOption` («No Aplica», «no aplica», «NO APLICA», con y sin acento).
-- [ ] T018 [US2] Implementar `server/internal/domain/modifier_edit.go` hasta que T017 pase; sentinels y `AuditOrderLineModifiersChanged`.
-- [ ] T019 [US2] Tests de integración en `server/internal/integration/line_modifiers_100_test.go` (`TestLineModifiersEditRestocksAndDepletes`): cambiar un aderezo de $0 por otro en un pedido pagado y entregado repone el neto del que sale y descuenta la receta del que entra en el almacén del renglón, y nada más se mueve; «quitar, agregar, quitar» la misma opción deja neto cero; quitar una opción y luego cancelar el renglón no repone dos veces; renglón sin movimientos ligados no mueve inventario; merma esperada encendida también se repone y descuenta; pedido con pagos y cambio de precio → rechazo; pedido con pagos sin el permiso → 403; pedido cancelado → rechazo; `inTheThreeCases`.
-- [ ] T020 [US2] Consultas (`server/queries/stock.sql`, `server/queries/orders.sql`): neto de movimientos del renglón por opción; reponer neto de opciones dadas; reemplazar `order_line_modifiers` del renglón; `make sqlc`.
-- [ ] T021 [US2] `OrdersService.PreviewLineModifiers` y `SetLineModifiers` en `server/internal/app/line_modifiers.go` (candado del pedido, renglón, grupos y lista de precios, `ModifierEditPlan`, reposición neta, `descontarRenglon` filtrado a las opciones que entran, `RecalcOrderTotals`, bitácora; vista previa revierte) hasta que T019 pase.
-- [ ] T022 [US2] Handlers en `server/internal/httpapi/handlers_line_modifiers.go` (`POST …/modifiers/preview`, `PUT …/modifiers`; el permiso de corregir cobros se exige en el servicio cuando hay pagos, el handler pasa si el usuario lo tiene) y rutas en `router.go` con `rateLimitUser(splitWrites)`; tests de handler.
-- [ ] T023 [US2] Herramienta `order_line_modifiers_set` en `mcp_tools_100.go` (refs `order` y `modifier_option`, catálogo, pistas) y su caso de punta a punta en `mcp_100_test.go`.
+- [X] T017 [P] [US2] Tests de `domain.ModifierEditPlan` en `server/internal/domain/modifier_edit_test.go`: mín/máx por grupo (el error nombra el grupo), opción de otro grupo o de un grupo que el producto no admite, opción inactiva que entra (y que sale sí se permite), «No Aplica» con otra del mismo grupo, cambio de cantidad = sale y entra, precio con la lista de la plataforma, precio que cambia con pagos → `ErrModifiersChangePriceWithPayments`, sin pagos → total nuevo; y `IsNotApplicableOption` («No Aplica», «no aplica», «NO APLICA», con y sin acento).
+- [X] T018 [US2] Implementar `server/internal/domain/modifier_edit.go` hasta que T017 pase; sentinels y `AuditOrderLineModifiersChanged`.
+- [X] T019 [US2] Tests de integración en `server/internal/integration/line_modifiers_100_test.go` (`TestLineModifiersEditRestocksAndDepletes`): cambiar un aderezo de $0 por otro en un pedido pagado y entregado repone el neto del que sale y descuenta la receta del que entra en el almacén del renglón, y nada más se mueve; «quitar, agregar, quitar» la misma opción deja neto cero; quitar una opción y luego cancelar el renglón no repone dos veces; renglón sin movimientos ligados no mueve inventario; merma esperada encendida también se repone y descuenta; pedido con pagos y cambio de precio → rechazo; pedido con pagos sin el permiso → 403; pedido cancelado → rechazo; `inTheThreeCases`.
+- [X] T020 [US2] Consultas (`server/queries/stock.sql`, `server/queries/orders.sql`): neto de movimientos del renglón por opción; reponer neto de opciones dadas; reemplazar `order_line_modifiers` del renglón; `make sqlc`.
+- [X] T021 [US2] `OrdersService.PreviewLineModifiers` y `SetLineModifiers` en `server/internal/app/line_modifiers.go` (candado del pedido, renglón, grupos y lista de precios, `ModifierEditPlan`, reposición neta, `descontarRenglon` filtrado a las opciones que entran, `RecalcOrderTotals`, bitácora; vista previa revierte) hasta que T019 pase.
+- [X] T022 [US2] Handlers en `server/internal/httpapi/handlers_line_modifiers.go` (`POST …/modifiers/preview`, `PUT …/modifiers`; el permiso de corregir cobros se exige en el servicio cuando hay pagos, el handler pasa si el usuario lo tiene) y rutas en `router.go` con `rateLimitUser(splitWrites)`; tests de handler.
+- [X] T023 [US2] Herramienta `order_line_modifiers_set` en `mcp_tools_100.go` (refs `order` y `modifier_option`, catálogo, pistas) y su caso de punta a punta en `mcp_100_test.go`.
 
 ## Phase 5: User Story 3 — Folio por el MCP (P2)
 
@@ -61,9 +61,9 @@ description: "Tasks de la 100 — pedidos de plataforma a mano"
 
 **Independent Test**: quickstart §2 paso 4.
 
-- [ ] T024 [US3] Test: `PATCH /orders/{id}/platform-ref` con `reason` deja el motivo en `order.platform_ref_set`; sin `reason` igual que hoy; `reason` de 201 letras → 400 (`server/internal/integration/` o test de handler existente del folio).
-- [ ] T025 [US3] `reason` opcional en `SetOrderPlatformRef` (`server/internal/httpapi/handlers_orders.go`, `OrdersService.SetPlatformRef`) hasta que T024 pase.
-- [ ] T026 [US3] Herramienta `order_platform_ref_set` en `mcp_tools_100.go` (vista previa con `attention` si el folio lo tiene otro pedido, buscado bajo RLS), catálogo con `orders.platform_ref`, y su caso en `mcp_100_test.go`.
+- [X] T024 [US3] Test: `PATCH /orders/{id}/platform-ref` con `reason` deja el motivo en `order.platform_ref_set`; sin `reason` igual que hoy; `reason` de 201 letras → 400 (`server/internal/integration/` o test de handler existente del folio).
+- [X] T025 [US3] `reason` opcional en `SetOrderPlatformRef` (`server/internal/httpapi/handlers_orders.go`, `OrdersService.SetPlatformRef`) hasta que T024 pase.
+- [X] T026 [US3] Herramienta `order_platform_ref_set` en `mcp_tools_100.go` (vista previa con `attention` si el folio lo tiene otro pedido, buscado bajo RLS), catálogo con `orders.platform_ref`, y su caso en `mcp_100_test.go`.
 
 ## Phase 6: User Story 4 — Captura que cuadra con el portal (P2)
 
