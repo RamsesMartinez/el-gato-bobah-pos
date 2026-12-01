@@ -2280,7 +2280,7 @@ func chargeAmount(ctx context.Context, q *db.Queries, o chargeOrder, paid decima
 		return decimal.Zero, nil, fmt.Errorf("%w (%s)", domain.ErrPedidoNoCobrable, o.Status)
 	}
 	if o.PlatformID != nil {
-		return decimal.Zero, nil, domain.ErrPlatformOrderNotSplittable
+		return decimal.Zero, nil, domain.ErrPlatformChargeByAmount
 	}
 	if !o.ShiftOpen {
 		return decimal.Zero, nil, domain.ErrOrderFromClosedShift

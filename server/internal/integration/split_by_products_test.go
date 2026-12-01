@@ -380,7 +380,7 @@ func TestPayByProductsContract(t *testing.T) {
 			{"allRemaining": true},
 		} {
 			code, m := pay(t, o.ID, body)
-			if code != http.StatusConflict || message(m) != "Los pedidos de plataforma no se dividen" {
+			if code != http.StatusConflict || message(m) != "Los pedidos de plataforma se cobran completos, con el monto que pagó la plataforma" {
 				t.Errorf("%v = %d %q", body, code, message(m))
 			}
 		}
