@@ -272,7 +272,8 @@ export interface ReceiptLine {
   unitPrice: string;
   lineTotal: string;
   notes?: string;
-  modifiers?: Array<{ name: string; quantity: number; priceDelta: string }>;
+  // group: el grupo de la opción; distingue la incluida de la extra con el mismo nombre (spec 100).
+  modifiers?: Array<{ name: string; quantity: number; priceDelta: string; group?: string }>;
   // Un renglón cancelado viaja en el pedido para que la pantalla lo tache; al papel no va
   // (printableLines). Opcional: lo que se arma en el POS antes de mandarse nunca está cancelado.
   cancelled?: boolean;

@@ -69,6 +69,10 @@ func (b draftHeaderBody) patch() (app.DraftHeaderPatch, error) {
 			err = json.Unmarshal(raw, p.DeliveryFee)
 		case "discount":
 			p.Discount, err = fieldOf[app.DraftDiscount](raw)
+		case "platformPortalTotal":
+			p.PortalTotal, err = fieldOf[decimal.Decimal](raw)
+		case "discountAbsorbedBy":
+			p.DiscountAbsorbedBy, err = fieldOf[string](raw)
 		default:
 			// Un campo que no existe se rechaza: aceptarlo en silencio haría creer a quien lo manda que
 			// cambió algo.

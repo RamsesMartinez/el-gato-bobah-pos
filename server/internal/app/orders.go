@@ -72,7 +72,11 @@ type CreateOrderCmd struct {
 	// servidor, nunca contra uno que mande el cliente.
 	DiscountAmount  *decimal.Decimal
 	DiscountPercent *decimal.Decimal
-	Lines           []domain.OrderLineInput
+	// PlatformPortalTotal y DiscountAbsorbedBy: lo que dijo el portal y quién paga la promoción, desde la
+	// cuenta en captura (spec 100). Solo en pedidos de plataforma; el absorbente, solo con descuento.
+	PlatformPortalTotal *decimal.Decimal
+	DiscountAbsorbedBy  *string
+	Lines               []domain.OrderLineInput
 	// Payments: 0..N líneas de pago (pago dividido). Vacío = enviar a cocina sin cobrar.
 	// La orden queda "pagada" cuando la suma de amounts cubre el total (ver load()).
 	Payments []PaymentInput
@@ -407,24 +411,26 @@ func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *create
 		return 0, err
 	}
 	ord, err := q.CreateOrder(ctx, db.CreateOrderParams{
-		ClientUuid:         cmd.ClientUUID,
-		BusinessDate:       p.bizDate,
-		DailyNumber:        num,
-		ServiceType:        db.ServiceType(cmd.ServiceType),
-		DeliveryPlatformID: cmd.DeliveryPlatformID,
-		CustomerName:       cmd.CustomerName,
-		Notes:              cmd.Notes,
-		RegisterSessionID:  &sessionID,
-		OpenedBy:           cmd.OpenedBy,
-		Subtotal:           built.Subtotal,
-		Total:              built.Total,
-		DeliveryFee:        built.DeliveryFee,
-		FolioName:          strPtr(folioNombre),
-		Status:             db.OrderStatusAbierta,
-		PlatformOrderRef:   folio,
-		PlatformRefSetBy:   rastroDe(folio, authorOr(cmd.PlatformRefSetBy, cmd.OpenedBy)),
-		PlatformRefSetAt:   rastroCuando(folio, s.now()),
-		DiscountTotal:      built.Discount,
+		ClientUuid:          cmd.ClientUUID,
+		BusinessDate:        p.bizDate,
+		DailyNumber:         num,
+		ServiceType:         db.ServiceType(cmd.ServiceType),
+		DeliveryPlatformID:  cmd.DeliveryPlatformID,
+		CustomerName:        cmd.CustomerName,
+		Notes:               cmd.Notes,
+		RegisterSessionID:   &sessionID,
+		OpenedBy:            cmd.OpenedBy,
+		Subtotal:            built.Subtotal,
+		Total:               built.Total,
+		DeliveryFee:         built.DeliveryFee,
+		FolioName:           strPtr(folioNombre),
+		Status:              db.OrderStatusAbierta,
+		PlatformOrderRef:    folio,
+		PlatformRefSetBy:    rastroDe(folio, authorOr(cmd.PlatformRefSetBy, cmd.OpenedBy)),
+		PlatformRefSetAt:    rastroCuando(folio, s.now()),
+		DiscountTotal:       built.Discount,
+		PlatformPortalTotal: platformOnly(cmd.DeliveryPlatformID, cmd.PlatformPortalTotal),
+		DiscountAbsorbedBy:  platformOnly(cmd.DeliveryPlatformID, domain.DiscountAbsorber(cmd.DiscountAbsorbedBy, built.Discount)),
 		// El autor del descuento lo estampa la consulta solo si hubo monto (el check de la
 		// tabla exige esa correspondencia); aquí se manda siempre quien capturó el pedido.
 		DiscountSetBy: authorOr(cmd.DiscountSetBy, cmd.OpenedBy),
@@ -2369,4 +2375,12 @@ func stockLinesOf(built domain.BuiltOrder, rows []db.GetPricedProductsRow, platf
 		}
 	}
 	return out
+}
+
+// platformOnly deja pasar un dato que solo existe en un pedido de plataforma.
+func platformOnly[T any](platformID *int16, v *T) *T {
+	if platformID == nil {
+		return nil
+	}
+	return v
 }

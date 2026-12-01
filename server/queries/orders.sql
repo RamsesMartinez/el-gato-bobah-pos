@@ -64,7 +64,8 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     customer_name, notes, register_session_id, opened_by, subtotal, total, delivery_fee,
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
-                    discount_total, discount_set_by, discount_set_at, branch_id)
+                    discount_total, discount_set_by, discount_set_at, branch_id,
+                    platform_portal_total, discount_absorbed_by)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         @status, case when @status::order_status = 'entregada' then now() end,
         sqlc.narg('platform_order_ref'), sqlc.narg('platform_ref_set_by'), sqlc.narg('platform_ref_set_at'),
@@ -72,7 +73,9 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         case when @discount_total::numeric > 0 then now() end,
         -- Nulo = la de la caja del turno, o la única de la empresa (trigger de 0076). Solo la manda
         -- el pedido de plataforma, cuya sucursal es la de su tienda.
-        sqlc.narg('branch_id'))
+        sqlc.narg('branch_id'),
+        -- Spec 100: lo que dijo el portal y quién pagó la promoción, desde la cuenta.
+        sqlc.narg('platform_portal_total'), sqlc.narg('discount_absorbed_by'))
 returning *;
 
 -- name: FindOrderByPlatformRef :one

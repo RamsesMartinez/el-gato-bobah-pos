@@ -348,7 +348,8 @@ function Nuevos({ vista, reselectLineId, onMas, onMenos, onQuitar, onEditLine }:
   return (
     <>
       {vista.nuevos.map((l) => (
-        <HStack key={l.id} py={1} px={1} gap={1} minH="44px" borderBottomWidth="1px" borderColor="border.muted"
+        // flexShrink 0: con más renglones de los que caben, la lista desplaza en vez de aplastarlos (spec 100).
+        <HStack key={l.id} py={1} px={1} gap={1} minH="44px" flexShrink={0} borderBottomWidth="1px" borderColor="border.muted"
           opacity={l.guardando ? 0.6 : 1}
           {...(l.id === reselectLineId ? { borderLeftWidth: '4px', borderLeftColor: 'orange.solid', bg: 'orange.subtle' } : {})}>
           {l.guardando ? (
@@ -391,7 +392,7 @@ function Nuevos({ vista, reselectLineId, onMas, onMenos, onQuitar, onEditLine }:
 function EnCocina({ r, onQuitar }: { r: RenglonPedido; onQuitar: () => void }) {
   const entregado = r.delivered >= r.qty;
   return (
-    <HStack px={2} minH="44px" gap={2} borderBottomWidth="1px" borderColor="border.muted">
+    <HStack px={2} minH="44px" gap={2} flexShrink={0} borderBottomWidth="1px" borderColor="border.muted">
       <Box flex="1" minW={0}>
         <Text fontSize="sm" truncate>{r.qty > 1 ? `${r.name} ×${r.qty}` : r.name}</Text>
         {r.detalle && <Text fontSize="2xs" color="fg.muted" truncate>{r.detalle}</Text>}

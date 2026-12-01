@@ -54,6 +54,11 @@ type DraftHeaderPatch struct {
 	PlatformOrderRef Field[string]
 	DeliveryFee      *decimal.Decimal
 	Discount         Field[DraftDiscount]
+	// PortalTotal: el total que dice el portal de la plataforma (spec 100). Solo en cuentas de plataforma.
+	PortalTotal Field[decimal.Decimal]
+	// DiscountAbsorbedBy: quién paga la promoción (store o platform). Solo con descuento; un descuento
+	// puesto sin él es de mostrador.
+	DiscountAbsorbedBy Field[string]
 }
 
 // DraftLineCmd es un «agregar»: un producto nuevo, o el «+» de un renglón (IntoLineID).
@@ -102,11 +107,17 @@ type DraftView struct {
 	PlatformOrderRef *string         `json:"platformOrderRef"`
 	DeliveryFee      decimal.Decimal `json:"deliveryFee"`
 	Discount         *DraftDiscount  `json:"discount"`
-	Lines            []DraftLineView `json:"lines"`
-	Subtotal         decimal.Decimal `json:"subtotal"`
-	DiscountTotal    decimal.Decimal `json:"discountTotal"`
-	Total            decimal.Decimal `json:"total"`
-	Unavailable      []string        `json:"unavailable"`
+	// PlatformPortalTotal, DiscountAbsorbedBy y PortalDifference (spec 100): lo que dice el portal,
+	// quién paga la promoción y cuánto se aleja la cuenta del portal (total − portal; positivo = la
+	// cuenta da de más). Null sin total del portal.
+	PlatformPortalTotal *decimal.Decimal `json:"platformPortalTotal"`
+	DiscountAbsorbedBy  *string          `json:"discountAbsorbedBy"`
+	PortalDifference    *decimal.Decimal `json:"portalDifference"`
+	Lines               []DraftLineView  `json:"lines"`
+	Subtotal            decimal.Decimal  `json:"subtotal"`
+	DiscountTotal       decimal.Decimal  `json:"discountTotal"`
+	Total               decimal.Decimal  `json:"total"`
+	Unavailable         []string         `json:"unavailable"`
 }
 
 type DraftLineView struct {
@@ -278,6 +289,7 @@ func (s *DraftsService) createAccount(ctx context.Context, q *db.Queries, cmd Cr
 		DeliveryPlatformID: h.platformID, PlatformOrderRef: h.platformRef, DeliveryFee: h.deliveryFee,
 		DiscountAmount: h.discountAmount, DiscountPercent: h.discountPercent,
 		DiscountSetBy: h.discountSetBy, PlatformRefSetBy: h.platformRefSetBy, OpenedBy: cmd.Actor,
+		PlatformPortalTotal: h.portalTotal, DiscountAbsorbedBy: h.absorbedBy,
 	})
 	if err != nil {
 		return uuid.UUID{}, false, err
@@ -556,6 +568,7 @@ func (s *DraftsService) PatchHeader(ctx context.Context, id uuid.UUID, p DraftHe
 			DeliveryPlatformID: h.platformID, PlatformOrderRef: h.platformRef, DeliveryFee: h.deliveryFee,
 			DiscountAmount: h.discountAmount, DiscountPercent: h.discountPercent,
 			DiscountSetBy: h.discountSetBy, PlatformRefSetBy: h.platformRefSetBy,
+			PlatformPortalTotal: h.portalTotal, DiscountAbsorbedBy: h.absorbedBy,
 			ID: id, ExpectedVersion: p.ExpectedVersion,
 		})
 		if err != nil {
@@ -811,6 +824,8 @@ type draftHeader struct {
 	discountPercent  *decimal.Decimal
 	discountSetBy    *int64
 	platformRefSetBy *int64
+	portalTotal      *decimal.Decimal
+	absorbedBy       *string
 }
 
 func headerOf(d db.OrderDraft) draftHeader {
@@ -818,6 +833,7 @@ func headerOf(d db.OrderDraft) draftHeader {
 		serviceType: string(d.ServiceType), customerName: d.CustomerName, platformID: d.DeliveryPlatformID,
 		platformRef: d.PlatformOrderRef, deliveryFee: d.DeliveryFee, discountAmount: d.DiscountAmount,
 		discountPercent: d.DiscountPercent, discountSetBy: d.DiscountSetBy, platformRefSetBy: d.PlatformRefSetBy,
+		portalTotal: d.PlatformPortalTotal, absorbedBy: d.DiscountAbsorbedBy,
 	}
 }
 
@@ -858,8 +874,9 @@ func applyHeader(ctx context.Context, q *db.Queries, h draftHeader, p DraftHeade
 			}
 		}
 		h.platformID = p.PlatformID.Value
-		// Cambiar de plataforma tira el folio: era el de la otra.
+		// Cambiar de plataforma tira el folio, el total del portal y quién paga la promoción: eran de la otra.
 		h.platformRef, h.platformRefSetBy = nil, nil
+		h.portalTotal, h.absorbedBy = nil, nil
 	}
 	if p.PlatformOrderRef.Set {
 		ref, err := domain.PlatformRefDelPedido(p.PlatformOrderRef.Value, h.platformID)
@@ -903,6 +920,39 @@ func applyHeader(ctx context.Context, q *db.Queries, h draftHeader, p DraftHeade
 				h.discountSetBy = &actor
 			}
 		}
+		// Un descuento puesto sin decir quién lo paga es de mostrador (spec 100).
+		if !p.DiscountAbsorbedBy.Set {
+			h.absorbedBy = nil
+		}
+	}
+	if p.PortalTotal.Set {
+		h.portalTotal = nil
+		if v := p.PortalTotal.Value; v != nil {
+			if h.platformID == nil {
+				return h, fmt.Errorf("%w: el total del portal es de una cuenta de plataforma", domain.ErrValidation)
+			}
+			t := domain.Round2(*v)
+			if !domain.ValidMoney(t, true) {
+				return h, fmt.Errorf("%w: el total del portal no es un monto válido", domain.ErrValidation)
+			}
+			h.portalTotal = &t
+		}
+	}
+	if p.DiscountAbsorbedBy.Set {
+		h.absorbedBy = nil
+		if v := p.DiscountAbsorbedBy.Value; v != nil {
+			if !domain.ValidDiscountAbsorber(*v) {
+				return h, fmt.Errorf("%w: quién paga la promoción es store o platform", domain.ErrValidation)
+			}
+			if h.platformID == nil || (h.discountAmount == nil && h.discountPercent == nil) {
+				return h, fmt.Errorf("%w: quién paga la promoción va con una cuenta de plataforma con descuento", domain.ErrValidation)
+			}
+			a := *v
+			h.absorbedBy = &a
+		}
+	}
+	if h.discountAmount == nil && h.discountPercent == nil {
+		h.absorbedBy = nil
 	}
 	return h, nil
 }
@@ -994,6 +1044,12 @@ func buildDraftView(ctx context.Context, q *db.Queries, d db.GetDraftRow) (*Draf
 	// un precio del catálogo que bajó con la cuenta abierta. La vista no se cae: priceDraft lo recorta y
 	// enviar lo rechaza con el máximo.
 	v.Lines, v.Unavailable, v.Subtotal, v.DiscountTotal, v.Total = t.lines, t.unavailable, t.subtotal, t.discount, t.total
+	v.PlatformPortalTotal = d.PlatformPortalTotal
+	v.DiscountAbsorbedBy = domain.DiscountAbsorber(d.DiscountAbsorbedBy, t.discount)
+	if d.PlatformPortalTotal != nil && d.DeliveryPlatformID != nil {
+		diff := domain.Round2(t.total.Sub(*d.PlatformPortalTotal))
+		v.PortalDifference = &diff
+	}
 	return v, nil
 }
 
@@ -1426,6 +1482,7 @@ func (s *DraftsService) sendAccount(ctx context.Context, d db.GetDraftRow, lines
 		DeliveryFee: d.DeliveryFee, DiscountAmount: d.DiscountAmount, DiscountPercent: d.DiscountPercent,
 		Lines: lines, BoundFolioName: derefStr(d.FolioName),
 		DiscountSetBy: d.DiscountSetBy, PlatformRefSetBy: d.PlatformRefSetBy,
+		PlatformPortalTotal: d.PlatformPortalTotal, DiscountAbsorbedBy: d.DiscountAbsorbedBy,
 	}
 	sess, err := s.store.QC(ctx).GetOpenPrimarySession(ctx)
 	if err != nil {

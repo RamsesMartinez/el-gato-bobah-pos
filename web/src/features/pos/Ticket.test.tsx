@@ -519,3 +519,17 @@ describe('lo que le falta a la cuenta abierta', () => {
     expect(screen.queryByTestId('le-falta')).toBeNull();
   });
 });
+
+// Spec 100, FR-024: con más renglones de los que caben, la lista desplaza; ningún renglón se encoge.
+// Medido el 2026-12-01 con el arnés de maquetas: con 14 renglones, cada uno se aplastaba a 44 px y el
+// nombre, las opciones y el precio quedaban uno encima de otro. El `minH` del renglón reemplaza el
+// `min-height: auto` del flex, así que sin `flex-shrink: 0` el contenedor lo encoge en vez de desplazar.
+test('con muchos renglones ninguno se encoge: la lista desplaza', () => {
+  const lines = Array.from({ length: 14 }, (_, i) => ({ id: `l-${i}`, version: 1, productId: i, productName: `Ramen ${i}`, qty: '1',
+    unitPrice: '10.00', modifiers: [], notes: '', lineTotal: '10.00', available: true }));
+  pinta(vista({ draft: draft({ lines }) }));
+  for (const quitar of screen.getAllByRole('button', { name: 'Quitar' })) {
+    const renglon = quitar.parentElement as HTMLElement;
+    expect(getComputedStyle(renglon).flexShrink).toBe('0');
+  }
+});

@@ -1,3 +1,4 @@
+import { nombresDeOpciones } from '../../utils/nombresDeOpciones';
 import type {
   DraftDiscount, DraftModifierView, DraftView, OrderView, ServiceType, TicketModifier,
 } from '../../types/pos';
@@ -97,10 +98,11 @@ function renglonesNuevos(draft: DraftView | undefined, pendientes: Pendiente[]):
   return [...delServidor, ...enVuelo];
 }
 
-export function detalleDeModificadores(mods: Array<{ name: string; quantity?: number; qty?: number }>): string {
-  return mods.map((m) => {
+export function detalleDeModificadores(mods: Array<{ name: string; quantity?: number; qty?: number; priceDelta?: string; group?: string }>): string {
+  const nombres = nombresDeOpciones(mods);
+  return mods.map((m, i) => {
     const n = m.quantity ?? m.qty ?? 1;
-    return n > 1 ? `${m.name} ×${n}` : m.name;
+    return n > 1 ? `${nombres[i]} ×${n}` : nombres[i];
   }).join(' · ');
 }
 

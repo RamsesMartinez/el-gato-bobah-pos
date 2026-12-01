@@ -351,7 +351,7 @@ describe('lo que hizo esta tableta no se avisa como de otra', () => {
     await conPedido();
     api.order.mockResolvedValue(pedido({ outstanding: '55' }));
     await act(async () => { await accionPropia(async () => undefined); });
-    api.order.mockResolvedValue(pedido({ outstanding: '0', paid: true }));
+    api.order.mockResolvedValue(pedido({ outstanding: '0', paid: true, payments: [{ id: 1, number: 1, voided: false, methodId: 1, methodName: 'Efectivo', amount: '55', tip: '0', reference: '' } as never] }));
     await act(async () => { await qc.invalidateQueries({ queryKey: ['orders', 30] }); });
     await waitFor(() => expect(toasts.create).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Siamés se cobró en otra tableta' })));

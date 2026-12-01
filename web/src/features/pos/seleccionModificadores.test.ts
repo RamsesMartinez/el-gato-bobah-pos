@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alTocarUnaSola, cabeOtra, cantidadDe, sumarUna, type Picks } from './seleccionModificadores';
+import { alTocarUnaSola, cabeOtra, cantidadDe, esNoAplica, sinNoAplica, sumarUna, type Picks } from './seleccionModificadores';
 import type { MenuOption } from '../../types/pos';
 
 const salsa = (id: number, maxPerLine = 2): MenuOption =>
@@ -70,5 +70,29 @@ describe('tocar una opción en un grupo de una sola', () => {
 
   it('en un grupo obligatorio, tocar otra la reemplaza', () => {
     expect(alTocarUnaSola({ 40: 1 }, 41, 1)).toEqual({ 41: 1 });
+  });
+});
+
+// Spec 100, FR-018: «No aplica» es la opción que cumple el mínimo de un grupo cuando no se quiere
+// nada. Medido el 2026-12-01: el grupo de extras llegaba con «No aplica» marcada, al tocar un extra
+// quedaban las dos, y la comanda llevaba «No aplica» y «Mozarella» a la vez.
+describe('«No aplica» es excluyente con el resto del grupo', () => {
+  const opciones = [{ id: 1, name: 'No Aplica' }, { id: 2, name: 'Mozarella' }, { id: 3, name: 'Jamón' }];
+
+  it('elegir otra opción apaga «No aplica»', () => {
+    expect(sinNoAplica({ 1: 1 }, 2, opciones)).toEqual({});
+  });
+
+  it('elegir «No aplica» apaga las demás', () => {
+    expect(sinNoAplica({ 2: 1, 3: 1 }, 1, opciones)).toEqual({});
+  });
+
+  it('sin «No aplica» en el grupo no cambia nada', () => {
+    expect(sinNoAplica({ 2: 1 }, 3, opciones)).toEqual({ 2: 1 });
+  });
+
+  it('reconoce el nombre sin importar mayúsculas ni acento', () => {
+    expect(esNoAplica('no aplicá')).toBe(true);
+    expect(esNoAplica('No aplica tocino')).toBe(false);
   });
 });

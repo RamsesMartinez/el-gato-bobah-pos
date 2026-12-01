@@ -242,29 +242,33 @@ const insertDraft = `-- name: InsertDraft :execrows
 
 insert into order_drafts (id, order_id, folio_name, folio_scheme, service_type, customer_name,
                           delivery_platform_id, platform_order_ref, delivery_fee, discount_amount,
-                          discount_percent, discount_set_by, platform_ref_set_by, opened_by)
+                          discount_percent, discount_set_by, platform_ref_set_by, opened_by,
+                          platform_portal_total, discount_absorbed_by)
 values ($1, $2, $3, $4, $5,
         $6, $7, $8,
         $9, $10, $11,
-        $12, $13, $14)
+        $12, $13, $14,
+        $15, $16)
 on conflict (id) do nothing
 `
 
 type InsertDraftParams struct {
-	ID                 uuid.UUID        `json:"id"`
-	OrderID            *int64           `json:"order_id"`
-	FolioName          *string          `json:"folio_name"`
-	FolioScheme        *FolioScheme     `json:"folio_scheme"`
-	ServiceType        ServiceType      `json:"service_type"`
-	CustomerName       *string          `json:"customer_name"`
-	DeliveryPlatformID *int16           `json:"delivery_platform_id"`
-	PlatformOrderRef   *string          `json:"platform_order_ref"`
-	DeliveryFee        decimal.Decimal  `json:"delivery_fee"`
-	DiscountAmount     *decimal.Decimal `json:"discount_amount"`
-	DiscountPercent    *decimal.Decimal `json:"discount_percent"`
-	DiscountSetBy      *int64           `json:"discount_set_by"`
-	PlatformRefSetBy   *int64           `json:"platform_ref_set_by"`
-	OpenedBy           int64            `json:"opened_by"`
+	ID                  uuid.UUID        `json:"id"`
+	OrderID             *int64           `json:"order_id"`
+	FolioName           *string          `json:"folio_name"`
+	FolioScheme         *FolioScheme     `json:"folio_scheme"`
+	ServiceType         ServiceType      `json:"service_type"`
+	CustomerName        *string          `json:"customer_name"`
+	DeliveryPlatformID  *int16           `json:"delivery_platform_id"`
+	PlatformOrderRef    *string          `json:"platform_order_ref"`
+	DeliveryFee         decimal.Decimal  `json:"delivery_fee"`
+	DiscountAmount      *decimal.Decimal `json:"discount_amount"`
+	DiscountPercent     *decimal.Decimal `json:"discount_percent"`
+	DiscountSetBy       *int64           `json:"discount_set_by"`
+	PlatformRefSetBy    *int64           `json:"platform_ref_set_by"`
+	OpenedBy            int64            `json:"opened_by"`
+	PlatformPortalTotal *decimal.Decimal `json:"platform_portal_total"`
+	DiscountAbsorbedBy  *string          `json:"discount_absorbed_by"`
 }
 
 // La cuenta en captura (spec 030). company_id no se nombra en ninguna consulta: lo pone RLS en el
@@ -288,6 +292,8 @@ func (q *Queries) InsertDraft(ctx context.Context, arg InsertDraftParams) (int64
 		arg.DiscountSetBy,
 		arg.PlatformRefSetBy,
 		arg.OpenedBy,
+		arg.PlatformPortalTotal,
+		arg.DiscountAbsorbedBy,
 	)
 	if err != nil {
 		return 0, err
@@ -646,22 +652,27 @@ set service_type = $1, customer_name = $2,
     delivery_fee = $5, discount_amount = $6,
     discount_percent = $7, discount_set_by = $8,
     platform_ref_set_by = $9,
+    -- Spec 100: el total del portal y quién absorbe el descuento. Los limpia la misma escritura que
+    -- quita la plataforma o el descuento (applyHeader), no un check: la API anterior no los nombra.
+    platform_portal_total = $10, discount_absorbed_by = $11,
     header_version = header_version + 1, version = version + 1, updated_at = now()
-where id = $10 and header_version = $11 and status = 'capturando'
+where id = $12 and header_version = $13 and status = 'capturando'
 `
 
 type UpdateDraftHeaderParams struct {
-	ServiceType        ServiceType      `json:"service_type"`
-	CustomerName       *string          `json:"customer_name"`
-	DeliveryPlatformID *int16           `json:"delivery_platform_id"`
-	PlatformOrderRef   *string          `json:"platform_order_ref"`
-	DeliveryFee        decimal.Decimal  `json:"delivery_fee"`
-	DiscountAmount     *decimal.Decimal `json:"discount_amount"`
-	DiscountPercent    *decimal.Decimal `json:"discount_percent"`
-	DiscountSetBy      *int64           `json:"discount_set_by"`
-	PlatformRefSetBy   *int64           `json:"platform_ref_set_by"`
-	ID                 uuid.UUID        `json:"id"`
-	ExpectedVersion    int32            `json:"expected_version"`
+	ServiceType         ServiceType      `json:"service_type"`
+	CustomerName        *string          `json:"customer_name"`
+	DeliveryPlatformID  *int16           `json:"delivery_platform_id"`
+	PlatformOrderRef    *string          `json:"platform_order_ref"`
+	DeliveryFee         decimal.Decimal  `json:"delivery_fee"`
+	DiscountAmount      *decimal.Decimal `json:"discount_amount"`
+	DiscountPercent     *decimal.Decimal `json:"discount_percent"`
+	DiscountSetBy       *int64           `json:"discount_set_by"`
+	PlatformRefSetBy    *int64           `json:"platform_ref_set_by"`
+	PlatformPortalTotal *decimal.Decimal `json:"platform_portal_total"`
+	DiscountAbsorbedBy  *string          `json:"discount_absorbed_by"`
+	ID                  uuid.UUID        `json:"id"`
+	ExpectedVersion     int32            `json:"expected_version"`
 }
 
 // La cabecera completa, con la versión esperada (D-5). Quien llama arma los valores finales: aquí no
@@ -677,6 +688,8 @@ func (q *Queries) UpdateDraftHeader(ctx context.Context, arg UpdateDraftHeaderPa
 		arg.DiscountPercent,
 		arg.DiscountSetBy,
 		arg.PlatformRefSetBy,
+		arg.PlatformPortalTotal,
+		arg.DiscountAbsorbedBy,
 		arg.ID,
 		arg.ExpectedVersion,
 	)

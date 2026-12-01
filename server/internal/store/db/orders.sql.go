@@ -192,7 +192,8 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     customer_name, notes, register_session_id, opened_by, subtotal, total, delivery_fee,
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
-                    discount_total, discount_set_by, discount_set_at, branch_id)
+                    discount_total, discount_set_by, discount_set_at, branch_id,
+                    platform_portal_total, discount_absorbed_by)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         $14, case when $14::order_status = 'entregada' then now() end,
         $15, $16, $17,
@@ -200,31 +201,35 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         case when $18::numeric > 0 then now() end,
         -- Nulo = la de la caja del turno, o la única de la empresa (trigger de 0076). Solo la manda
         -- el pedido de plataforma, cuya sucursal es la de su tienda.
-        $20)
+        $20,
+        -- Spec 100: lo que dijo el portal y quién pagó la promoción, desde la cuenta.
+        $21, $22)
 returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by
 `
 
 type CreateOrderParams struct {
-	ClientUuid         uuid.UUID          `json:"client_uuid"`
-	BusinessDate       pgtype.Date        `json:"business_date"`
-	DailyNumber        int32              `json:"daily_number"`
-	ServiceType        ServiceType        `json:"service_type"`
-	DeliveryPlatformID *int16             `json:"delivery_platform_id"`
-	CustomerName       *string            `json:"customer_name"`
-	Notes              *string            `json:"notes"`
-	RegisterSessionID  *int64             `json:"register_session_id"`
-	OpenedBy           int64              `json:"opened_by"`
-	Subtotal           decimal.Decimal    `json:"subtotal"`
-	Total              decimal.Decimal    `json:"total"`
-	DeliveryFee        decimal.Decimal    `json:"delivery_fee"`
-	FolioName          *string            `json:"folio_name"`
-	Status             OrderStatus        `json:"status"`
-	PlatformOrderRef   *string            `json:"platform_order_ref"`
-	PlatformRefSetBy   *int64             `json:"platform_ref_set_by"`
-	PlatformRefSetAt   pgtype.Timestamptz `json:"platform_ref_set_at"`
-	DiscountTotal      decimal.Decimal    `json:"discount_total"`
-	DiscountSetBy      int64              `json:"discount_set_by"`
-	BranchID           *int64             `json:"branch_id"`
+	ClientUuid          uuid.UUID          `json:"client_uuid"`
+	BusinessDate        pgtype.Date        `json:"business_date"`
+	DailyNumber         int32              `json:"daily_number"`
+	ServiceType         ServiceType        `json:"service_type"`
+	DeliveryPlatformID  *int16             `json:"delivery_platform_id"`
+	CustomerName        *string            `json:"customer_name"`
+	Notes               *string            `json:"notes"`
+	RegisterSessionID   *int64             `json:"register_session_id"`
+	OpenedBy            int64              `json:"opened_by"`
+	Subtotal            decimal.Decimal    `json:"subtotal"`
+	Total               decimal.Decimal    `json:"total"`
+	DeliveryFee         decimal.Decimal    `json:"delivery_fee"`
+	FolioName           *string            `json:"folio_name"`
+	Status              OrderStatus        `json:"status"`
+	PlatformOrderRef    *string            `json:"platform_order_ref"`
+	PlatformRefSetBy    *int64             `json:"platform_ref_set_by"`
+	PlatformRefSetAt    pgtype.Timestamptz `json:"platform_ref_set_at"`
+	DiscountTotal       decimal.Decimal    `json:"discount_total"`
+	DiscountSetBy       int64              `json:"discount_set_by"`
+	BranchID            *int64             `json:"branch_id"`
+	PlatformPortalTotal *decimal.Decimal   `json:"platform_portal_total"`
+	DiscountAbsorbedBy  *string            `json:"discount_absorbed_by"`
 }
 
 // status y completed_at los decide quien llama: un pedido que se cobra y se entrega en el mismo
@@ -262,6 +267,8 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		arg.DiscountTotal,
 		arg.DiscountSetBy,
 		arg.BranchID,
+		arg.PlatformPortalTotal,
+		arg.DiscountAbsorbedBy,
 	)
 	var i Order
 	err := row.Scan(

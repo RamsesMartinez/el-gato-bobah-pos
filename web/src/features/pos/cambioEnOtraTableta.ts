@@ -23,7 +23,7 @@ export function cambioEnOtraTableta(
     if (despues.estado === 'descartada') return `${quien} se descartó en otra tableta`;
     if (despues.estado === 'cancelada' || despues.estado === 'reembolsada') return `${quien} se canceló en otra tableta`;
   }
-  if (despues.falta < antes.falta - 0.005 && sinMenos(antes, despues)) return `${quien} se cobró en otra tableta`;
+  if (despues.cobrado > antes.cobrado + 0.005) return `${quien} se cobró en otra tableta`;
   if (!sinMenos(antes, despues)) return `${quien} cambió en otra tableta`;
   return null;
 }

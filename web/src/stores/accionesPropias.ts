@@ -19,6 +19,9 @@ export interface FotoDeCuenta {
   // De la cuenta en captura (capturando · enviada · descartada) o del pedido.
   estado: string;
   falta: number;
+  // Lo cobrado en pagos vivos: el aviso «se cobró» sale solo si esto sube (spec 100, FR-020). Corregir
+  // un precio a la baja también baja lo que falta, y no es un cobro.
+  cobrado: number;
   // Cantidad por renglón.
   renglones: Record<string, number>;
 }
@@ -30,7 +33,7 @@ let releer: (() => Promise<FotoDeCuenta | undefined>) | null = null;
 
 export function firma(f: FotoDeCuenta): string {
   const renglones = Object.entries(f.renglones).sort(([a], [b]) => a.localeCompare(b));
-  return JSON.stringify([f.nombre, f.estado, f.falta.toFixed(2), renglones]);
+  return JSON.stringify([f.nombre, f.estado, f.falta.toFixed(2), f.cobrado.toFixed(2), renglones]);
 }
 
 // anotarEco guarda una foto que produjo esta tableta: cuando el servidor la repita, no es ajena.

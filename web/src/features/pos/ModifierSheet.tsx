@@ -20,7 +20,7 @@ import { can } from '../../app/permissions';
 import { adminApi, type AdminModifierOption } from '../../api/admin';
 import { toaster } from '../../components/ui/toaster';
 import { deltaDeLista, desgloseDelta, desglosePrecio, nombreDeLista, precioDeLista } from './precioPlataforma';
-import { alTocarUnaSola, cabeOtra, cantidadDe, sumarUna } from './seleccionModificadores';
+import { alTocarUnaSola, cabeOtra, cantidadDe, sinNoAplica, sumarUna } from './seleccionModificadores';
 import { combinacionGuardada, completarConLaUltima, guardarCombinacion } from './ultimaCombinacion';
 import { OptionPriceFields } from './OptionPriceFields';
 import { PlatformPriceDialog } from './PlatformPriceDialog';
@@ -228,13 +228,15 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
   const tocarUnaSola = (gid: number, oid: number, min: number) =>
     setSel((s) => ({ ...s, [gid]: alTocarUnaSola(s[gid] ?? {}, oid, min) }));
 
-  const toggleMulti = (gid: number, oid: number, max: number) =>
+  const toggleMulti = (gid: number, oid: number, max: number, opciones: { id: number; name: string }[]) =>
     setSel((s) => {
-      const grp = { ...(s[gid] ?? {}) };
+      let grp = { ...(s[gid] ?? {}) };
       if (grp[oid]) {
         delete grp[oid];
         delete pickOrder.current[okey(gid, oid)];
       } else {
+        // «No aplica» y otra del mismo grupo no van juntas (spec 100, FR-018).
+        grp = sinNoAplica(grp, oid, opciones);
         // al tope: FIFO — expulsa la más antigua para que el nuevo pick entre en un solo toque.
         if (Object.values(grp).reduce((a, b) => a + b, 0) >= max) {
           let oldest: number | null = null, min = Infinity;
@@ -344,7 +346,7 @@ export function ModifierSheet({ product, lista, isOpen, initialModifiers, initia
             borderRightRadius={repetible ? 0 : undefined}
             onClick={() => {
               if (suppressClick.current) { suppressClick.current = false; return; } // fue long-press
-              if (single) tocarUnaSola(g.id, o.id, g.min); else toggleMulti(g.id, o.id, g.max);
+              if (single) tocarUnaSola(g.id, o.id, g.min); else toggleMulti(g.id, o.id, g.max, g.options);
             }}
             {...manageHandlers(o)}
           >
