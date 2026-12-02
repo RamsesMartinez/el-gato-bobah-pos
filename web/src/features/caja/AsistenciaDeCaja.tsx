@@ -113,12 +113,10 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
       <Text fontWeight="700">{nombre} abrió esta caja y no ha marcado su salida</Text>
       <Text fontSize="sm" mt={1}>{situacion}</Text>
       <Text fontSize="sm" mt={1}>Para cerrar la caja, primero hay que resolverlo.</Text>
-      {!gate.canAuthorize && !gate.isSelf && (
-        <Text fontSize="sm" mt={1}>
-          {gate.authorizers?.length
-            ? `Si ya se fue, pueden cerrarla sin su salida: ${listaDeNombres(gate.authorizers)}.`
-            : 'Si ya se fue, pide a alguien con permiso que cierre la caja.'}
-        </Text>
+      {/* Quien abrió con su entrada de hoy marca su salida; a cualquier otro sin el permiso le
+          toca pedirlo. */}
+      {!gate.canAuthorize && !(gate.isSelf && conPin) && (
+        <Text fontSize="sm" mt={1}>{aQuienPedirlo(gate)}</Text>
       )}
       {/* Separados: «Cerrar sin la salida» deja horas «sin salida», y pegado al camino normal un dedo
           grueso lo toca por error. */}
@@ -135,6 +133,20 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
         onConfirmar={(reason) => { setHoja(null); onAutorizar(reason); }} />
     </Box>
   );
+}
+
+// aQuienPedirlo nombra a quienes pueden cerrar sin la salida. Sin la lista (la API anterior, durante
+// una subida) queda el texto general; una lista vacía es que nadie tiene el permiso.
+function aQuienPedirlo(gate: CashAttendanceGate): string {
+  const su = gate.isSelf ? 'tu' : 'su';
+  if (gate.authorizers === undefined || gate.authorizers === null) {
+    return 'Si ya se fue, pide a alguien con permiso que cierre la caja.';
+  }
+  if (gate.authorizers.length === 0) {
+    return `Nadie tiene permiso para cerrarla sin ${su} salida: quien administra el personal se lo da a un rol en Empleados › Roles.`;
+  }
+  const lista = `pueden cerrarla sin ${su} salida: ${listaDeNombres(gate.authorizers)}.`;
+  return gate.isSelf ? `P${lista.slice(1)}` : `Si ya se fue, ${lista}`;
 }
 
 // Más de cinco nombres en un renglón del aviso ya no se leen.

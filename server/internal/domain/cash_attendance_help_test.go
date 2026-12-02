@@ -212,6 +212,8 @@ func TestCashAttendanceAgentStep(t *testing.T) {
 		{"abrir: la entrada no se marca por aquí", CashStageOpen, false, false, "PIN en la caja", "authorized_close_reason"},
 		{"cerrar pudiendo autorizar: herramienta y argumento", CashStageClose, false, true, "cash_session_close con authorized_close_reason", "PIN"},
 		{"cerrar sin poder: no ofrece el argumento", CashStageClose, false, false, "pide el cierre", "authorized_close_reason"},
+		// Cuando nadie tiene el permiso, los pasos ya lo dicen: remitir a «las que se nombran» contradice.
+		{"cerrar sin poder: no remite a una lista que puede venir vacía", CashStageClose, false, false, "pide el cierre", "se nombran"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

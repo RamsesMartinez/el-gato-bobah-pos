@@ -53,6 +53,32 @@ func cashAttendanceOf(ctx context.Context, q *db.Queries, userID int64) (cashPer
 	return p, nil
 }
 
+// cashCloseAuthorizers son las personas que pueden hacer el cierre autorizado: el permiso de cerrar
+// sin la salida Y el de operar la caja, que exige toda la ruta del cierre (sin él, la persona
+// nombrada recibiría 403). Con el mismo `q`: RLS de la sesión, así que solo nombra a gente activa de
+// esta empresa.
+func cashCloseAuthorizers(ctx context.Context, q *db.Queries) ([]domain.CashPerson, error) {
+	operators, err := q.UsersWithPermission(ctx, string(domain.PermCashOperate))
+	if err != nil {
+		return nil, err
+	}
+	operates := make(map[int64]bool, len(operators))
+	for _, r := range operators {
+		operates[r.ID] = true
+	}
+	rows, err := q.UsersWithPermission(ctx, string(domain.PermCashCloseWithoutClockOut))
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.CashPerson
+	for _, r := range rows {
+		if operates[r.ID] {
+			out = append(out, domain.CashPerson{ID: r.ID, Name: r.Name, Active: true})
+		}
+	}
+	return out, nil
+}
+
 // CashAttendancePerson es la persona de la que depende la acción.
 type CashAttendancePerson struct {
 	ID     int64  `json:"id"`
@@ -113,13 +139,9 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 		person := domain.CashPerson{ID: personID, Name: p.Name, Active: p.Attendance.Active}
 		var authorizers []domain.CashPerson
 		if stage == domain.CashStageClose && !g.Ready && !g.CanAuthorize {
-			// Con el mismo `q`: RLS de la sesión, así que solo nombra a gente de esta empresa.
-			rows, err := q.UsersWithPermission(ctx, string(domain.PermCashCloseWithoutClockOut))
+			authorizers, err = cashCloseAuthorizers(ctx, q)
 			if err != nil {
 				return err
-			}
-			for _, r := range rows {
-				authorizers = append(authorizers, domain.CashPerson{ID: r.ID, Name: r.Name, Active: true})
 			}
 		}
 		help := domain.ExplainCashGate(domain.CashGateHelpInput{Stage: stage, Gate: g, Person: person,

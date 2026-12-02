@@ -64,6 +64,9 @@ test('la ayuda de «Lleva asistencia» dice qué hacer con una cuenta de servici
   expect(ayuda).toHaveStyle({ minHeight: '44px' });
   fireEvent.click(ayuda);
   expect(await screen.findByText(/A una cuenta de servicio o compartida .* apágale «Lleva asistencia»/)).toBeInTheDocument();
-  expect(screen.getByText(/bloquea abrir y cerrar la caja/)).toBeInTheDocument();
+  // Lo que bloquea, sin exagerar: una compartida sí sabe su PIN; lo que pasa es que la caja que abra
+  // espera su salida.
+  expect(screen.getByText(/no puede abrir la caja sin marcar su entrada, y la caja que abra no se cierra hasta que marque su salida/)).toBeInTheDocument();
+  expect(screen.queryByText(/nadie puede marcar/)).not.toBeInTheDocument();
   expect(screen.getByText(/«Cerrar sin la salida de quien abrió»/)).toBeInTheDocument();
 });

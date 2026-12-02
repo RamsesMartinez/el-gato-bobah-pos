@@ -6,10 +6,8 @@ import (
 	"strings"
 )
 
-// La puerta de la caja (spec 046) decía «bloqueado» y nada más: el 1-dic una cuenta de servicio
-// abrió un turno, nadie tenía su PIN para marcar la salida y nadie supo que el cierre autorizado
-// existía. ExplainCashGate dice por qué y cómo se destraba. No decide nada: lee la CashGate que ya
-// calcularon CashOpenAttendance / CashCloseGate, así que nunca ofrece lo que el servidor rechaza.
+// ExplainCashGate no decide nada: lee la CashGate que ya calcularon CashOpenAttendance /
+// CashCloseGate, así que nunca ofrece lo que el servidor rechaza.
 
 const (
 	CashStageOpen  = "open"
@@ -150,6 +148,6 @@ func CashAttendanceAgentStep(stage string, ready, canAuthorize bool) string {
 		return "Para cerrar sin esa salida: cash_session_close con authorized_close_reason (por qué se cierra sin ella, " +
 			"de 3 a 200 caracteres) y lo contado que dicte quien está frente a la caja."
 	default:
-		return "Por esta conexión no se marca la salida ni se puede cerrar sin ella: pide el cierre a una de las personas que se nombran."
+		return "Por esta conexión no se marca la salida ni se puede cerrar sin ella: pide el cierre a quien tenga el permiso para cerrar sin la salida de quien abrió."
 	}
 }

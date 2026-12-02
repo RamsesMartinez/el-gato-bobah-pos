@@ -57,7 +57,8 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     `GET /cash-sessions/attendance` responde `reason`, `nextSteps` y `authorizers` (quiénes pueden
     cerrar sin la salida, cuando quien consulta no puede), y los arma `domain.ExplainCashGate` leyendo
     la `CashGate` ya calculada: no decide nada. `authorizers` sale de `UsersWithPermission` con el
-    mismo `q` (RLS de la sesión, solo activos), sin quien abrió si su entrada es de hoy. En el MCP,
+    mismo `q` (RLS de la sesión, solo activos) cruzada con `cash.operate`, que exige toda la ruta del
+    cierre; sin quien abrió si su entrada es de hoy. Lista vacía = nadie tiene el permiso. En el MCP,
     `cash_session_attendance` agrega `with_this_connection` (`domain.CashAttendanceAgentStep`) y un
     rechazo de `cash_session_open`/`cash_session_close` por asistencia (o el 403 de pedir el cierre
     autorizado sin permiso) vuelve a leer esa consulta y responde porqué + pasos
@@ -76,8 +77,8 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     cierre falla después, ni la marca ni el evento quedan. No inventa una hora de salida.
   - **Marcar desde la caja reusa `POST /attendance/clock`** (`ClockPinSheet`): mismo límite, mismo
     bloqueo por PIN y mismos textos (`clockErrors.ts`). No hay un endpoint de checar propio de la caja.
-  - **Una cuenta de servicio o compartida necesita «Lleva asistencia» apagado**, o bloquea abrir y
-    cerrar la caja: nadie puede marcar su entrada ni su salida. Lo dice la ayuda del horario, no una
+  - **Una cuenta de servicio o compartida necesita «Lleva asistencia» apagado**, o no abre caja sin marcar
+    entrada y la caja que abra espera su salida (la de servicio no tiene quién la marque). Lo dice la ayuda del horario, no una
     regla (el dueño decidió el 2026-12-02 no cambiar quién debe tener asistencia al cerrar). El grupo `/cash-sessions` sigue
     con `RequireRole` por exención firmada (plan de la 046): la siguiente feature que lo toque lo
     migra completo a permisos.

@@ -131,7 +131,7 @@ export function ScheduleEditor({ userId, name, people, onClose }: {
             <VStack as="ol" align="stretch" gap={2} pl={5} listStyleType="decimal">
               <li>Prende «Lleva asistencia» a cada persona que marca su entrada y su salida.</li>
               <li>La caja se abre con la entrada marcada, y se cierra cuando quien la abrió ya marcó su salida.</li>
-              <li>A una cuenta de servicio o compartida (la que usa un sistema conectado, o varias personas), apágale «Lleva asistencia»: encendido, bloquea abrir y cerrar la caja, porque nadie puede marcar su entrada ni su salida.</li>
+              <li>A una cuenta de servicio o compartida (la que usa un sistema conectado, o varias personas), apágale «Lleva asistencia»: encendido, no puede abrir la caja sin marcar su entrada, y la caja que abra no se cierra hasta que marque su salida.</li>
               <li>Si una caja ya quedó esperando la salida de esa cuenta, alguien con el permiso «Cerrar sin la salida de quien abrió» la cierra con «Cerrar sin la salida» y escribe el motivo.</li>
             </VStack>
           </DialogBody>

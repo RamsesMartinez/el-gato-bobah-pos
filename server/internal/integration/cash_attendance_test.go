@@ -941,6 +941,16 @@ func TestCashAttendanceStateSaysHowToUnblock(t *testing.T) {
 	}
 	other := makeCompany(t, w.st, "caja-destrabe-otra")
 	makeUserIn(t, w.st, other, "gerente-de-otra", "gerente")
+	// Un rol propio con el permiso de cerrar sin la salida pero sin operar la caja: toda la ruta del
+	// cierre pide cash.operate, así que nombrarlo sería mandar a Caro con alguien que recibe 403.
+	sinCaja := w.person(t, "sin-caja-destrabe", "cajero")
+	if _, err := w.st.Pool.Exec(context.Background(), `
+		with r as (insert into roles (company_id, name) values ($1, 'Solo autoriza') returning id),
+		     o as (insert into role_permission_overrides (company_id, role_id, permission_id, granted)
+		           select $1, r.id, p.id, true from r, permissions p where p.code = 'cash.close_without_clock_out')
+		update users set role_id = (select id from r) where id = $2`, defaultCompanyID, sinCaja); err != nil {
+		t.Fatal(err)
+	}
 
 	// Caja cerrada, sin entrada: el porqué y los pasos, en arreglos aunque no haya bloqueo.
 	v := w.state(t, w.ctx, ana, domain.PermissionsFor(domain.RoleCajero))
@@ -965,7 +975,7 @@ func TestCashAttendanceStateSaysHowToUnblock(t *testing.T) {
 	if !strings.Contains(names, "Test gina-destrabe") {
 		t.Fatalf("no nombra a Gina, que sí puede: %v", v.Authorizers)
 	}
-	for _, nope := range []string{"Test ana-destrabe", "Test caro-destrabe", "Test baja-destrabe", "Test gerente-de-otra"} {
+	for _, nope := range []string{"Test ana-destrabe", "Test caro-destrabe", "Test baja-destrabe", "Test gerente-de-otra", "Test sin-caja-destrabe"} {
 		if strings.Contains(names, nope) {
 			t.Fatalf("nombra a %s, que no puede autorizar este cierre: %v", nope, v.Authorizers)
 		}

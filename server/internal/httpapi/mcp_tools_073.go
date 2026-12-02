@@ -1020,9 +1020,9 @@ var cashAttendanceCodes = map[string]bool{"CLOCK_IN_REQUIRED": true, "OPENER_NOT
 
 // explainCashAttendanceRejection convierte un rechazo de abrir o cerrar por asistencia en su porqué y
 // sus salidas, leídos de la misma consulta que pinta la hoja (y que sale de la misma regla de domain).
-// El 1-dic el agente recibió un 409 sin más y el cierre de la noche no se hizo. También cubre el 403
-// de pedir el cierre autorizado sin el permiso: ahí lo útil es a quién pedírselo. Si la lectura
-// falla, "" deja la pista fija por código.
+// También cubre el 403 de pedir el cierre autorizado sin el permiso: ahí lo útil es a quién
+// pedírselo. Los nombres quedan en el error guardado de la llave de idempotencia; son los mismos que
+// ya ve cualquiera con cash.operate. Si la lectura falla, "" deja la pista fija por código.
 func explainCashAttendanceRejection(s *mcpSession, ctx context.Context, tool string, registerID int64, status int, resp []byte, authorized bool) string {
 	var env errorEnvelope
 	_ = json.Unmarshal(resp, &env)
