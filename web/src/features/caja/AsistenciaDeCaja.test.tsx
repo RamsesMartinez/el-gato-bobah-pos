@@ -153,6 +153,19 @@ describe('el cierre', () => {
     expect(screen.queryByRole('button', { name: 'Cerrar sin la salida de Ana' })).not.toBeInTheDocument();
   });
 
+  // El 1-dic el cierre esperó la salida de una cuenta de servicio y quien cerraba no supo a quién
+  // pedirle el cierre: «alguien con permiso» no nombra a nadie. El servidor dice quiénes pueden.
+  test('sin el permiso nombra a quienes sí pueden cerrar sin la salida', () => {
+    cierre({ gate: dentro({ canAuthorize: false, authorizers: ['Gina', 'Luis'] }), failed: false });
+    expect(screen.getByText('Si ya se fue, pueden cerrarla sin su salida: Gina, Luis.')).toBeInTheDocument();
+    expect(screen.queryByText('Si ya se fue, pide a alguien con permiso que cierre la caja.')).not.toBeInTheDocument();
+  });
+
+  test('con muchos que pueden, nombra cinco y cuenta el resto', () => {
+    cierre({ gate: dentro({ canAuthorize: false, authorizers: ['A', 'B', 'C', 'D', 'E', 'F', 'G'] }), failed: false });
+    expect(screen.getByText('Si ya se fue, pueden cerrarla sin su salida: A, B, C, D, E y 2 más.')).toBeInTheDocument();
+  });
+
   test('tras marcar la salida, el pendiente se resuelve y arriba queda la franja de la salida', async () => {
     clock.mockResolvedValue({ kind: 'out', at: '2026-10-31T04:04:00Z' });
     const onActualizar = vi.fn();

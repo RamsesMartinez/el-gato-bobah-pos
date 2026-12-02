@@ -245,6 +245,12 @@ export interface CashAttendanceGate {
   stale: boolean;
   isSelf: boolean;
   canAuthorize: boolean;
+  // Por qué está bloqueado y cómo se destraba (vacíos si no hay bloqueo). Opcionales: la API
+  // anterior no los trae durante una subida, y el compilador obliga a la guarda.
+  reason?: string;
+  nextSteps?: string[];
+  // Quiénes pueden cerrar sin la salida de quien abrió, cuando quien está en sesión no puede.
+  authorizers?: string[];
 }
 
 export interface CashSession {

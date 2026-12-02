@@ -114,7 +114,11 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
       <Text fontSize="sm" mt={1}>{situacion}</Text>
       <Text fontSize="sm" mt={1}>Para cerrar la caja, primero hay que resolverlo.</Text>
       {!gate.canAuthorize && !gate.isSelf && (
-        <Text fontSize="sm" mt={1}>Si ya se fue, pide a alguien con permiso que cierre la caja.</Text>
+        <Text fontSize="sm" mt={1}>
+          {gate.authorizers?.length
+            ? `Si ya se fue, pueden cerrarla sin su salida: ${listaDeNombres(gate.authorizers)}.`
+            : 'Si ya se fue, pide a alguien con permiso que cierre la caja.'}
+        </Text>
       )}
       {/* Separados: «Cerrar sin la salida» deja horas «sin salida», y pegado al camino normal un dedo
           grueso lo toca por error. */}
@@ -131,6 +135,12 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
         onConfirmar={(reason) => { setHoja(null); onAutorizar(reason); }} />
     </Box>
   );
+}
+
+// Más de cinco nombres en un renglón del aviso ya no se leen.
+function listaDeNombres(nombres: string[]): string {
+  if (nombres.length <= 5) return nombres.join(', ');
+  return `${nombres.slice(0, 5).join(', ')} y ${nombres.length - 5} más`;
 }
 
 function FranjaResuelta({ titulo, detalle, accion }: { titulo: string; detalle?: string; accion?: ReactNode }) {

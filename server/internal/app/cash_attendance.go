@@ -71,6 +71,11 @@ type CashAttendanceView struct {
 	Stale        bool                 `json:"stale"`
 	IsSelf       bool                 `json:"isSelf"`
 	CanAuthorize bool                 `json:"canAuthorize"`
+	// Reason, NextSteps y Authorizers dicen por qué está bloqueado y cómo se destraba, en palabras
+	// de quien opera (domain.ExplainCashGate). Vacíos cuando no hay bloqueo; nunca null.
+	Reason      string   `json:"reason"`
+	NextSteps   []string `json:"nextSteps"`
+	Authorizers []string `json:"authorizers"`
 }
 
 // CashAttendanceState dice si la acción que toca en la caja —abrirla si está cerrada, cerrarla si
@@ -85,11 +90,11 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 			}
 			return err
 		}
-		stage, personID := "open", userID
+		stage, personID := domain.CashStageOpen, userID
 		sess, err := q.GetOpenSessionByRegister(ctx, registerID)
 		switch {
 		case err == nil:
-			stage, personID = "close", sess.OpenedBy
+			stage, personID = domain.CashStageClose, sess.OpenedBy
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
@@ -99,15 +104,30 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 		}
 		now := s.now()
 		var g domain.CashGate
-		if stage == "open" {
+		if stage == domain.CashStageOpen {
 			g = domain.CashOpenAttendance(p.Attendance, now)
 		} else {
 			g = domain.CashCloseGate(domain.CashCloseInput{Opener: p.Attendance, OpenerID: personID,
 				OpenerName: p.Name, CloserID: userID, Perms: perms}, now)
 		}
+		person := domain.CashPerson{ID: personID, Name: p.Name, Active: p.Attendance.Active}
+		var authorizers []domain.CashPerson
+		if stage == domain.CashStageClose && !g.Ready && !g.CanAuthorize {
+			// Con el mismo `q`: RLS de la sesión, así que solo nombra a gente de esta empresa.
+			rows, err := q.UsersWithPermission(ctx, string(domain.PermCashCloseWithoutClockOut))
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				authorizers = append(authorizers, domain.CashPerson{ID: r.ID, Name: r.Name, Active: true})
+			}
+		}
+		help := domain.ExplainCashGate(domain.CashGateHelpInput{Stage: stage, Gate: g, Person: person,
+			Viewer: userID, Authorizers: authorizers})
 		view = &CashAttendanceView{Stage: stage, Applies: g.Applies, Ready: g.Ready, Stale: g.Stale,
 			IsSelf: g.IsSelf, CanAuthorize: g.CanAuthorize, OpenSince: p.Attendance.OpenSince,
-			Person: CashAttendancePerson{ID: personID, Name: p.Name, Active: p.Attendance.Active}}
+			Person: CashAttendancePerson{ID: personID, Name: p.Name, Active: p.Attendance.Active},
+			Reason: help.Reason, NextSteps: help.Steps, Authorizers: help.Authorizers}
 		return nil
 	})
 	if err != nil {

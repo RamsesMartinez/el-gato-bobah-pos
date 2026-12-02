@@ -51,7 +51,18 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     resta como salida. El fondo fijo no viaja en `GET /cash-registers` (la apertura es a ciegas).
 - **Caja y asistencia** (spec 046). Abrir caja pide una entrada de 16 h o menos de quien abre;
   cerrarla, que quien la abrió no tenga ninguna entrada abierta, salvo el cierre autorizado (permiso
-  `cash.close_without_clock_out`, con motivo). Cinco cosas que no se ven:
+  `cash.close_without_clock_out`, con motivo). Seis cosas que no se ven:
+  - **El bloqueo trae su porqué y su salida** (buzón de finanzas, 2026-12-01: una cuenta de servicio
+    con «Lleva asistencia» abrió el turno, nadie tenía su PIN y esa noche no hubo corte). El
+    `GET /cash-sessions/attendance` responde `reason`, `nextSteps` y `authorizers` (quiénes pueden
+    cerrar sin la salida, cuando quien consulta no puede), y los arma `domain.ExplainCashGate` leyendo
+    la `CashGate` ya calculada: no decide nada. `authorizers` sale de `UsersWithPermission` con el
+    mismo `q` (RLS de la sesión, solo activos), sin quien abrió si su entrada es de hoy. En el MCP,
+    `cash_session_attendance` agrega `with_this_connection` (`domain.CashAttendanceAgentStep`) y un
+    rechazo de `cash_session_open`/`cash_session_close` por asistencia (o el 403 de pedir el cierre
+    autorizado sin permiso) vuelve a leer esa consulta y responde porqué + pasos
+    (`explainCashAttendanceRejection`). Por el MCP no se marca entrada ni salida: quien tuviera el
+    token marcaría horas de otros.
   - **Una sola regla para tres puertas**: `domain.CashOpenAttendance` / `CashCloseGate` /
     `CashCloseAttendance`. El `GET /cash-sessions/attendance` que pinta la hoja, abrir y cerrar las
     usan; una pantalla que deduzca «ya marcó» por su cuenta dirá un día otra cosa que el servidor.
@@ -65,8 +76,9 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     cierre falla después, ni la marca ni el evento quedan. No inventa una hora de salida.
   - **Marcar desde la caja reusa `POST /attendance/clock`** (`ClockPinSheet`): mismo límite, mismo
     bloqueo por PIN y mismos textos (`clockErrors.ts`). No hay un endpoint de checar propio de la caja.
-  - **Una cuenta que comparten varias personas para abrir caja necesita «Lleva asistencia» apagado**,
-    o nunca podrá abrir. Lo dice la ayuda del horario, no una regla. El grupo `/cash-sessions` sigue
+  - **Una cuenta de servicio o compartida necesita «Lleva asistencia» apagado**, o bloquea abrir y
+    cerrar la caja: nadie puede marcar su entrada ni su salida. Lo dice la ayuda del horario, no una
+    regla (el dueño decidió el 2026-12-02 no cambiar quién debe tener asistencia al cerrar). El grupo `/cash-sessions` sigue
     con `RequireRole` por exención firmada (plan de la 046): la siguiente feature que lo toque lo
     migra completo a permisos.
 - **La diferencia de un corte** (#290, spec 082). Tres cosas que no se ven:

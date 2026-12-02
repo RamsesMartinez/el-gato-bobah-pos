@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -922,4 +923,61 @@ func jsonHasCode(b []byte, code string) bool {
 		} `json:"error"`
 	}
 	return json.Unmarshal(b, &env) == nil && env.Error.Code == code
+}
+
+// El 1-dic el cierre quedó esperando la salida de una cuenta de servicio y la consulta solo decía
+// «ready: false». Ahora dice por qué y cómo se destraba: quien puede autorizar lo lee; quien no,
+// sabe a quién pedírselo. La lista sale de la empresa de la sesión (RLS) y solo trae personas
+// activas.
+func TestCashAttendanceStateSaysHowToUnblock(t *testing.T) {
+	t.Parallel()
+	w := newCashWorld(t)
+	ana := w.person(t, "ana-destrabe", "cajero")
+	caro := w.person(t, "caro-destrabe", "cajero")
+	w.person(t, "gina-destrabe", "gerente")
+	baja := w.person(t, "baja-destrabe", "gerente")
+	if _, err := w.st.Pool.Exec(context.Background(), `update users set is_active = false where id = $1`, baja); err != nil {
+		t.Fatal(err)
+	}
+	other := makeCompany(t, w.st, "caja-destrabe-otra")
+	makeUserIn(t, w.st, other, "gerente-de-otra", "gerente")
+
+	// Caja cerrada, sin entrada: el porqué y los pasos, en arreglos aunque no haya bloqueo.
+	v := w.state(t, w.ctx, ana, domain.PermissionsFor(domain.RoleCajero))
+	if !strings.Contains(v.Reason, "marca tu entrada") || len(v.NextSteps) == 0 {
+		t.Fatalf("abrir sin entrada no dice qué hacer: %+v", v)
+	}
+	w.clock(t, ana, domain.ClockIn)
+	raw, _ := json.Marshal(w.state(t, w.ctx, ana, domain.PermissionsFor(domain.RoleCajero)))
+	if !strings.Contains(string(raw), `"nextSteps":[]`) || !strings.Contains(string(raw), `"authorizers":[]`) {
+		t.Fatalf("sin bloqueo, nextSteps y authorizers viajan como [] (un null tumba la pantalla): %s", raw)
+	}
+	if err := w.openAndCheck(t, ana); err != nil {
+		t.Fatal(err)
+	}
+
+	// Caro no puede autorizar: le dice a quién pedírselo.
+	v = w.state(t, w.ctx, caro, domain.PermissionsFor(domain.RoleCajero))
+	if v.CanAuthorize || !strings.Contains(v.Reason, "Test ana-destrabe abrió esta caja") {
+		t.Fatalf("vista de Caro: %+v", v)
+	}
+	names := strings.Join(v.Authorizers, "|")
+	if !strings.Contains(names, "Test gina-destrabe") {
+		t.Fatalf("no nombra a Gina, que sí puede: %v", v.Authorizers)
+	}
+	for _, nope := range []string{"Test ana-destrabe", "Test caro-destrabe", "Test baja-destrabe", "Test gerente-de-otra"} {
+		if strings.Contains(names, nope) {
+			t.Fatalf("nombra a %s, que no puede autorizar este cierre: %v", nope, v.Authorizers)
+		}
+	}
+	if !strings.Contains(strings.Join(v.NextSteps, " "), "Pueden cerrar sin su salida") {
+		t.Fatalf("pasos de Caro: %q", v.NextSteps)
+	}
+
+	// Gina sí: se lo dice, y no le da una lista.
+	gina := w.person(t, "gina2-destrabe", "gerente")
+	v = w.state(t, w.ctx, gina, domain.PermissionsFor(domain.RoleGerente))
+	if !v.CanAuthorize || len(v.Authorizers) != 0 || !strings.Contains(strings.Join(v.NextSteps, " "), "Puedes cerrar sin su salida") {
+		t.Fatalf("vista de Gina: %+v", v)
+	}
 }

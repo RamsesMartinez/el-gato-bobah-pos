@@ -12,6 +12,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/app"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 )
 
@@ -870,17 +871,31 @@ func registerOrders() {
 
 func registerCash() {
 	simpleRead("cash_denominations_list", pDenominations, func(noArgs) (map[string]int64, url.Values, error) { return nil, nil, nil })
-	simpleRead("cash_session_attendance", pCashAttendance, func(in registerArg) (map[string]int64, url.Values, error) {
-		if err := positive("register_id", in.RegisterID); err != nil {
-			return nil, nil, err
-		}
-		return nil, url.Values{"registerId": {strconv.FormatInt(in.RegisterID, 10)}}, nil
-	})
 	reg := func(id int64) url.Values { return url.Values{"registerId": {strconv.FormatInt(id, 10)}} }
+	readTool("cash_session_attendance", func(s *mcpSession, ctx context.Context, in registerArg) (any, error) {
+		if err := positive("register_id", in.RegisterID); err != nil {
+			return nil, err
+		}
+		body, _, err := s.fetch(ctx, "cash_session_attendance", pCashAttendance, nil, reg(in.RegisterID))
+		if err != nil {
+			return nil, err
+		}
+		out := forAgent(body)
+		var v app.CashAttendanceView
+		if m, ok := out.(map[string]any); ok && json.Unmarshal(body, &v) == nil {
+			if step := domain.CashAttendanceAgentStep(v.Stage, v.Ready || !v.Applies, v.CanAuthorize); step != "" {
+				m["with_this_connection"] = step
+			}
+		}
+		return out, nil
+	})
 
 	writeTool(writeSpec[cashOpenArgs]{
 		name: "cash_session_open",
 		refs: refsCashOpen,
+		explainRejection: func(s *mcpSession, ctx context.Context, in cashOpenArgs, status int, resp []byte) string {
+			return explainCashAttendanceRejection(s, ctx, "cash_session_open", in.RegisterID, status, resp, false)
+		},
 		route: func(_ *mcpSession, _ context.Context, in cashOpenArgs) (string, string, map[string]int64, url.Values, any, error) {
 			if err := positive("register_id", in.RegisterID); err != nil {
 				return "", "", nil, nil, nil, err
@@ -911,6 +926,10 @@ func registerCash() {
 	writeTool(writeSpec[cashCloseArgs]{
 		name: "cash_session_close",
 		refs: refsCashClose,
+		explainRejection: func(s *mcpSession, ctx context.Context, in cashCloseArgs, status int, resp []byte) string {
+			return explainCashAttendanceRejection(s, ctx, "cash_session_close", in.RegisterID, status, resp,
+				strings.TrimSpace(in.AuthorizedCloseReason) != "")
+		},
 		route: func(s *mcpSession, ctx context.Context, in cashCloseArgs) (string, string, map[string]int64, url.Values, any, error) {
 			if err := positive("register_id", in.RegisterID); err != nil {
 				return "", "", nil, nil, nil, err
@@ -994,6 +1013,37 @@ func registerCash() {
 			return map[string]any{"to_declare": toDeclare}, notes
 		},
 	})
+}
+
+// cashAttendanceCodes son los rechazos de abrir y cerrar que vienen de la asistencia (spec 046).
+var cashAttendanceCodes = map[string]bool{"CLOCK_IN_REQUIRED": true, "OPENER_NOT_CLOCKED_OUT": true, "CLOCK_OUT_WITH_PIN": true}
+
+// explainCashAttendanceRejection convierte un rechazo de abrir o cerrar por asistencia en su porqué y
+// sus salidas, leídos de la misma consulta que pinta la hoja (y que sale de la misma regla de domain).
+// El 1-dic el agente recibió un 409 sin más y el cierre de la noche no se hizo. También cubre el 403
+// de pedir el cierre autorizado sin el permiso: ahí lo útil es a quién pedírselo. Si la lectura
+// falla, "" deja la pista fija por código.
+func explainCashAttendanceRejection(s *mcpSession, ctx context.Context, tool string, registerID int64, status int, resp []byte, authorized bool) string {
+	var env errorEnvelope
+	_ = json.Unmarshal(resp, &env)
+	if !cashAttendanceCodes[env.Error.Code] && (status != http.StatusForbidden || !authorized) {
+		return ""
+	}
+	body, _, err := s.fetch(ctx, tool, pCashAttendance, nil, url.Values{"registerId": {strconv.FormatInt(registerID, 10)}})
+	if err != nil {
+		return ""
+	}
+	var v app.CashAttendanceView
+	if json.Unmarshal(body, &v) != nil || v.Ready || !v.Applies {
+		return ""
+	}
+	parts := []string{strings.TrimRight(strings.TrimSpace(env.Error.Message), ".") + "."}
+	if status != http.StatusForbidden {
+		parts[0] = v.Reason
+	}
+	parts = append(parts, v.NextSteps...)
+	parts = append(parts, domain.CashAttendanceAgentStep(v.Stage, v.Ready, v.CanAuthorize))
+	return strings.Join(parts, " ")
 }
 
 func register073() {
