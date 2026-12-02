@@ -418,7 +418,8 @@ mecánica:
   acepta** (2026-10-31). Los arreglos de `minimatch` (GHSA-g3hv-75wg-m249) y de `glob`
   (GHSA-3g3m-2fjr-6pw4) solo existen en un major que sus padres, ya en su última versión, todavía no
   piden:
-  - `minimatch: "^11.0.1"`: `eslint` (`@eslint/config-array`) y `typescript-eslint` piden `^10`.
+  - `minimatch: "^11.0.7"`: `eslint` (`@eslint/config-array`) y `typescript-eslint` piden `^10`. El
+    piso subió de 11.0.1 a 11.0.7 el 2026-12-02 por GHSA-cf2h-pxjq-68xw (11.0.0 a 11.0.6).
     Verificado que `eslint .` sigue encontrando archivos y que la barrera entre la consola y el POS
     sigue tronando.
   - `glob: "^14.0.2"`: `workbox-build` 7.4.1 pide `^11`. Verificado que el service worker precarga
