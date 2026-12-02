@@ -511,7 +511,7 @@ var mcpTools = []MCPTool{
 	wr("order_cancel", "Cancela un pedido con motivo. Si tiene cobros, pide refund: true (y card_folio si hubo "+
 		"tarjeta): el dinero se devuelve y sale del corte.", ScopeWriteOrders, PermOrdersCancel),
 	rd("cash_denominations_list", "Billetes y monedas con los que se cuenta el cajón.", PermCashOperate),
-	rd("cash_session_attendance", "Qué pide la asistencia para abrir o cerrar una caja.", PermCashOperate),
+	rd("cash_session_attendance", "Qué pide la asistencia para abrir o cerrar una caja: por qué está bloqueada, cómo se destraba y quién puede cerrar sin la salida de quien abrió.", PermCashOperate),
 	wr("cash_session_open", "Abre una caja con el fondo contado (por billetes y monedas, o total con motivo).",
 		ScopeWriteCash, PermCashOperate),
 	wr("cash_session_close", "Cierra una caja con lo que contó la persona frente al cajón. Exige cada cifra: el "+
