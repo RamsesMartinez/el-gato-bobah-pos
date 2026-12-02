@@ -174,6 +174,8 @@ test('Q5 · Q6 · con quien abrió dentro, el aviso se ve arriba sin desplazar y
   // Se ve sin desplazar: quien llega a cerrar lo encuentra arriba, no a media página.
   await expect(page.getByText(`${beto.name} abrió esta caja y no ha marcado su salida`)).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: `Marcar salida de ${beto.name}` })).toBeInViewport({ ratio: 1 });
+  // El cierre autorizado también, sin buscarlo: el 1-dic nadie supo que existía (buzón de finanzas).
+  await expect(page.getByRole('button', { name: `Cerrar sin la salida de ${beto.name}` })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${CAPTURAS}/q5-aviso-del-cierre.png` });
   await alPasoDelCierre(page, 'Diferencia y cierre');
   await expect(page.getByText('Para cerrar falta')).toBeVisible();
@@ -210,14 +212,17 @@ test('Q7 · quien abrió se fue sin marcar: Gina cierra con motivo y queda en la
   expect(estado.stage).toBe('open');
 });
 
-test('Q8 · sin el permiso, el aviso dice a quién pedirlo y el servidor rechaza autorizar', async ({ browser }) => {
+test('Q8 · sin el permiso, el aviso nombra a quién pedirlo y el servidor rechaza autorizar', async ({ browser }) => {
   await abrirPorApi(beto, caja.id);
   const page = await entrarComo(browser, caro);
   await irAlCierre(page, caja.name);
   await expect(page.getByText(`${beto.name} abrió esta caja y no ha marcado su salida`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Si ya se fue, pide a alguien con permiso que cierre la caja.')).toBeVisible();
+  // Nombra a quién pedírselo (el 1-dic «alguien con permiso» no le dijo nada a nadie).
+  const quienes = page.getByText(/^Si ya se fue, pueden cerrarla sin su salida: /);
+  await expect(quienes).toContainText(gina.name);
+  await expect(quienes).not.toContainText(caro.name);
   await expect(page.getByRole('button', { name: `Cerrar sin la salida de ${beto.name}` })).toHaveCount(0);
-  await expect(page.getByText('Si ya se fue, pide a alguien con permiso que cierre la caja.')).toBeInViewport({ ratio: 1 });
+  await expect(quienes).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${CAPTURAS}/q8-sin-permiso.png` });
   await page.context().close();
 

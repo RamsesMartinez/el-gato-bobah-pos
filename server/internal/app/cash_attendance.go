@@ -53,6 +53,32 @@ func cashAttendanceOf(ctx context.Context, q *db.Queries, userID int64) (cashPer
 	return p, nil
 }
 
+// cashCloseAuthorizers son las personas que pueden hacer el cierre autorizado: el permiso de cerrar
+// sin la salida Y el de operar la caja, que exige toda la ruta del cierre (sin él, la persona
+// nombrada recibiría 403). Con el mismo `q`: RLS de la sesión, así que solo nombra a gente activa de
+// esta empresa.
+func cashCloseAuthorizers(ctx context.Context, q *db.Queries) ([]domain.CashPerson, error) {
+	operators, err := q.UsersWithPermission(ctx, string(domain.PermCashOperate))
+	if err != nil {
+		return nil, err
+	}
+	operates := make(map[int64]bool, len(operators))
+	for _, r := range operators {
+		operates[r.ID] = true
+	}
+	rows, err := q.UsersWithPermission(ctx, string(domain.PermCashCloseWithoutClockOut))
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.CashPerson
+	for _, r := range rows {
+		if operates[r.ID] {
+			out = append(out, domain.CashPerson{ID: r.ID, Name: r.Name, Active: true})
+		}
+	}
+	return out, nil
+}
+
 // CashAttendancePerson es la persona de la que depende la acción.
 type CashAttendancePerson struct {
 	ID     int64  `json:"id"`
@@ -71,6 +97,11 @@ type CashAttendanceView struct {
 	Stale        bool                 `json:"stale"`
 	IsSelf       bool                 `json:"isSelf"`
 	CanAuthorize bool                 `json:"canAuthorize"`
+	// Reason, NextSteps y Authorizers dicen por qué está bloqueado y cómo se destraba, en palabras
+	// de quien opera (domain.ExplainCashGate). Vacíos cuando no hay bloqueo; nunca null.
+	Reason      string   `json:"reason"`
+	NextSteps   []string `json:"nextSteps"`
+	Authorizers []string `json:"authorizers"`
 }
 
 // CashAttendanceState dice si la acción que toca en la caja —abrirla si está cerrada, cerrarla si
@@ -85,11 +116,11 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 			}
 			return err
 		}
-		stage, personID := "open", userID
+		stage, personID := domain.CashStageOpen, userID
 		sess, err := q.GetOpenSessionByRegister(ctx, registerID)
 		switch {
 		case err == nil:
-			stage, personID = "close", sess.OpenedBy
+			stage, personID = domain.CashStageClose, sess.OpenedBy
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
@@ -99,15 +130,26 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 		}
 		now := s.now()
 		var g domain.CashGate
-		if stage == "open" {
+		if stage == domain.CashStageOpen {
 			g = domain.CashOpenAttendance(p.Attendance, now)
 		} else {
 			g = domain.CashCloseGate(domain.CashCloseInput{Opener: p.Attendance, OpenerID: personID,
 				OpenerName: p.Name, CloserID: userID, Perms: perms}, now)
 		}
+		person := domain.CashPerson{ID: personID, Name: p.Name, Active: p.Attendance.Active}
+		var authorizers []domain.CashPerson
+		if stage == domain.CashStageClose && !g.Ready && !g.CanAuthorize {
+			authorizers, err = cashCloseAuthorizers(ctx, q)
+			if err != nil {
+				return err
+			}
+		}
+		help := domain.ExplainCashGate(domain.CashGateHelpInput{Stage: stage, Gate: g, Person: person,
+			Viewer: userID, Authorizers: authorizers})
 		view = &CashAttendanceView{Stage: stage, Applies: g.Applies, Ready: g.Ready, Stale: g.Stale,
 			IsSelf: g.IsSelf, CanAuthorize: g.CanAuthorize, OpenSince: p.Attendance.OpenSince,
-			Person: CashAttendancePerson{ID: personID, Name: p.Name, Active: p.Attendance.Active}}
+			Person: CashAttendancePerson{ID: personID, Name: p.Name, Active: p.Attendance.Active},
+			Reason: help.Reason, NextSteps: help.Steps, Authorizers: help.Authorizers}
 		return nil
 	})
 	if err != nil {

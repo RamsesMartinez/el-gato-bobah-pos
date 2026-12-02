@@ -396,6 +396,9 @@ type writeSpec[In writeArgs] struct {
 	// de la vista previa y antes de aplicar: la vista previa no despacha la escritura, y varias llaves
 	// foráneas de una sola columna aceptaban un id de otra empresa.
 	refs func(in In) []domain.Ref
+	// explainRejection reemplaza el mensaje de un rechazo de la ruta (4xx) cuando la herramienta sabe
+	// decir más que el código: por qué y cuál es el siguiente paso. "" deja el de siempre. Opcional.
+	explainRejection func(s *mcpSession, ctx context.Context, in In, status int, resp []byte) string
 }
 
 // attentionFirst es la vista previa con avisos que van antes que todo lo demás.
@@ -576,7 +579,13 @@ func apply[In writeArgs](s *mcpSession, ctx context.Context, spec writeSpec[In],
 		s.record(ctx, app.MCPCall{Tool: name, Mode: "apply", Status: max(status, 500), Args: args})
 		return nil, internalToolError(ctx, resp, domain.InternalMayHaveApplied)
 	case status >= 400:
-		rejected := toolError{msg: toolHint(status, resp, mcpListTool[name]), status: status}
+		msg := toolHint(status, resp, mcpListTool[name])
+		if spec.explainRejection != nil {
+			if better := spec.explainRejection(s, ctx, in, status, resp); better != "" {
+				msg = better
+			}
+		}
+		rejected := toolError{msg: msg, status: status}
 		// Una herramienta de varios despachos pudo confirmar el primero antes del rechazo (la ficha de
 		// un insumo antes de sus otros nombres): esa llave no es «fallida», reintentarla repetiría lo ya
 		// escrito.

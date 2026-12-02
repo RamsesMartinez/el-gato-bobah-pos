@@ -53,13 +53,20 @@ test('sin cambios no se puede guardar', async () => {
   expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
 });
 
-// Spec 046: una cuenta que comparten varias personas para abrir caja tiene que llevar «Lleva
-// asistencia» apagado. El aviso va detrás del icono de ayuda, como instrucción, no a la vista.
-test('la ayuda de «Lleva asistencia» dice qué hacer con una cuenta compartida', async () => {
+// Spec 046: una cuenta que no es de una sola persona tiene que llevar «Lleva asistencia» apagado. El
+// 1-dic una cuenta de servicio lo tenía encendido, abrió la caja y el cierre esperó una salida que
+// nadie podía marcar: la ayuda lo dice para las dos (compartida y de servicio), y dice cómo se
+// destraba un turno que ya quedó así. Va detrás del icono de ayuda, como instrucción.
+test('la ayuda de «Lleva asistencia» dice qué hacer con una cuenta de servicio o compartida', async () => {
   renderView();
-  expect(screen.queryByText(/misma cuenta/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/cuenta de servicio/)).not.toBeInTheDocument();
   const ayuda = await screen.findByRole('button', { name: 'Quién lleva asistencia' });
   expect(ayuda).toHaveStyle({ minHeight: '44px' });
   fireEvent.click(ayuda);
-  expect(await screen.findByText(/Si varias personas abren la caja con la misma cuenta, apágale «Lleva asistencia» a esa cuenta/)).toBeInTheDocument();
+  expect(await screen.findByText(/A una cuenta de servicio o compartida .* apágale «Lleva asistencia»/)).toBeInTheDocument();
+  // Lo que bloquea, sin exagerar: una compartida sí sabe su PIN; lo que pasa es que la caja que abra
+  // espera su salida.
+  expect(screen.getByText(/no puede abrir la caja sin marcar su entrada, y la caja que abra no se cierra hasta que marque su salida/)).toBeInTheDocument();
+  expect(screen.queryByText(/nadie puede marcar/)).not.toBeInTheDocument();
+  expect(screen.getByText(/«Cerrar sin la salida de quien abrió»/)).toBeInTheDocument();
 });
