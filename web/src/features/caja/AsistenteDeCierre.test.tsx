@@ -126,6 +126,11 @@ test('en «avisar» el aviso no deja pendiente el cierre', async () => {
   expect(screen.getByText('Puedes seguir con el cajón.')).toBeInTheDocument();
   expect(screen.queryByText('Nada pendiente: sigue con el cajón.')).not.toBeInTheDocument();
   expect(screen.queryByText('Quien abrió no ha marcado su salida')).not.toBeInTheDocument();
+  // El paso no dice «Listo» junto a un aviso naranja: dice que pasa, con aviso.
+  const pasos = screen.getByRole('navigation', { name: 'Pasos del cierre' });
+  const pendientes = within(pasos).getByRole('button', { name: /Pendientes/ });
+  expect(pendientes).toHaveTextContent('Con aviso');
+  expect(pendientes).not.toHaveTextContent('Listo');
 });
 
 // LO QUE ENCONTRÓ LA REVISIÓN DE LA FASE 4 EN EL BORRADOR Y LA RUTA DEL CIERRE.

@@ -72,6 +72,9 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     guarda con qué modo se decidió.
   - **En `warn` el motivo de un cliente anterior no autoriza nada**: no se revisa el permiso ni el
     largo mínimo, no se marca «sin salida»; el texto (recortado a 200) va al evento del aviso.
+  - **En pantalla, el paso «Pendientes» dice «Con aviso», no «Listo»**, y la ayuda de Ajustes ›
+    Asistencia dice dónde se elige el modo: en la prueba con usuario nuevo, «Listo» junto al aviso
+    naranja se leía como contradicción y el ajuste se buscó primero en Asistencia.
   - **En la bitácora la llave es `openerClockOutMode`, no `mode`**: `mode` ya nombra qué resta un
     producto y la pantalla lo traduciría como tal.
   - **Rollback**: primero la API anterior, después el Down de la 0132; al revés, cada cierre y cada
