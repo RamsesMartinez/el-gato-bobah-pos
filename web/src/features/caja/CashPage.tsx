@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { AjustesDeCaja } from './AjustesDeCaja';
 import { ToleranciaDeDiferencia } from './ToleranciaDeDiferencia';
+import { ModoDelCierre } from './ModoDelCierre';
 import { seccionDeCaja, rutaDeCaja } from './rutasDeCaja';
 import { Heading, VStack, Tabs, Text } from '@chakra-ui/react';
 import { Page } from '../../components/Page';
@@ -64,6 +65,7 @@ export function CashPage() {
             <VStack align="stretch" gap={6}>
               {canManage && <ManageRegistersTab />}
               {canManage && <ToleranciaDeDiferencia />}
+              {canManage && <ModoDelCierre />}
               {canBusiness && <AjustesDeCaja />}
             </VStack>
           </Tabs.Content>

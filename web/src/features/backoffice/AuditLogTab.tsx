@@ -95,6 +95,7 @@ export function AuditLogTab() {
   const ctx: ChangeContext = {
     permissionLabel: (code) => catalogQuery.data?.items.find((p) => p.code === code)?.label,
     roleName: (id) => rolesQuery.data?.items.find((r) => r.id === id)?.name,
+    zona: zone,
   };
   const summary = (e: AuditEvent) => summarizeEvent(e.action, e.before, e.after, ctx);
 

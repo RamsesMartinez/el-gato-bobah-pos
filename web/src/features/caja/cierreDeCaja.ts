@@ -145,6 +145,13 @@ export function asistenciaDelCierre(estado: { gate?: { applies: boolean; ready: 
   return 'falta';
 }
 
+// autorizacionVigente (spec 101): en «avisar» no hay nada que autorizar. Una autorización hecha en
+// «bloquear» que sigue en memoria cuando la empresa cambió de modo se descarta: su franja ya no se
+// pinta y quien cierra no sabría que el motivo viaja.
+export function autorizacionVigente(gate: { warning?: boolean } | undefined, autorizacion: string | null): string | null {
+  return gate?.warning ? null : autorizacion;
+}
+
 // PASOS DEL ASISTENTE DE CIERRE (#290, fase 4; Maquetas M3 B): 1 pendientes, 2 cajón, 3 otros
 // métodos y terminales, 4 diferencia, fondo y confirmación.
 export type PasoDelCierre = 1 | 2 | 3 | 4;

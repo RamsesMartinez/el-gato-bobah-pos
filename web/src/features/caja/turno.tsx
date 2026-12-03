@@ -34,6 +34,7 @@ import { faltanTerminales } from './terminalesPorContar';
 import { faltaDecidirPropinas } from './propinas';
 import type { TipPayoutInput, TipsDecision } from '../../api/backoffice';
 import {
+  autorizacionVigente,
   faltanPorContar, diferenciasDelCierre, faltaContarElCajon, diferenciaDelCajon,
   pendientesDelCierre, estadoDelPaso, asistenciaDelCierre, type PasoDelCierre, type PendienteDelCierre,
 } from './cierreDeCaja';
@@ -325,7 +326,8 @@ function TurnoAbierto({ register, session, openRegisters, estadoDeAsistencia, on
   const [repartiendo, setRepartiendo] = useState(false);
   const { ref: refDelCierre, marcar: marcarVueltaAlCierre, volver: volverAlCierre } = useVolverAlCierre<HTMLDivElement>();
   // El motivo del cierre autorizado: se decide en la hoja y viaja con el cierre.
-  const [autorizacion, setAutorizacion] = useState<string | null>(null);
+  const [autorizacionPedida, setAutorizacion] = useState<string | null>(null);
+  const autorizacion = autorizacionVigente(estadoDeAsistencia.gate, autorizacionPedida);
 
   // EL BORRADOR SE GUARDA EN EL APARATO (#290, FR-032): una recarga o la tableta suspendida no pierden
   // el conteo. Es por aparato, como el ticket del POS; no se sincroniza entre tabletas. Solo si se
@@ -618,7 +620,10 @@ function TurnoAbierto({ register, session, openRegisters, estadoDeAsistencia, on
               onActualizar={onActualizarAsistencia} />
             {/* Cada pendiente de este paso ya tiene su bloque con su acción: repetirlos en una lista eran
                 tres bloques para dos asuntos. La lista con «Ir a…» va en el último paso. */}
-            {pendientes.every((x) => x.paso !== 1) && <Text color="fg.muted">Nada pendiente: sigue con el cajón.</Text>}
+            {/* Con el aviso de «avisar» (spec 101) arriba, «Nada pendiente» se leía como contradicción. */}
+            {pendientes.every((x) => x.paso !== 1) && <Text color="fg.muted">
+              {estadoDeAsistencia.gate?.warning ? 'Puedes seguir con el cajón.' : 'Nada pendiente: sigue con el cajón.'}
+            </Text>}
             <CuentasDelCierre pending={session.pending} owing={session.owing ?? []} cuentas={session.liveAccounts ?? []}
               onAbrir={(ruta) => navigate(ruta)} onDescartar={descartarDelCierre} onCancelar={cancelarDelCierre}
               onCancelarResto={(id, motivo) => cancelarDelCierre(id, motivo, true)} />

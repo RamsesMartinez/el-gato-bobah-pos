@@ -113,6 +113,21 @@ test('el aviso de asistencia no esconde el conteo', async () => {
   expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeDisabled();
 });
 
+// Spec 101: en «avisar» el aviso queda en el primer paso, pero el paso está listo y el cierre no
+// espera nada. Debajo no dice «Nada pendiente» pegado a un aviso: dice que se puede seguir.
+test('en «avisar» el aviso no deja pendiente el cierre', async () => {
+  pinta('/caja/4/cerrar', turno({ pending: [] as never }));
+  vi.mocked(backofficeApi.cashAttendance).mockResolvedValue({
+    stage: 'close', applies: true, ready: true, warning: true, mode: 'warn', person: { id: 12, name: 'Beto', active: true },
+    stale: false, isSelf: false, canAuthorize: false, openSince: '2026-11-13T14:00:00Z',
+    reason: 'Beto abrió esta caja y no ha marcado su salida.', nextSteps: ['Puedes cerrar la caja.'], authorizers: [],
+  } as never);
+  expect(await screen.findByText('Beto abrió esta caja y no ha marcado su salida.')).toBeInTheDocument();
+  expect(screen.getByText('Puedes seguir con el cajón.')).toBeInTheDocument();
+  expect(screen.queryByText('Nada pendiente: sigue con el cajón.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Quien abrió no ha marcado su salida')).not.toBeInTheDocument();
+});
+
 // LO QUE ENCONTRÓ LA REVISIÓN DE LA FASE 4 EN EL BORRADOR Y LA RUTA DEL CIERRE.
 
 // Sin red al recargar, la consulta del turno falla: eso no es «la caja ya se cerró». Se borraba el

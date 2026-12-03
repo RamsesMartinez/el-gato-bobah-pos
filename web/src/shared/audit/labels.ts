@@ -1,4 +1,5 @@
 import { money } from '../../utils/format';
+import { fechaYHora } from '../../utils/horaDelNegocio';
 
 // Cómo se lee cada acción de la bitácora. Las claves son las del servidor (domain.AllAuditActions)
 // y nunca salen a pantalla: son texto para quien programa.
@@ -18,6 +19,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'cash.opened': 'Caja abierta',
   'cash.closed': 'Caja cerrada',
   'cash.closed_without_opener_clock_out': 'Caja cerrada sin la salida de quien la abrió',
+  'cash.closed_with_opener_clocked_in': 'Caja cerrada con la entrada de quien la abrió abierta',
   'cash.movement': 'Movimiento de efectivo',
   'cash.movement_corrected': 'Salida corregida',
   'expense.created': 'Gasto registrado',
@@ -44,6 +46,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'expense.edited': 'Gasto editado',
   'stock.counted': 'Cerró un conteo',
   'settings.costing_method': 'Cambió el costeo del almacén',
+  'settings.cash_close_opener_mode': 'Cambió qué hace el cierre si quien abrió no marcó su salida',
   'waste.recorded': 'Se echó a perder',
   'waste.approved': 'Aprobó lo que se echó a perder',
   'waste.rejected': 'Rechazó lo que se echó a perder',
@@ -108,6 +111,9 @@ export function actionLabel(action: string): string {
 }
 
 // Los campos que se muestran, con su nombre y si son dinero. Lo demás (ids internos) no se pinta.
+// Spec 101: lo que hace el cierre si quien abrió no marcó su salida.
+const CLOSE_MODE_LABELS: Record<string, string> = { warn: 'Avisar', block: 'Bloquear' };
+
 const FIELDS: Array<[string, string, boolean]> = [
   ['terminalName', 'Terminal', false],
   ['discount', 'Descuento', true],
@@ -120,6 +126,7 @@ const FIELDS: Array<[string, string, boolean]> = [
   ['ref', 'Folio', false],
   ['reason', 'Motivo', false],
   ['mode', 'Qué resta', false],
+  ['openerClockOutMode', 'Si quien abrió no marcó su salida', false],
 ];
 
 type ChangeData = Record<string, unknown> | null | undefined;
@@ -129,6 +136,7 @@ function formatValue(v: unknown, isMoney: boolean, key: string): string {
   if ((v === null || v === undefined || v === '') && key === 'terminalName') return 'Sin terminal';
   if (v === null || v === undefined || v === '') return '—';
   if (key === 'mode') return MODE_LABELS[String(v)] ?? String(v);
+  if (key === 'openerClockOutMode') return CLOSE_MODE_LABELS[String(v)] ?? String(v);
   return isMoney ? money(String(v)) : String(v);
 }
 
@@ -152,6 +160,8 @@ export function summarizeChange(before: ChangeData, after: ChangeData): string {
 export interface ChangeContext {
   permissionLabel?: (code: string) => string | undefined;
   roleName?: (id: number) => string | undefined;
+  // zona: la del negocio, para las horas que guarda el evento; sin ella, la de Ciudad de México.
+  zona?: string;
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -171,6 +181,7 @@ export function summarizeEvent(action: string, before: ChangeData, after: Change
     return from && to ? `Rol: ${from} → ${to}` : 'Cambió de rol';
   }
   if (action === 'product.sales_changed') return summarizeSales(before, after);
+  if (action === 'cash.closed_with_opener_clocked_in') return summarizeWarnedClose(after, ctx.zona ?? 'America/Mexico_City');
   if (!action.startsWith('role.')) return summarizeChange(before, after);
   const parts: string[] = [];
   const name = (after?.name ?? before?.name) as string | undefined;
@@ -182,6 +193,17 @@ export function summarizeEvent(action: string, before: ChangeData, after: Change
   const removed = strings(after?.removed);
   if (added.length) parts.push(`Agregó: ${permissionList(added, ctx)}`);
   if (removed.length) parts.push(`Quitó: ${permissionList(removed, ctx)}`);
+  return parts.join(' · ');
+}
+
+// summarizeWarnedClose (spec 101): el cierre con aviso no es un cambio de ajuste. Lo que importa es
+// desde cuándo seguía abierta la entrada de quien abrió y, si lo mandó un cliente anterior, el motivo.
+function summarizeWarnedClose(after: ChangeData, zona: string): string {
+  const parts: string[] = [];
+  const desde = typeof after?.openSince === 'string' ? fechaYHora(after.openSince, zona) : '';
+  if (desde) parts.push(`Entrada abierta desde ${desde}`);
+  if (after?.stale === true) parts.push('de más de 16 horas');
+  if (typeof after?.reason === 'string' && after.reason) parts.push(`Motivo: ${after.reason}`);
   return parts.join(' · ');
 }
 
