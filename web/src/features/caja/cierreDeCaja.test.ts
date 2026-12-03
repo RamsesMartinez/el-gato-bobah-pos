@@ -1,5 +1,5 @@
 import {
-  pendientesDelCierre, estadoDelPaso,
+  pendientesDelCierre, estadoDelPaso, autorizacionVigente,
   faltanPorContar, diferenciasDelCierre, faltaContarElCajon, diferenciaDelCajon,
   type MetodoPorContar, type ArqueoDelCajon,
 } from './cierreDeCaja';
@@ -238,5 +238,19 @@ describe('pendientesDelCierre', () => {
     expect(estadoDelPaso(p, 2, true)).toBe('falta');
     expect(estadoDelPaso(p, 3, true)).toBe('listo');
     expect(estadoDelPaso(p, 3, false)).toBe('pendiente');
+  });
+});
+
+// Revisión de la 101: una autorización hecha en «bloquear» no viaja si la empresa pasó a «avisar»
+// mientras tanto: la franja que la mostraba (y su «Quitar») ya no se pinta, y quien cierra no sabría
+// que su motivo se mandó.
+describe('autorizacionVigente', () => {
+  test('en «avisar» la autorización pendiente se descarta', () => {
+    expect(autorizacionVigente({ warning: true }, 'Se fue sin checar')).toBeNull();
+  });
+  test('en «bloquear», o con la API anterior, se conserva', () => {
+    expect(autorizacionVigente({ warning: false }, 'Se fue')).toBe('Se fue');
+    expect(autorizacionVigente({}, 'Se fue')).toBe('Se fue');
+    expect(autorizacionVigente(undefined, null)).toBeNull();
   });
 });

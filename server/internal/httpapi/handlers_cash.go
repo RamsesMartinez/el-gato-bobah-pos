@@ -467,7 +467,30 @@ func (h *Handlers) CashCloseSettings(w http.ResponseWriter, r *http.Request) {
 		Error(w, err)
 		return
 	}
-	JSON(w, http.StatusOK, map[string]any{"tolerance": t})
+	mode, err := h.backoffice.CashCloseOpenerMode(r.Context())
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"tolerance": t, "openerClockOutMode": mode})
+}
+
+// PUT /settings/cash-close/opener-clock-out — qué hace el cierre si quien abrió no marcó su salida
+// (spec 101): «warn» o «block». Ausente o desconocido: 400.
+func (h *Handlers) SetCashCloseOpenerMode(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Mode *string `json:"mode"`
+	}
+	if err := Decode(r, &body); err != nil {
+		Error(w, err)
+		return
+	}
+	u, _ := userFrom(r.Context())
+	if err := h.backoffice.SetCashCloseOpenerMode(r.Context(), u.ID, body.Mode); err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"openerClockOutMode": *body.Mode})
 }
 
 // PUT /settings/cash-close — cambia la tolerancia. Ausente no es $0: se rechaza.

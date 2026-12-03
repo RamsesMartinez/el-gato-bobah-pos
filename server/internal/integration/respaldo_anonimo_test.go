@@ -78,6 +78,7 @@ var noPersonalData = map[string]string{
 	"warehouses.name":                               "nombre del lugar donde se guarda mercancía (Local, Bodega)",
 	"branches.timezone":                             "configuración",
 	"business_settings.business_name":               "nombre del negocio, no de una persona",
+	"business_settings.close_opener_clock_out_mode": "configuración",
 	"business_settings.corte_de_vista":              "configuración",
 	"business_settings.costing_method":              "configuración",
 	"business_settings.stock_item_label":            "configuración",

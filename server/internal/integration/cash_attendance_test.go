@@ -40,6 +40,9 @@ func newCashWorld(t *testing.T) *cashWorld {
 	t.Helper()
 	st := newTestStore(t)
 	enableAttendance(t, st, defaultCompanyID, true)
+	// Estas pruebas son de la regla de la spec 046, que desde la 101 es el modo «bloquear»; el
+	// default «avisar» lo prueban las de cash_close_mode_test.go.
+	setCloseMode(t, st, defaultCompanyID, domain.CashCloseBlock)
 	w := &cashWorld{st: st, app: appRoleStore(t), now: time.Date(2026, 10, 30, 15, 0, 0, 0, time.UTC),
 		reg: registerID(t, st, "Caja principal")}
 	clockFn := func() time.Time { return w.now }
@@ -191,6 +194,15 @@ func (w *cashWorld) waitForLockWaiter(t *testing.T) {
 }
 
 func reasonOf(s string) *string { return &s }
+
+// setCloseMode fija lo que hace el cierre si quien abrió no marcó su salida (spec 101).
+func setCloseMode(t *testing.T, st *store.Store, company int64, mode domain.CashCloseMode) {
+	t.Helper()
+	if _, err := st.Pool.Exec(context.Background(), `update business_settings set close_opener_clock_out_mode = $2
+		where company_id = $1`, company, string(mode)); err != nil {
+		t.Fatalf("fijar el modo del cierre: %v", err)
+	}
+}
 
 // --- El estado del GET (T007) ---
 
@@ -852,6 +864,7 @@ func TestCashAttendanceHTTP(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	enableAttendance(t, st, defaultCompanyID, true)
+	setCloseMode(t, st, defaultCompanyID, domain.CashCloseBlock)
 	jm := auth.NewManager("secreto-de-pruebas-suficientemente-largo-para-el-manager", nil)
 	h := httpapi.NewHandlers(httpapi.Deps{JWT: jm, Backoffice: app.NewBackofficeService(st, nil),
 		MenuCache: cache.NewMenuCache(""), Broker: realtime.NewBroker()})

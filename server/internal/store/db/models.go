@@ -977,6 +977,7 @@ type BusinessSetting struct {
 	NotificationsMorningAt    pgtype.Time        `json:"notifications_morning_at"`
 	ExpectedWastePct          *decimal.Decimal   `json:"expected_waste_pct"`
 	ExpectedWasteDeducts      bool               `json:"expected_waste_deducts"`
+	CloseOpenerClockOutMode   string             `json:"close_opener_clock_out_mode"`
 }
 
 type CandidatasDelAviso struct {

@@ -66,7 +66,10 @@ test('la ayuda de «Lleva asistencia» dice qué hacer con una cuenta de servici
   expect(await screen.findByText(/A una cuenta de servicio o compartida .* apágale «Lleva asistencia»/)).toBeInTheDocument();
   // Lo que bloquea, sin exagerar: una compartida sí sabe su PIN; lo que pasa es que la caja que abra
   // espera su salida.
-  expect(screen.getByText(/no puede abrir la caja sin marcar su entrada, y la caja que abra no se cierra hasta que marque su salida/)).toBeInTheDocument();
+  // Spec 101: el cierre ya no espera la salida en toda empresa; solo en la que eligió «Bloquear».
+  expect(screen.getByText(/no puede abrir la caja sin marcar su entrada, y su entrada queda abierta hasta que marque su salida/)).toBeInTheDocument();
+  expect(screen.queryByText(/la caja que abra no se cierra/)).not.toBeInTheDocument();
+  expect(screen.getByText(/avisa o no deja cerrar, según el ajuste de Caja › Administrar/)).toBeInTheDocument();
   expect(screen.queryByText(/nadie puede marcar/)).not.toBeInTheDocument();
-  expect(screen.getByText(/«Cerrar sin la salida de quien abrió»/)).toBeInTheDocument();
+  expect(screen.getByText(/Si la caja está en «Bloquear» .* «Cerrar sin la salida de quien abrió»/)).toBeInTheDocument();
 });

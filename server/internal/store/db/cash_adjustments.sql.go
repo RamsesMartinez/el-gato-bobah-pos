@@ -12,6 +12,19 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const getCashCloseOpenerMode = `-- name: GetCashCloseOpenerMode :one
+select coalesce((select close_opener_clock_out_mode from business_settings), 'warn')::text as mode
+`
+
+// Qué hace el cierre si quien abrió no marcó su salida (spec 101). Sin fila de ajustes rige 'warn',
+// el mismo default de la columna.
+func (q *Queries) GetCashCloseOpenerMode(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, getCashCloseOpenerMode)
+	var mode string
+	err := row.Scan(&mode)
+	return mode, err
+}
+
 const getCashTolerance = `-- name: GetCashTolerance :one
 select coalesce((select cash_difference_tolerance from business_settings), 0)::numeric(10,2) as tolerance
 `
@@ -184,6 +197,23 @@ func (q *Queries) LockSessionForAdjustment(ctx context.Context, id int64) (LockS
 		&i.RegisterID,
 	)
 	return i, err
+}
+
+const setCashCloseOpenerMode = `-- name: SetCashCloseOpenerMode :execrows
+update business_settings set close_opener_clock_out_mode = $1, updated_at = now(), updated_by = $2
+`
+
+type SetCashCloseOpenerModeParams struct {
+	Mode      string `json:"mode"`
+	UpdatedBy *int64 `json:"updated_by"`
+}
+
+func (q *Queries) SetCashCloseOpenerMode(ctx context.Context, arg SetCashCloseOpenerModeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setCashCloseOpenerMode, arg.Mode, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setCashTolerance = `-- name: SetCashTolerance :execrows
