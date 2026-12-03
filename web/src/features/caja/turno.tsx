@@ -499,6 +499,9 @@ function TurnoAbierto({ register, session, openRegisters, estadoDeAsistencia, on
     const n = pendientes.filter((x) => x.paso === p).length;
     if (n > 0) return n === 1 ? '1 pendiente' : `${n} pendientes`;
     if (p === 2 && contadoAlCerrar !== null) return `Contado ${montoDeCaja(contadoAlCerrar, session.currency)}`;
+    // Con el aviso de «avisar» (spec 101) arriba, «Listo» se leía como contradicción (prueba con
+    // usuario nuevo): el paso no detiene el cierre, pero tiene algo que leer.
+    if (p === 1 && estadoDeAsistencia.gate?.warning) return 'Con aviso';
     return visitados.includes(p) ? 'Listo' : 'Sin revisar';
   };
 

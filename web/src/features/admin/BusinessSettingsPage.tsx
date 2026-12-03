@@ -354,7 +354,7 @@ export function BusinessSettingsPage() {
       <Box borderWidth="1px" borderRadius="lg" p={4}>
         <Text fontWeight="700">Caja</Text>
         <Text fontSize="sm" color="fg.muted" mb={2}>
-          Conceptos de salida, terminales, fondo fijo, modo de arqueo y resumen diario están en Caja → Administrar.
+          Conceptos de salida, terminales, fondo fijo, modo de arqueo, resumen diario y qué hace el cierre si quien abrió no marcó su salida están en Caja → Administrar.
         </Text>
         <Button minH="44px" variant="outline" onClick={() => navigate('/caja/administrar')}>Ir a Caja → Administrar</Button>
       </Box>
