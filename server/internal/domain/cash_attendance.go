@@ -64,6 +64,8 @@ type CashGate struct {
 	IsSelf bool
 	// CanAuthorize: quien está en sesión puede cerrar sin la salida de quien abrió.
 	CanAuthorize bool
+	// Warn: se puede cerrar, pero quien abrió sigue con su entrada abierta (modo «avisar»).
+	Warn bool
 }
 
 // CashOpenAttendance dice si quien está en sesión puede abrir caja. Una entrada de más de 16 h no
@@ -86,9 +88,38 @@ func RequireCashOpenAttendance(a CashAttendance, now time.Time) error {
 	return nil
 }
 
+// CashCloseMode es lo que hace la empresa al cerrar si quien abrió no marcó su salida (spec 101):
+// avisar (por omisión, decisión del dueño del 2026-12-02) o bloquear (la regla de la spec 046).
+type CashCloseMode string
+
+const (
+	CashCloseWarn  CashCloseMode = "warn"
+	CashCloseBlock CashCloseMode = "block"
+)
+
+// ParseCashCloseMode valida el modo que llega a guardarse. Ausente o desconocido es ErrValidation:
+// el default es de la base, para la empresa que nunca lo eligió, no para un valor mal escrito.
+func ParseCashCloseMode(v *string) (CashCloseMode, error) {
+	if v != nil {
+		switch m := CashCloseMode(*v); m {
+		case CashCloseWarn, CashCloseBlock:
+			return m, nil
+		}
+	}
+	return "", fmt.Errorf("%w: elige «avisar» o «bloquear»", ErrValidation)
+}
+
+// maxWarnedReasonRunes: el tope del motivo del cierre autorizado, que es lo que manda un cliente
+// anterior en «avisar».
+const maxWarnedReasonRunes = 200
+
 // CashCloseInput es lo que se sabe al cerrar: quién abrió, cómo está su asistencia, quién cierra y
 // si pidió el cierre autorizado.
 type CashCloseInput struct {
+	// Mode: lo que la empresa eligió. Todo lo que no sea CashCloseWarn (el valor cero incluido) se
+	// comporta como CashCloseBlock: un camino que olvide pasarlo falla del lado de la regla estricta
+	// en vez de abrir el cierre en silencio.
+	Mode       CashCloseMode
 	Opener     CashAttendance
 	OpenerID   int64
 	OpenerName string
@@ -99,21 +130,28 @@ type CashCloseInput struct {
 }
 
 // CashCloseDecision es cómo se cierra. Authorized: la entrada de quien abrió queda «sin salida» y
-// se registra quién lo autorizó y por qué.
+// se registra quién lo autorizó y por qué. Warned: se cierra con su entrada abierta, que no se toca,
+// y queda el aviso en la bitácora; Reason es el motivo que haya mandado el cliente, si mandó.
 type CashCloseDecision struct {
 	Authorized bool
+	Warned     bool
 	Reason     string
 }
 
-// CashCloseGate es el estado del cierre para la hoja. Cualquier entrada abierta bloquea, también
-// una de más de 16 h: el cierre no puede dejar a quien abrió con su turno sin terminar.
+// CashCloseGate es el estado del cierre para la hoja. En «bloquear», cualquier entrada abierta
+// bloquea, también una de más de 16 h: el cierre no puede dejar a quien abrió con su turno sin
+// terminar. En «avisar» deja pasar con Warn y la entrada sigue abierta para su salida real.
 func CashCloseGate(in CashCloseInput, now time.Time) CashGate {
 	g := CashGate{Applies: in.Opener.applies(), Ready: true, IsSelf: in.OpenerID == in.CloserID}
 	if !g.Applies || in.Opener.OpenSince == nil {
 		return g
 	}
-	g.Ready = false
 	g.Stale = IsStaleOpen(*in.Opener.OpenSince, now)
+	if in.Mode == CashCloseWarn {
+		g.Warn = true
+		return g
+	}
+	g.Ready = false
 	g.CanAuthorize = slices.Contains(in.Perms, PermCashCloseWithoutClockOut) && (!g.IsSelf || g.Stale)
 	return g
 }
@@ -124,6 +162,15 @@ func CashCloseGate(in CashCloseInput, now time.Time) CashGate {
 // depende de ella.
 func CashCloseAttendance(in CashCloseInput, now time.Time) (CashCloseDecision, error) {
 	g := CashCloseGate(in, now)
+	if g.Warn {
+		// En «avisar» no se autoriza nada, así que ni permiso ni largo mínimo: el motivo de un
+		// cliente anterior se guarda en el aviso para no perder lo que escribió quien cierra.
+		d := CashCloseDecision{Warned: true}
+		if in.AuthorizedReason != nil {
+			d.Reason = truncateRunes(strings.TrimSpace(*in.AuthorizedReason), maxWarnedReasonRunes)
+		}
+		return d, nil
+	}
 	if g.Ready {
 		return CashCloseDecision{}, nil
 	}

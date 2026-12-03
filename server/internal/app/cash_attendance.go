@@ -89,7 +89,11 @@ type CashAttendancePerson struct {
 // CashAttendanceView es lo que la hoja de la caja necesita antes de contar. Sin IP, aparato ni
 // historial: solo lo que decide qué ofrecer.
 type CashAttendanceView struct {
-	Stage        string               `json:"stage"`
+	Stage string `json:"stage"`
+	// Mode es lo que hace la empresa al cerrar si quien abrió no marcó su salida («warn» o
+	// «block», spec 101). Warning: se puede cerrar, pero quien abrió sigue con su entrada abierta.
+	Mode         string               `json:"mode"`
+	Warning      bool                 `json:"warning"`
 	Applies      bool                 `json:"applies"`
 	Ready        bool                 `json:"ready"`
 	Person       CashAttendancePerson `json:"person"`
@@ -128,12 +132,16 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 		if err != nil {
 			return err
 		}
+		mode, err := q.GetCashCloseOpenerMode(ctx)
+		if err != nil {
+			return err
+		}
 		now := s.now()
 		var g domain.CashGate
 		if stage == domain.CashStageOpen {
 			g = domain.CashOpenAttendance(p.Attendance, now)
 		} else {
-			g = domain.CashCloseGate(domain.CashCloseInput{Opener: p.Attendance, OpenerID: personID,
+			g = domain.CashCloseGate(domain.CashCloseInput{Mode: domain.CashCloseMode(mode), Opener: p.Attendance, OpenerID: personID,
 				OpenerName: p.Name, CloserID: userID, Perms: perms}, now)
 		}
 		person := domain.CashPerson{ID: personID, Name: p.Name, Active: p.Attendance.Active}
@@ -146,7 +154,7 @@ func (s *BackofficeService) CashAttendanceState(ctx context.Context, registerID,
 		}
 		help := domain.ExplainCashGate(domain.CashGateHelpInput{Stage: stage, Gate: g, Person: person,
 			Viewer: userID, Authorizers: authorizers})
-		view = &CashAttendanceView{Stage: stage, Applies: g.Applies, Ready: g.Ready, Stale: g.Stale,
+		view = &CashAttendanceView{Stage: stage, Mode: mode, Warning: g.Warn, Applies: g.Applies, Ready: g.Ready, Stale: g.Stale,
 			IsSelf: g.IsSelf, CanAuthorize: g.CanAuthorize, OpenSince: p.Attendance.OpenSince,
 			Person: CashAttendancePerson{ID: personID, Name: p.Name, Active: p.Attendance.Active},
 			Reason: help.Reason, NextSteps: help.Steps, Authorizers: help.Authorizers}

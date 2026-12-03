@@ -33,3 +33,11 @@ select coalesce((select cash_difference_tolerance from business_settings), 0)::n
 
 -- name: SetCashTolerance :execrows
 update business_settings set cash_difference_tolerance = @tolerance, updated_at = now(), updated_by = @updated_by;
+
+-- name: GetCashCloseOpenerMode :one
+-- Qué hace el cierre si quien abrió no marcó su salida (spec 101). Sin fila de ajustes rige 'warn',
+-- el mismo default de la columna.
+select coalesce((select close_opener_clock_out_mode from business_settings), 'warn')::text as mode;
+
+-- name: SetCashCloseOpenerMode :execrows
+update business_settings set close_opener_clock_out_mode = @mode, updated_at = now(), updated_by = @updated_by;
