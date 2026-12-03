@@ -34,6 +34,13 @@ export function AttendanceSettingsSection() {
           <Switch size="lg" py="10px" checked={data.measureSchedule} disabled={!data.enabled || save.isPending}
             onCheckedChange={(e) => applyChange({ measureSchedule: e.checked })} aria-label="Medir retardos" />
         </HStack>
+        {/* Prueba con usuario nuevo (spec 101): aquí se buscó primero. Sin asistencia, el cierre no la
+            toma en cuenta y el renglón sobra. */}
+        {data.enabled && (
+          <Text fontSize="sm" color="fg.muted">
+            Si quien abrió la caja no marcó su salida, lo que hace el cierre (avisar o no dejar cerrar) se elige en Caja → Administrar.
+          </Text>
+        )}
         {data.enabled && data.measureSchedule && (
           <HStack gap={4} pt={2}>
             <Box flex="1">
