@@ -49,9 +49,35 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     el corte cerrado reporta ventas infladas por el monto del retiro.
   - **El rollback de la API es solo hacia adelante** en cuanto existe un retiro: la API anterior lo
     resta como salida. El fondo fijo no viaja en `GET /cash-registers` (la apertura es a ciegas).
-- **Caja y asistencia** (spec 046). Abrir caja pide una entrada de 16 h o menos de quien abre;
-  cerrarla, que quien la abrió no tenga ninguna entrada abierta, salvo el cierre autorizado (permiso
-  `cash.close_without_clock_out`, con motivo). Seis cosas que no se ven:
+- **Caja y asistencia** (spec 046, spec 101). Abrir caja pide una entrada de 16 h o menos de quien
+  abre. Al cerrar, si quien la abrió sigue con una entrada abierta, manda el ajuste de cada empresa
+  `business_settings.close_opener_clock_out_mode` (Caja › Administrar, permiso `cash.configure`):
+  - **`warn` («Avisar», el default de toda empresa desde la 0132, decisión del dueño del
+    2026-12-02).** La hoja, el `GET /cash-sessions/attendance` (`mode`, `warning: true`, `ready:
+    true`) y el MCP dicen «X abrió esta caja y no ha marcado su salida», pero el cierre pasa sin
+    motivo ni permiso. **La entrada de quien abrió no se toca**: marca su salida después con su hora
+    real, o checar la deja «sin salida» a las 16 h. Queda `cash.closed_with_opener_clocked_in` (sujeto
+    = quien abrió; `after` con `entryId`, `openSince`, `stale`, `openerClockOutMode` y el `reason` si un
+    cliente anterior mandó el cierre autorizado) en la transacción del cierre. Sin la regla aplicando
+    (asistencia apagada, no lleva asistencia, ya marcó) no hay aviso ni evento.
+  - **`block` («Bloquear», la regla de la spec 046).** Hace falta su salida o el cierre autorizado
+    (permiso `cash.close_without_clock_out`, con motivo), que la deja «sin salida».
+
+  Lo que no se ve del modo:
+  - **Una sola regla**: `domain.CashCloseGate` recibe el modo (`CashCloseInput.Mode`); todo lo que no
+    sea `warn`, el valor cero incluido, se comporta como `block`: un camino nuevo que olvide pasarlo
+    falla del lado estricto. El «avisar por omisión» lo pone la base (default y `coalesce`).
+  - **El modo se lee al cerrar, sin candado**, con el mismo `q` del cierre: cambiarlo con el turno
+    abierto rige para ese cierre; un cambio que confirma a media transacción no lo mueve, y el evento
+    guarda con qué modo se decidió.
+  - **En `warn` el motivo de un cliente anterior no autoriza nada**: no se revisa el permiso ni el
+    largo mínimo, no se marca «sin salida»; el texto (recortado a 200) va al evento del aviso.
+  - **En la bitácora la llave es `openerClockOutMode`, no `mode`**: `mode` ya nombra qué resta un
+    producto y la pantalla lo traduciría como tal.
+  - **Rollback**: primero la API anterior, después el Down de la 0132; al revés, cada cierre y cada
+    consulta de asistencia de la caja responden 500.
+
+  Seis cosas que no se ven de la regla en sí:
   - **El bloqueo trae su porqué y su salida** (buzón de finanzas, 2026-12-01: una cuenta de servicio
     con «Lleva asistencia» abrió el turno, nadie tenía su PIN y esa noche no hubo corte). El
     `GET /cash-sessions/attendance` responde `reason`, `nextSteps` y `authorizers` (quiénes pueden
@@ -59,13 +85,14 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     la `CashGate` ya calculada: no decide nada. `authorizers` sale de `UsersWithPermission` con el
     mismo `q` (RLS de la sesión, solo activos) cruzada con `cash.operate`, que exige toda la ruta del
     cierre; sin quien abrió si su entrada es de hoy. Lista vacía = nadie tiene el permiso. En el MCP,
-    `cash_session_attendance` agrega `with_this_connection` (`domain.CashAttendanceAgentStep`) y un
+    `cash_session_attendance` agrega `with_this_connection` (`domain.CashAttendanceAgentStep`, que en
+    «avisar» dice que se cierra sin `authorized_close_reason`) y un
     rechazo de `cash_session_open`/`cash_session_close` por asistencia (o el 403 de pedir el cierre
     autorizado sin permiso) vuelve a leer esa consulta y responde porqué + pasos
     (`explainCashAttendanceRejection`). Por el MCP no se marca entrada ni salida: quien tuviera el
     token marcaría horas de otros.
   - **Una sola regla para tres puertas**: `domain.CashOpenAttendance` / `CashCloseGate` /
-    `CashCloseAttendance`. El `GET /cash-sessions/attendance` que pinta la hoja, abrir y cerrar las
+    `CashCloseAttendance` (las dos últimas con el modo). El `GET /cash-sessions/attendance` que pinta la hoja, abrir y cerrar las
     usan; una pantalla que deduzca «ya marcó» por su cuenta dirá un día otra cosa que el servidor.
   - **La persona se toma `for share` (`LockUserAttendanceForCash`) dentro de la transacción**, y todas
     las lecturas de asistencia van con ese mismo `q`, nunca con `s.store.QC`. Choca con el `for update`
@@ -78,8 +105,10 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   - **Marcar desde la caja reusa `POST /attendance/clock`** (`ClockPinSheet`): mismo límite, mismo
     bloqueo por PIN y mismos textos (`clockErrors.ts`). No hay un endpoint de checar propio de la caja.
   - **Una cuenta de servicio o compartida necesita «Lleva asistencia» apagado**, o no abre caja sin marcar
-    entrada y la caja que abra espera su salida (la de servicio no tiene quién la marque). Lo dice la ayuda del horario, no una
-    regla (el dueño decidió el 2026-12-02 no cambiar quién debe tener asistencia al cerrar). El grupo `/cash-sessions` sigue
+    entrada y su entrada queda abierta (en «Bloquear», además, la caja que abra espera su salida, y la
+    de servicio no tiene quién la marque). Lo dice la ayuda del horario. El 2026-12-02 el dueño decidió
+    que el cierre avise en vez de bloquear (spec 101); conservar la regla anterior fue una
+    recomendación del arreglo de ese día, no una decisión suya. El grupo `/cash-sessions` sigue
     con `RequireRole` por exención firmada (plan de la 046): la siguiente feature que lo toque lo
     migra completo a permisos.
 - **La diferencia de un corte** (#290, spec 082). Tres cosas que no se ven:
