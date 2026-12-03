@@ -95,6 +95,9 @@ async function abrirPorApi(p: Persona, registerId: number) {
 
 let admin = '';
 let caja = { id: 0, name: '' };
+// Spec 101: Q1–Q8 son la regla de la 046, que hoy es el modo «bloquear». Se deja como estaba al
+// terminar: la empresa local puede estar en cualquiera de los dos.
+let modoOriginal: 'warn' | 'block' | undefined;
 let beto: Persona, gina: Persona, caro: Persona;
 
 test.beforeAll(async () => {
@@ -106,12 +109,15 @@ test.beforeAll(async () => {
   const libre = cajas.items.find((c) => c.openSessionId === null);
   test.skip(!libre, 'no hay una caja cerrada');
   caja = { id: libre!.id, name: libre!.name };
+  modoOriginal = (await ok<{ openerClockOutMode?: 'warn' | 'block' }>(admin, 'GET', '/settings/cash-close')).openerClockOutMode;
+  await ok(admin, 'PUT', '/settings/cash-close/opener-clock-out', { mode: 'block' });
   beto = await crearPersona(admin, 'Beto', 'cajero');
   gina = await crearPersona(admin, 'Gina', 'gerente');
   caro = await crearPersona(admin, 'Caro', 'cajero');
 });
 
 test.afterAll(async () => {
+  if (admin && modoOriginal) await api(admin, 'PUT', '/settings/cash-close/opener-clock-out', { mode: modoOriginal });
   if (!admin || !gina) return;
   // Si una prueba se cayó a media caja, se cierra con autorización: un turno de prueba abierto suma
   // a «por cobrar» y bloquea el cierre de quien opera.
@@ -232,4 +238,30 @@ test('Q8 · sin el permiso, el aviso nombra a quién pedirlo y el servidor recha
   // Y se deja como estaba: Gina cierra con autorización.
   await ok(gina.jwt, 'POST', '/cash-sessions/close', { registerId: caja.id, countedCash: 500,
     manualReason: 'cierre de la prueba e2e', tipsDecision: 'quedan_en_caja', authorizedClose: { reason: 'Se fue sin checar' } });
+});
+
+// Spec 101: en «avisar», Caro cierra sin pedirle nada a nadie aunque Beto no haya marcado su salida.
+// El aviso se ve, el paso queda listo, la entrada de Beto sigue abierta y el cierre queda en la
+// bitácora con Beto como sujeto.
+test('Q9 · en «avisar», cualquiera cierra; la entrada de quien abrió sigue abierta', async ({ browser }) => {
+  await ok(admin, 'PUT', '/settings/cash-close/opener-clock-out', { mode: 'warn' });
+  await abrirPorApi(beto, caja.id);
+  const page = await entrarComo(browser, caro);
+  await irAlCierre(page, caja.name);
+  await expect(page.getByText(`${beto.name} abrió esta caja y no ha marcado su salida.`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Puedes cerrar la caja.')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Puedes seguir con el cajón.')).toBeVisible();
+  await expect(page.getByRole('button', { name: `Cerrar sin la salida de ${beto.name}` })).toHaveCount(0);
+  const pasos = page.getByRole('navigation', { name: 'Pasos del cierre' });
+  await expect(pasos.getByRole('button', { name: /Pendientes/ })).not.toContainText('pendiente');
+  await page.screenshot({ path: `${CAPTURAS}/q9-aviso-sin-bloqueo.png` });
+  await cerrarDesdeLaPantalla(page);
+  await page.context().close();
+
+  const eventos = await ok<unknown>(admin, 'GET', '/admin/audit?action=cash.closed_with_opener_clocked_in');
+  // Quien cerró es el autor; el sujeto (Beto) lo verifica la integración: la lista no lo trae.
+  expect(JSON.stringify(eventos)).toContain(caro.name);
+  // La entrada de Beto sigue abierta: marca su salida con su hora real.
+  const salida = await api(beto.jwt, 'POST', '/attendance/clock', { userId: beto.id, pin: beto.pin, expected: 'out' });
+  expect(salida.status).toBeLessThan(300);
 });

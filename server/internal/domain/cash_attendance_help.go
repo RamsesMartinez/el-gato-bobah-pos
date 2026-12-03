@@ -49,6 +49,9 @@ type CashGateHelp struct {
 func ExplainCashGate(in CashGateHelpInput) CashGateHelp {
 	h := CashGateHelp{Steps: []string{}, Authorizers: []string{}}
 	g := in.Gate
+	if g.Warn {
+		return explainWarn(h, in)
+	}
 	if !g.Applies || g.Ready {
 		return h
 	}
@@ -119,6 +122,36 @@ func explainClose(h CashGateHelp, in CashGateHelpInput) CashGateHelp {
 	return h
 }
 
+// explainWarn es el aviso de «avisar» (spec 101): el mismo porqué del bloqueo, pero se puede
+// cerrar y la entrada sigue abierta. Sin autorizadores: no hay nada que autorizar.
+func explainWarn(h CashGateHelp, in CashGateHelpInput) CashGateHelp {
+	g, p := in.Gate, in.Person
+	if g.IsSelf {
+		h.Reason = "Abriste esta caja y no has marcado tu salida."
+	} else {
+		h.Reason = CashOpenerClockedIn{Name: p.Name}.Error() + "."
+	}
+	h.Steps = append(h.Steps, "Puedes cerrar la caja.")
+	switch {
+	case !p.Active && !g.IsSelf:
+		h.Steps = append(h.Steps, fmt.Sprintf("%s ya no está en el personal activo: su entrada se corrige en Asistencia.", nameOr(p.Name)))
+	case g.Stale:
+		// Con más de 16 h checar no cierra esa entrada: la deja «sin salida» y abre otra. Por eso no se
+		// ofrece el PIN.
+		whose := "Su"
+		if g.IsSelf {
+			whose = "Tu"
+		}
+		h.Reason += " " + whose + " entrada es de hace más de 16 horas."
+		h.Steps = append(h.Steps, whose+" entrada es de hace más de 16 horas: al checar quedará «sin salida», o se corrige en Asistencia.")
+	case g.IsSelf:
+		h.Steps = append(h.Steps, "Marca tu salida con tu PIN cuando termines tu turno.")
+	default:
+		h.Steps = append(h.Steps, fmt.Sprintf("%s marca su salida con su PIN cuando termine su turno.", nameOr(p.Name)))
+	}
+	return h
+}
+
 func nameOr(name string) string {
 	if strings.TrimSpace(name) == "" {
 		return "Quien abrió esta caja"
@@ -137,9 +170,13 @@ func nameList(names []string) string {
 
 // CashAttendanceAgentStep es el paso que solo aplica a un agente con el MCP. Por esa conexión no se
 // marca entrada ni salida (quien tuviera el token marcaría horas de otros), y el cierre autorizado se
-// ofrece solo cuando la puerta ya dijo que quien consulta puede.
-func CashAttendanceAgentStep(stage string, ready, canAuthorize bool) string {
+// ofrece solo cuando la puerta ya dijo que quien consulta puede. Con warn («avisar», spec 101) el
+// cierre pasa sin el argumento, aunque la puerta esté lista.
+func CashAttendanceAgentStep(stage string, ready, canAuthorize, warn bool) string {
 	switch {
+	case warn:
+		return "Se puede cerrar con cash_session_close sin authorized_close_reason. Por esta conexión no se marca la salida: " +
+			"la persona la marca con su PIN en la caja."
 	case ready:
 		return ""
 	case stage == CashStageOpen:

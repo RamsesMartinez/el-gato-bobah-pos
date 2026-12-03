@@ -54,6 +54,9 @@ var auditActions = []struct {
 	// Spec 046: quien abrió se fue sin marcar su salida y alguien con permiso cerró la caja; su
 	// entrada quedó «sin salida».
 	{"cash.closed_without_opener_clock_out", AuditGroupCash},
+	// Spec 101: en «avisar», se cerró con la entrada de quien abrió todavía abierta (no se tocó).
+	{AuditCashClosedWithOpenerClockedIn, AuditGroupCash},
+	{AuditSettingsCashCloseOpenerMode, AuditGroupCash},
 	{"cash.movement", AuditGroupCash},
 	{"cash.movement_corrected", AuditGroupCash},
 	// #290: correcciones de un corte cerrado (spec 082, fase 3).
@@ -268,6 +271,12 @@ const (
 	// AuditSettingsCashTolerance: cambió la tolerancia de diferencia de caja (#290, fase 4). Reclasifica
 	// los cortes «por explicar» pasados, por eso queda quién y de cuánto a cuánto.
 	AuditSettingsCashTolerance AuditAction = "settings.cash_tolerance"
+	// AuditSettingsCashCloseOpenerMode: cambió lo que hace el cierre si quien abrió no marcó su
+	// salida (spec 101): avisar o bloquear.
+	AuditSettingsCashCloseOpenerMode AuditAction = "settings.cash_close_opener_mode"
+	// AuditCashClosedWithOpenerClockedIn: en «avisar», la caja se cerró con la entrada de quien la
+	// abrió todavía abierta; el sujeto es esa persona y su entrada no se tocó.
+	AuditCashClosedWithOpenerClockedIn AuditAction = "cash.closed_with_opener_clocked_in"
 	// AuditSettingsExpectedWaste: cambió la merma general de la empresa (spec 096); mueve el costo de
 	// todo producto con receta que no tenga la suya. Nulo = sin merma general.
 	AuditSettingsExpectedWaste AuditAction = "settings.expected_waste"

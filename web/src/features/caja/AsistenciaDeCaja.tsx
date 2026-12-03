@@ -86,9 +86,41 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
   if (!gate || !gate.applies) return null;
 
   const nombre = gate.person.name;
-  if (gate.ready) {
-    return salida ? <FranjaResuelta titulo={`Salida de ${nombre} marcada ${hora.soloHora(salida)}`} /> : null;
+  // Solo con el cierre listo: si vuelve a esperar (otra entrada en otra tableta), el aviso regresa
+  // con sus salidas en vez de quedarse en verde.
+  if (salida && gate.ready) return <FranjaResuelta titulo={`Salida de ${nombre} marcada ${hora.soloHora(salida)}`} />;
+  const conPin = !gate.stale && gate.person.active;
+  const desde = gate.openSince
+    ? (hora.diaDelNegocio(gate.openSince) === hora.diaDelNegocio(new Date())
+      ? `desde las ${hora.soloHora(gate.openSince)}`
+      : `desde el ${hora.soloFecha(gate.openSince)} a las ${hora.soloHora(gate.openSince)}`)
+    : '';
+  const hojaDePin = (
+    <ClockPinSheet open={hoja === 'pin'} person={gate.person} kind="out" onClose={() => setHoja(null)}
+      onDone={(r) => { setHoja(null); setSalida(r.at); onActualizar(); }}
+      onStateChanged={() => { setHoja(null); onActualizar(); }} />
+  );
+  if (gate.ready && gate.warning) {
+    // «Avisar» (spec 101, maqueta A): el mismo lugar y fondo del bloqueo, pero no pide resolver nada.
+    // Los pasos los manda el servidor: ya distinguen dada de baja, más de 16 h y «tú», y una frase
+    // fija aquí prometería «marca su salida» a quien ya no puede.
+    return (
+      <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={4} bg="orange.subtle">
+        <Text fontWeight="700">{gate.reason || `${nombre} abrió esta caja y no ha marcado su salida`}</Text>
+        {desde && <Text fontSize="sm" mt={1}>Sigue con la entrada abierta {desde}</Text>}
+        {(gate.nextSteps ?? []).map((paso) => <Text key={paso} fontSize="sm" mt={1}>{paso}</Text>)}
+        {conPin && (
+          // Secundario: en la prueba con usuario nuevo, sólido competía con «Siguiente» y quien cerraba
+          // lo tocaba creyendo que era su paso, para toparse con el PIN de otra persona.
+          <Button mt={3} minH="52px" variant="outline" borderColor="border.emphasized" bg="bg.panel" onClick={() => setHoja('pin')}>
+            {gate.isSelf ? 'Marcar mi salida' : `Marcar salida de ${nombre}`}
+          </Button>
+        )}
+        {hojaDePin}
+      </Box>
+    );
   }
+  if (gate.ready) return null;
   if (autorizacion !== null) {
     return (
       <FranjaResuelta titulo={`Se cerrará sin la salida de ${nombre}`}
@@ -97,12 +129,6 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
     );
   }
 
-  const conPin = !gate.stale && gate.person.active;
-  const desde = gate.openSince
-    ? (hora.diaDelNegocio(gate.openSince) === hora.diaDelNegocio(new Date())
-      ? `desde las ${hora.soloHora(gate.openSince)}`
-      : `desde el ${hora.soloFecha(gate.openSince)} a las ${hora.soloHora(gate.openSince)}`)
-    : '';
   const situacion = !gate.person.active ? `${nombre} ya no está activa: solo se puede cerrar con autorización.`
     : gate.stale ? 'Su entrada es muy antigua: solo se puede cerrar con autorización.'
       : `${nombre} sigue con la entrada abierta ${desde}`;
@@ -126,9 +152,7 @@ export function AvisoDelCierre({ estado, autorizacion, onAutorizar, onQuitarAuto
           <Button minH="52px" variant="outline" onClick={() => setHoja('autorizar')}>Cerrar sin la salida de {nombre}</Button>
         )}
       </HStack>
-      <ClockPinSheet open={hoja === 'pin'} person={gate.person} kind="out" onClose={() => setHoja(null)}
-        onDone={(r) => { setHoja(null); setSalida(r.at); onActualizar(); }}
-        onStateChanged={() => { setHoja(null); onActualizar(); }} />
+      {hojaDePin}
       <CierreAutorizadoSheet isOpen={hoja === 'autorizar'} nombre={nombre} onVolver={() => setHoja(null)}
         onConfirmar={(reason) => { setHoja(null); onAutorizar(reason); }} />
     </Box>

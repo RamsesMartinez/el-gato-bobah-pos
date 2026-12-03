@@ -203,26 +203,76 @@ func TestExplainCashGateFollowsTheGate(t *testing.T) {
 // puerta lo permite, y nunca un argumento que el servidor le va a negar.
 func TestCashAttendanceAgentStep(t *testing.T) {
 	cases := []struct {
-		name                string
-		stage               string
-		ready, canAuthorize bool
-		has, hasNot         string
+		name                      string
+		stage                     string
+		ready, canAuthorize, warn bool
+		has, hasNot               string
 	}{
-		{"sin bloqueo no dice nada", CashStageClose, true, false, "", "cash_session_close"},
-		{"abrir: la entrada no se marca por aquí", CashStageOpen, false, false, "PIN en la caja", "authorized_close_reason"},
-		{"cerrar pudiendo autorizar: herramienta y argumento", CashStageClose, false, true, "cash_session_close con authorized_close_reason", "PIN"},
-		{"cerrar sin poder: no ofrece el argumento", CashStageClose, false, false, "pide el cierre", "authorized_close_reason"},
+		{"sin bloqueo no dice nada", CashStageClose, true, false, false, "", "cash_session_close"},
+		{"abrir: la entrada no se marca por aquí", CashStageOpen, false, false, false, "PIN en la caja", "authorized_close_reason"},
+		{"cerrar pudiendo autorizar: herramienta y argumento", CashStageClose, false, true, false, "cash_session_close con authorized_close_reason", "PIN"},
+		{"cerrar sin poder: no ofrece el argumento", CashStageClose, false, false, false, "pide el cierre", "authorized_close_reason"},
 		// Cuando nadie tiene el permiso, los pasos ya lo dicen: remitir a «las que se nombran» contradice.
-		{"cerrar sin poder: no remite a una lista que puede venir vacía", CashStageClose, false, false, "pide el cierre", "se nombran"},
+		// Spec 101: en «avisar» la puerta deja pasar (ready) pero el agente tiene que saber que cierra
+		// sin el argumento y que la salida no se marca por aquí.
+		{"avisar: se cierra sin el argumento", CashStageClose, true, false, true, "cash_session_close sin authorized_close_reason", "pide el cierre"},
+		{"cerrar sin poder: no remite a una lista que puede venir vacía", CashStageClose, false, false, false, "pide el cierre", "se nombran"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := CashAttendanceAgentStep(c.stage, c.ready, c.canAuthorize)
+			got := CashAttendanceAgentStep(c.stage, c.ready, c.canAuthorize, c.warn)
 			if c.has == "" && got != "" {
 				t.Fatalf("sin bloqueo dice %q", got)
 			}
 			if !strings.Contains(got, c.has) || (c.hasNot != "" && strings.Contains(got, c.hasNot)) {
 				t.Fatalf("paso = %q; quiere %q y no %q", got, c.has, c.hasNot)
+			}
+		})
+	}
+}
+
+// Spec 101: en «avisar» el cierre pasa y el aviso no puede repetir los pasos del bloqueo: nada de
+// autorizadores ni de «primero hay que resolverlo». El porqué es el mismo de hoy; el paso dice que se
+// puede cerrar y qué pasa con la entrada según el caso.
+func TestExplainCashGateInWarnMode(t *testing.T) {
+	now, since := helpCtx()
+	ana := CashPerson{ID: 12, Name: "Ana", Active: true}
+	gina := CashPerson{ID: 20, Name: "Gina", Active: true}
+	inside := CashAttendance{Enabled: true, Tracks: true, Active: true, OpenSince: since(7 * time.Hour)}
+	old := CashAttendance{Enabled: true, Tracks: true, Active: true, OpenSince: since(StaleOpenAfter + time.Minute)}
+	gone := CashAttendance{Enabled: true, Tracks: true, Active: false, OpenSince: since(time.Hour)}
+	cases := []struct {
+		name   string
+		opener CashPerson
+		a      CashAttendance
+		closer int64
+		reason string
+		step   string
+	}{
+		{"otra persona activa", ana, inside, gina.ID, "Ana abrió esta caja y no ha marcado su salida.", "Ana marca su salida con su PIN cuando termine su turno."},
+		{"quien abrió es quien cierra", gina, inside, gina.ID, "Abriste esta caja y no has marcado tu salida.", "Marca tu salida con tu PIN cuando termines tu turno."},
+		{"dada de baja", CashPerson{ID: 12, Name: "Ana"}, gone, gina.ID, "Ana abrió esta caja y no ha marcado su salida.", "Ana ya no está en el personal activo: su entrada se corrige en Asistencia."},
+		{"entrada de más de 16 h", ana, old, gina.ID, "Ana abrió esta caja y no ha marcado su salida. Su entrada es de hace más de 16 horas.",
+			"Su entrada es de hace más de 16 horas: al checar quedará «sin salida», o se corrige en Asistencia."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			g := CashCloseGate(CashCloseInput{Mode: CashCloseWarn, Opener: c.a, OpenerID: c.opener.ID, OpenerName: c.opener.Name,
+				CloserID: c.closer, Perms: []Permission{PermCashCloseWithoutClockOut}}, now)
+			h := ExplainCashGate(CashGateHelpInput{Stage: CashStageClose, Gate: g, Person: c.opener, Viewer: c.closer,
+				Authorizers: []CashPerson{{ID: 99, Name: "Beto", Active: true}}})
+			if h.Reason != c.reason {
+				t.Fatalf("reason = %q; quiere %q", h.Reason, c.reason)
+			}
+			want := []string{"Puedes cerrar la caja.", c.step}
+			if !slices.Equal(h.Steps, want) {
+				t.Fatalf("steps = %q; quiere %q", h.Steps, want)
+			}
+			if len(h.Authorizers) != 0 {
+				t.Fatalf("en «avisar» no se nombra a quién pedirle nada: %q", h.Authorizers)
+			}
+			if all := joined(h); strings.Contains(all, "resolver") || strings.Contains(all, "sin su salida") || strings.Contains(all, "sin tu salida") {
+				t.Fatalf("el aviso repite el bloqueo: %q", all)
 			}
 		})
 	}

@@ -232,11 +232,24 @@ func (s *cashDeps) closeAttendance(ctx context.Context, q *db.Queries, sess db.R
 	if err != nil {
 		return err
 	}
-	decision, err := domain.CashCloseAttendance(domain.CashCloseInput{Opener: opener.Attendance,
-		OpenerID: sess.OpenedBy, OpenerName: opener.Name, CloserID: userID, Perms: cmd.Perms,
-		AuthorizedReason: cmd.AuthorizedReason}, s.now())
-	if err != nil || !decision.Authorized {
+	// Sin candado: un cambio del ajuste que confirma a media transacción no mueve este cierre, que
+	// se decide con el modo leído y lo deja en el evento (spec 101).
+	mode, err := q.GetCashCloseOpenerMode(ctx)
+	if err != nil {
 		return err
+	}
+	now := s.now()
+	decision, err := domain.CashCloseAttendance(domain.CashCloseInput{Mode: domain.CashCloseMode(mode), Opener: opener.Attendance,
+		OpenerID: sess.OpenedBy, OpenerName: opener.Name, CloserID: userID, Perms: cmd.Perms,
+		AuthorizedReason: cmd.AuthorizedReason}, now)
+	if err != nil {
+		return err
+	}
+	if decision.Warned {
+		return s.recordWarnedClose(ctx, q, sess, userID, opener, mode, decision, now)
+	}
+	if !decision.Authorized {
+		return nil
 	}
 	// Exactamente una fila. Con 0, otro cierre autorizado (de otra caja de la misma persona) la marcó
 	// entre la lectura y este update: el `for share` no choca consigo mismo. No queda evento de algo
@@ -257,6 +270,26 @@ func (s *cashDeps) closeAttendance(ctx context.Context, q *db.Queries, sess db.R
 		ActorKind: domain.ActorUser, ActorUserID: &actor, SubjectUserID: &subject,
 		EntityType: "register_session", EntityID: sess.ID, BranchID: &branch,
 		After: map[string]any{"entryId": opener.EntryID, "reason": decision.Reason}})
+}
+
+// recordWarnedClose deja en la bitácora que se cerró con la entrada de quien abrió abierta (spec
+// 101, modo «avisar»). La entrada NO se toca: quien abrió marca su salida con su hora real, o
+// checar la deja «sin salida» a las 16 h. Con el mismo `q`: si el cierre falla después, no queda.
+func (s *cashDeps) recordWarnedClose(ctx context.Context, q *db.Queries, sess db.RegisterSession, userID int64,
+	opener cashPerson, mode string, d domain.CashCloseDecision, now time.Time) error {
+	branch, err := q.GetRegisterSessionBranch(ctx, sess.ID)
+	if err != nil {
+		return err
+	}
+	since := *opener.Attendance.OpenSince
+	after := map[string]any{"entryId": opener.EntryID, "openSince": since, "stale": domain.IsStaleOpen(since, now), "openerClockOutMode": mode}
+	if d.Reason != "" {
+		after["reason"] = d.Reason
+	}
+	actor, subject := userID, sess.OpenedBy
+	return recordAudit(ctx, q, domain.AuditEvent{Action: domain.AuditCashClosedWithOpenerClockedIn,
+		ActorKind: domain.ActorUser, ActorUserID: &actor, SubjectUserID: &subject,
+		EntityType: "register_session", EntityID: sess.ID, BranchID: &branch, After: after})
 }
 
 // conteosDelTurno lee el desglose de los dos momentos, para el turno abierto y para el corte

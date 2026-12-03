@@ -23,6 +23,7 @@ func TestMCPCashAttendanceSaysHowToUnblock(t *testing.T) {
 	w := newMCPWorld(t)
 	ctx := context.Background()
 	enableAttendance(t, w.owner, w.company, true)
+	setCloseMode(t, w.owner, w.company, domain.CashCloseBlock)
 	person := func(username, role string) int64 {
 		t.Helper()
 		id := makeUserIn(t, w.owner, w.company, username, role)
@@ -121,6 +122,33 @@ func TestMCPCashAttendanceSaysHowToUnblock(t *testing.T) {
 			"opening_cash": "500.00", "manual_reason": "contado a mano"}, "abrir-sin-entrada-2"))
 		if !res.isError || !strings.Contains(res.text, "Marca tu entrada con tu PIN") || !strings.Contains(res.text, "«Lleva asistencia»") {
 			t.Fatalf("rechazo de abrir: %s", res.text)
+		}
+	})
+
+	// Spec 101: con la empresa en «avisar», la consulta sigue diciendo quién no ha marcado su salida,
+	// pero el agente cierra sin authorized_close_reason y la entrada no se toca.
+	t.Run("en «avisar» se cierra sin el motivo", func(t *testing.T) {
+		setCloseMode(t, w.owner, w.company, domain.CashCloseWarn)
+		tok := w.token(t, w.company, caro, read)
+		res := callTool(t, w.router, tok, "cash_session_attendance", reg)
+		for _, want := range []string{"Test claude-finanzas abrió esta caja y no ha marcado su salida", `"warning":true`,
+			"cash_session_close sin authorized_close_reason"} {
+			if res.isError || !strings.Contains(res.text, want) {
+				t.Fatalf("falta %q en: %s", want, res.text)
+			}
+		}
+		tok = w.token(t, w.company, caro, "write:cash")
+		res = callTool(t, w.router, tok, "cash_session_close", applyArgs(map[string]any{"register_id": register,
+			"counted_cash": "1000.00", "manual_reason": "contado a mano", "tips_decision": "quedan_en_caja",
+			"declared": allDeclaredZero(t, w)}, "cerrar-avisando-1"))
+		if res.isError {
+			t.Fatalf("en «avisar» el cierre por el MCP tiene que pasar: %s", res.text)
+		}
+		if n := scalar(t, w, `select count(*) from attendance_entries where user_id = $1 and status = 'open'`, servicio); n != 1 {
+			t.Fatal("el cierre tocó la entrada de quien abrió")
+		}
+		if n := scalar(t, w, `select count(*) from audit_events where action = 'cash.closed_with_opener_clocked_in' and subject_user_id = $1`, servicio); n != 1 {
+			t.Fatalf("%d avisos en la bitácora; quiere 1", n)
 		}
 	})
 }

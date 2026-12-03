@@ -883,7 +883,7 @@ func registerCash() {
 		out := forAgent(body)
 		var v app.CashAttendanceView
 		if m, ok := out.(map[string]any); ok && json.Unmarshal(body, &v) == nil {
-			if step := domain.CashAttendanceAgentStep(v.Stage, v.Ready || !v.Applies, v.CanAuthorize); step != "" {
+			if step := domain.CashAttendanceAgentStep(v.Stage, v.Ready || !v.Applies, v.CanAuthorize, v.Warning); step != "" {
 				m["with_this_connection"] = step
 			}
 		}
@@ -1042,7 +1042,7 @@ func explainCashAttendanceRejection(s *mcpSession, ctx context.Context, tool str
 		parts[0] = v.Reason
 	}
 	parts = append(parts, v.NextSteps...)
-	parts = append(parts, domain.CashAttendanceAgentStep(v.Stage, v.Ready, v.CanAuthorize))
+	parts = append(parts, domain.CashAttendanceAgentStep(v.Stage, v.Ready, v.CanAuthorize, v.Warning))
 	return strings.Join(parts, " ")
 }
 

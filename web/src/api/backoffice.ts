@@ -251,6 +251,10 @@ export interface CashAttendanceGate {
   nextSteps?: string[];
   // Quiénes pueden cerrar sin la salida de quien abrió, cuando quien está en sesión no puede.
   authorizers?: string[];
+  // Lo que hace la empresa al cerrar si quien abrió no marcó su salida (spec 101), y si este cierre
+  // pasa con aviso (`ready` y `warning`). Opcionales: la API anterior no los trae.
+  mode?: 'warn' | 'block';
+  warning?: boolean;
 }
 
 export interface CashSession {
@@ -1197,7 +1201,11 @@ export const backofficeApi = {
   setCardCountMode: (branchId: number, mode: 'auto' | 'per_terminal') =>
     api.put<null>(`/branches/${branchId}/card-count-mode`, { mode }),
   // Tolerancia de diferencia de la empresa (#290, fase 4).
-  cashCloseSettings: () => api.get<{ tolerance: string }>('/settings/cash-close'),
+  // openerClockOutMode: qué hace el cierre si quien abrió no marcó su salida (spec 101). Opcional:
+  // la API anterior no lo trae durante una subida.
+  cashCloseSettings: () => api.get<{ tolerance: string; openerClockOutMode?: 'warn' | 'block' }>('/settings/cash-close'),
+  setCashCloseOpenerMode: (mode: 'warn' | 'block') =>
+    api.put<{ openerClockOutMode: 'warn' | 'block' }>('/settings/cash-close/opener-clock-out', { mode }),
   setCashCloseSettings: (tolerance: string) => api.put<{ tolerance: string }>('/settings/cash-close', { tolerance }),
   // Corregir un corte cerrado y revertir una corrección (#290, fase 3).
   adjustCashSession: (sessionId: number, input: AdjustmentInput) =>

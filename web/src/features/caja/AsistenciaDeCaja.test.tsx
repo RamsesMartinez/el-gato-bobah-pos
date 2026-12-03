@@ -180,6 +180,28 @@ describe('el cierre', () => {
     expect(screen.getByText('Si ya se fue, pueden cerrarla sin su salida: A, B, C, D, E y 2 más.')).toBeInTheDocument();
   });
 
+  // Revisión de la 101: la franja verde de la salida no puede tapar un aviso que volvió a quedar
+  // pendiente (otra entrada en otra tableta): quien cierra se quedaba sin «Cerrar sin la salida».
+  test('si después de marcar la salida el cierre vuelve a esperar, el aviso regresa', async () => {
+    clock.mockResolvedValue({ kind: 'out', at: '2026-10-31T04:04:00Z' });
+    const { rerender } = cierre({ gate: dentro({ canAuthorize: true }), failed: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar salida de Ana' }));
+    expect(await screen.findByText('Marcar salida · Ana')).toBeInTheDocument();
+    typePin('4821');
+    fireEvent.click(screen.getByRole('button', { name: 'Salida' }));
+    await waitFor(() => expect(clock).toHaveBeenCalled());
+    const qc = new QueryClient();
+    rerender(<QueryClientProvider client={qc}><Provider>
+      {ui({ gate: dentro({ ready: true, openSince: undefined }), failed: false })}
+    </Provider></QueryClientProvider>);
+    expect(await screen.findByText(/Salida de Ana marcada/)).toBeInTheDocument();
+    rerender(<QueryClientProvider client={qc}><Provider>
+      {ui({ gate: dentro({ canAuthorize: true }), failed: false })}
+    </Provider></QueryClientProvider>);
+    expect(await screen.findByRole('button', { name: 'Cerrar sin la salida de Ana' })).toBeInTheDocument();
+    expect(screen.queryByText(/Salida de Ana marcada/)).toBeNull();
+  });
+
   test('tras marcar la salida, el pendiente se resuelve y arriba queda la franja de la salida', async () => {
     clock.mockResolvedValue({ kind: 'out', at: '2026-10-31T04:04:00Z' });
     const onActualizar = vi.fn();
@@ -227,5 +249,72 @@ describe('el cierre', () => {
     cierre({ gate: dentro({ applies: false, ready: true }), failed: false });
     expect(screen.getByText(BLOQUE)).toBeInTheDocument();
     expect(screen.queryByText(/marcado su salida|Salida de|aviso de arriba/)).not.toBeInTheDocument();
+  });
+});
+
+// Spec 101: en «avisar» el aviso no bloquea. Dice quién no ha marcado su salida y los pasos que
+// manda el servidor (que ya distinguen dada de baja, más de 16 h y «tú»), sin pedir resolverlo.
+describe('el cierre en «avisar»', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-30T13:00:00-06:00'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const aviso = (o: Partial<CashAttendanceGate>) => gate({
+    stage: 'close', ready: true, warning: true, mode: 'warn', isSelf: false,
+    openSince: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    reason: 'Ana abrió esta caja y no ha marcado su salida.',
+    nextSteps: ['Puedes cerrar la caja.', 'Ana marca su salida con su PIN cuando termine su turno.'], authorizers: [], ...o,
+  });
+  const pintar = (g: CashAttendanceGate) => wrap(<>
+    <AvisoDelCierre estado={{ gate: g, failed: false }} autorizacion={null} onAutorizar={vi.fn()}
+      onQuitarAutorizacion={vi.fn()} onActualizar={vi.fn()} />
+    <p data-testid="pendiente-asistencia">{asistenciaDelCierre({ gate: g, failed: false }, null)}</p>
+  </>);
+
+  test('avisa sin bloquear: el porqué, desde cuándo, los pasos del servidor y la salida a un toque', () => {
+    pintar(aviso({}));
+    expect(screen.getByText('Ana abrió esta caja y no ha marcado su salida.')).toBeInTheDocument();
+    expect(screen.getByText(/Sigue con la entrada abierta desde las/)).toBeInTheDocument();
+    expect(screen.getByText('Puedes cerrar la caja.')).toBeInTheDocument();
+    expect(screen.getByText('Ana marca su salida con su PIN cuando termine su turno.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marcar salida de Ana' })).toBeInTheDocument();
+    expect(screen.queryByText('Para cerrar la caja, primero hay que resolverlo.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Cerrar sin la salida/ })).toBeNull();
+    expect(screen.getByTestId('pendiente-asistencia')).toHaveTextContent('lista');
+  });
+
+  test('una entrada de otro día dice la fecha, no solo la hora', () => {
+    pintar(aviso({ openSince: new Date(Date.now() - 30 * 3600_000).toISOString(), stale: true,
+      nextSteps: ['Puedes cerrar la caja.', 'Su entrada es de hace más de 16 horas: al checar quedará «sin salida», o se corrige en Asistencia.'] }));
+    expect(screen.getByText(/Sigue con la entrada abierta desde el .* a las/)).toBeInTheDocument();
+    // Con más de 16 h checar no cierra esa entrada: no se ofrece el PIN.
+    expect(screen.queryByRole('button', { name: /Marcar salida/ })).toBeNull();
+  });
+
+  test('dada de baja: sin botón de PIN, y el paso del servidor dice dónde se corrige', () => {
+    pintar(aviso({ person: { id: 12, name: 'Ana', active: false },
+      nextSteps: ['Puedes cerrar la caja.', 'Ana ya no está en el personal activo: su entrada se corrige en Asistencia.'] }));
+    expect(screen.getByText(/se corrige en Asistencia/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Marcar salida/ })).toBeNull();
+  });
+
+  test('quien abrió es quien cierra: «Marcar mi salida»', () => {
+    pintar(aviso({ isSelf: true, reason: 'Abriste esta caja y no has marcado tu salida.',
+      nextSteps: ['Puedes cerrar la caja.', 'Marca tu salida con tu PIN cuando termines tu turno.'] }));
+    expect(screen.getByText('Abriste esta caja y no has marcado tu salida.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marcar mi salida' })).toBeInTheDocument();
+  });
+
+  test('marcar la salida desde el aviso deja la franja verde', async () => {
+    clock.mockResolvedValue({ kind: 'out', at: '2026-10-30T18:40:00Z', entryId: 1 });
+    pintar(aviso({}));
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar salida de Ana' }));
+    expect(await screen.findByText('Marcar salida · Ana')).toBeInTheDocument();
+    typePin('4821');
+    fireEvent.click(screen.getByRole('button', { name: 'Salida' }));
+    await waitFor(() => expect(screen.getByText(/Salida de Ana marcada/)).toBeInTheDocument());
+    expect(clock).toHaveBeenCalledWith(12, '4821', 'out');
   });
 });

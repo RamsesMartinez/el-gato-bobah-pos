@@ -7,7 +7,7 @@ const FROM_SERVER = [
   'order.created', 'order.lines_added', 'order.line_removed', 'order.lines_moved', 'order.delivered',
   'order.cancelled', 'order.discount_set', 'order.platform_ref_set', 'payment.charged',
   'payment.voided', 'payment.refunded', 'stock.written_off', 'cash.opened', 'cash.closed',
-  'cash.closed_without_opener_clock_out',
+  'cash.closed_without_opener_clock_out', 'cash.closed_with_opener_clocked_in', 'settings.cash_close_opener_mode',
   'cash.movement', 'cash.movement_corrected', 'expense.created', 'expense.paid', 'expense.cancelled', 'tip.paid_out',
   'expense.received', 'expense.count_changed', 'cash.opening_backdated', 'expense.stock_corrected', 'stock.counted', 'settings.costing_method',
   'waste.recorded', 'waste.approved', 'waste.rejected', 'waste.undone', 'settings.waste_threshold',
@@ -108,4 +108,21 @@ test('los eventos de roles van en el grupo de Asistencia, como en el servidor', 
 test('el cambio de dónde se vende se lee en palabras de quien opera', () => {
   expect(summarizeEvent('product.sales_changed', { counter: true, web: true, allowOversell: true }, { counter: false, web: true, allowOversell: false }))
     .toBe('Se vende en: Mostrador · Web → Web · Vender sin existencia: sí → no');
+});
+
+// Spec 101: el cambio del ajuste se lee con las palabras de la pantalla, no con «warn».
+test('el modo del cierre se resume en español', () => {
+  expect(summarizeChange({ openerClockOutMode: 'warn' }, { openerClockOutMode: 'block' }))
+    .toBe('Si quien abrió no marcó su salida: Avisar → Bloquear');
+});
+
+// Un cierre con aviso no es un cambio de ajuste: no dice «Avisar», dice desde cuándo seguía la
+// entrada abierta y el motivo si un cliente anterior lo mandó.
+test('el cierre con aviso dice desde cuándo, no el modo', () => {
+  const txt = summarizeEvent('cash.closed_with_opener_clocked_in', null,
+    { openerClockOutMode: 'warn', openSince: '2026-12-02T15:18:00Z', stale: true, reason: 'Se fue' });
+  expect(txt).not.toContain('Avisar');
+  expect(txt).toContain('Entrada abierta desde');
+  expect(txt).toContain('más de 16 horas');
+  expect(txt).toContain('Motivo: Se fue');
 });
