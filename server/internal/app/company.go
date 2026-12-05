@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -65,4 +66,48 @@ func (s *CompanyService) Update(ctx context.Context, companyID int64, name, slug
 		return domain.Company{}, err
 	}
 	return domain.Company{ID: co.ID, Slug: co.Slug, Name: co.Name, IsActive: co.IsActive}, nil
+}
+
+// BranchCodeView es una sucursal con su código, como la muestra Ajustes del negocio.
+type BranchCodeView struct {
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Code           string `json:"code"`
+	IsHeadquarters bool   `json:"isHeadquarters"`
+	IsActive       bool   `json:"isActive"`
+}
+
+// BranchCodes lista las sucursales de la empresa de la sesión con su código (spec 104).
+func (s *CompanyService) BranchCodes(ctx context.Context) ([]BranchCodeView, error) {
+	rows, err := s.store.QC(ctx).ListBranchCodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BranchCodeView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, BranchCodeView{ID: r.ID, Name: r.Name, Code: r.Code, IsHeadquarters: r.IsHeadquarters, IsActive: r.IsActive})
+	}
+	return out, nil
+}
+
+// SetBranchCode cambia el código de una sucursal. La forma la valida el dominio antes de tocar la
+// base (el check de la 0136 es la red de abajo); otra sucursal de la empresa con el mismo código es
+// un conflicto, y una sucursal ajena «no existe» (RLS).
+func (s *CompanyService) SetBranchCode(ctx context.Context, branchID int64, code string) (BranchCodeView, error) {
+	c, err := domain.ValidBranchCode(code)
+	if err != nil {
+		return BranchCodeView{}, err
+	}
+	row, err := s.store.QC(ctx).SetBranchCode(ctx, db.SetBranchCodeParams{ID: branchID, Code: c})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return BranchCodeView{}, domain.ErrNotFound
+		case errors.As(err, &pgErr) && pgErr.Code == "23505":
+			return BranchCodeView{}, fmt.Errorf("%w: otra sucursal ya usa el código %s", domain.ErrConflict, c)
+		}
+		return BranchCodeView{}, err
+	}
+	return BranchCodeView{ID: row.ID, Code: row.Code}, nil
 }

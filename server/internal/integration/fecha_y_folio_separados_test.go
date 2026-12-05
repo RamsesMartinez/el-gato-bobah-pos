@@ -412,9 +412,8 @@ func TestLaMigracionDelFolioSeRevierteYSeReaplica(t *testing.T) {
 	efectivo := paymentMethodID(t, st, "Efectivo")
 	sess := abrirCajaPrincipal(t, st, cajero)
 	svc := app.NewOrdersService(st, clock)
-	var ultimo int
 	for range 3 {
-		o, err := crearYCobrar(t, ctx, svc, app.CreateOrderCmd{
+		_, err := crearYCobrar(t, ctx, svc, app.CreateOrderCmd{
 			ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: cajero,
 			Lines:    []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
 			Payments: []app.PaymentInput{{MethodID: efectivo, Amount: decimal.RequireFromString("10")}},
@@ -422,7 +421,6 @@ func TestLaMigracionDelFolioSeRevierteYSeReaplica(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sembrar: %v", err)
 		}
-		ultimo = o.Number
 	}
 
 	// POR GOOSE Y NO EJECUTANDO EL `Down` CRUDO. La 0061 dejó de poder revertirse sola cuando la
@@ -452,6 +450,16 @@ func TestLaMigracionDelFolioSeRevierteYSeReaplica(t *testing.T) {
 	if err := st.Pool.QueryRow(ctx,
 		`select last_number from folio_counters where register_session_id = $1`, sess).Scan(&sembrado); err != nil {
 		t.Fatalf("leer el contador reaplicado: %v", err)
+	}
+	// Desde la spec 104 los pedidos nuevos nacen con número 0; al bajar, el Down de la 0136 les da
+	// número de su turno (1, 2, 3), y ése es el último folio repartido que la semilla tiene que ver.
+	var ultimo int
+	if err := st.Pool.QueryRow(ctx,
+		`select max(daily_number) from orders where register_session_id = $1`, sess).Scan(&ultimo); err != nil {
+		t.Fatal(err)
+	}
+	if ultimo != 3 {
+		t.Fatalf("tras bajar y subir, el último número del turno es %d: el Down de la 0136 no renumeró los 3 pedidos", ultimo)
 	}
 	if sembrado != ultimo {
 		t.Errorf("tras reaplicar, el contador quedó en %d y el último folio repartido fue %d: la "+

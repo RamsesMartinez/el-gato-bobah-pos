@@ -186,3 +186,80 @@ func TestOrderBranchCodeIsIsolated(t *testing.T) {
 		}
 	})
 }
+
+// VENTAS ENCUENTRA UN PEDIDO POR SU REFERENCIA (en minúsculas y con espacios), POR LOS 6 DEL FINAL Y
+// UNO ANTERIOR POR SU «#N»; y bajo RLS, en los tres casos donde ya falló, la referencia de otra
+// empresa no aparece.
+func TestSalesFindsAnOrderByReferenceSuffixAndLegacyNumber(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	cajero := makeUser(t, st, "cajero_busca_ref", "cajero")
+	prod := makeProduct(t, st, "Café buscado", decimal.RequireFromString("40"), true)
+	abrirCajaPrincipal(t, st, cajero)
+	pedido, err := app.NewOrdersService(st, clock).Create(ctx, app.CreateOrderCmd{
+		ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: cajero,
+		Lines: []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := *pedido.Reference
+	// Un pedido anterior: sin referencia y con su número del turno.
+	var viejo int64
+	if err := st.Pool.QueryRow(ctx, `update orders set reference = null, daily_number = 41
+		where id = (select id from orders where id <> $1 order by id limit 1) returning id`, pedido.ID).Scan(&viejo); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal(err)
+		}
+		copia, err := app.NewOrdersService(st, clock).Create(ctx, app.CreateOrderCmd{
+			ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: cajero,
+			Lines: []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		viejo = copia.ID
+		if _, err := st.Pool.Exec(ctx, `update orders set reference = null, daily_number = 41 where id = $1`, viejo); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	buscar := func(st *store.Store, ctx context.Context, q string) []int64 {
+		t.Helper()
+		f := filtroDePrueba()
+		f.Folio = q
+		page, err := app.NewSalesService(st, clock).List(ctx, f)
+		if err != nil {
+			t.Fatalf("buscar %q: %v", q, err)
+		}
+		ids := []int64{}
+		for _, it := range page.Items {
+			ids = append(ids, it.ID)
+		}
+		return ids
+	}
+	for _, q := range []string{ref, " " + strings.ToLower(ref) + " ", strings.ToLower(ref[12:])} {
+		if ids := buscar(st, ctx, q); len(ids) != 1 || ids[0] != pedido.ID {
+			t.Errorf("buscar %q dio %v; quiere solo el pedido %d", q, ids, pedido.ID)
+		}
+	}
+	if ids := buscar(st, ctx, "#41"); len(ids) != 1 || ids[0] != viejo {
+		t.Errorf("buscar #41 dio %v; quiere el pedido anterior %d", ids, viejo)
+	}
+
+	other := makeCompany(t, st, "empresa-busca-otra")
+	inTheThreeCases(t, defaultCompanyID, other, func(t *testing.T, st *store.Store, ctx context.Context) {
+		for _, q := range []string{ref, ref[12:], "#41"} {
+			f := filtroDePrueba()
+			f.Folio = q
+			page, err := app.NewSalesService(st, clock).List(ctx, f)
+			if err != nil {
+				t.Fatalf("buscar %q: %v", q, err)
+			}
+			if len(page.Items) != 0 {
+				t.Fatalf("buscar %q desde otra sesión devolvió %d pedidos de la empresa dueña", q, len(page.Items))
+			}
+		}
+	})
+}
