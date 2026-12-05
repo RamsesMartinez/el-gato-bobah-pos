@@ -172,8 +172,8 @@ test.describe('F — el control de rango en la tableta', () => {
   test('F9 · los controles del rango miden al menos 44 px', async ({ page }) => {
     await entrar(page, '/ventas');
 
-    for (const nombre of ['Hoy', 'Ayer', 'Semana', 'Mes', 'Rango']) {
-      const caja = await page.getByRole('button', { name: nombre }).boundingBox();
+    for (const nombre of ['Ver el mes anterior', 'Ver el mes siguiente', 'Hoy', 'Ayer', 'Semana', 'Rango']) {
+      const caja = await page.getByRole('button', { name: nombre, exact: true }).boundingBox();
       expect(caja?.height ?? 0, `el chip "${nombre}" mide ${caja?.height} px`).toBeGreaterThanOrEqual(44);
     }
     await page.getByRole('button', { name: 'Rango' }).click();

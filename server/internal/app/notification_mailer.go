@@ -40,10 +40,9 @@ func NewNotificationMailer(st *store.Store, now func() time.Time, send SendMail,
 
 // envelope es un correo listo para mandar a cada destinatario, con lo que se marca al confirmar.
 type envelope struct {
-	sendID  int64
-	ids     []int64
-	subject string
-	bodies  map[string]string // destinatario → HTML
+	sendID int64
+	ids    []int64
+	bodies map[string]mailtpl.Message // destinatario → correo
 }
 
 var (
@@ -134,7 +133,8 @@ func (m *NotificationMailer) windowJob(ctx context.Context, q *db.Queries, w tim
 		return nil, q.FinishNotificationSend(ctx, db.FinishNotificationSendParams{ID: sendID, Status: "empty"})
 	}
 	period := fmt.Sprintf("%s · %s a %s", fechaES(w.In(loc)), w.In(loc).Format("15:04"), w.Add(5*time.Minute).In(loc).Format("15:04"))
-	bodies, err := m.bodies(ctx, q, items, period, false)
+	subject := fmt.Sprintf("Avisos de inventario: %d %s", len(items), plural(len(items), "nuevo", "nuevos"))
+	bodies, err := m.bodies(ctx, q, items, stockMail{subject: subject, period: period, withBuy: true})
 	if err != nil {
 		return nil, err
 	}
@@ -146,8 +146,7 @@ func (m *NotificationMailer) windowJob(ctx context.Context, q *db.Queries, w tim
 		}
 		return nil, q.FinishNotificationSend(ctx, db.FinishNotificationSendParams{ID: sendID, Status: "empty"})
 	}
-	subject := fmt.Sprintf("Avisos de inventario: %d %s", len(items), plural(len(items), "nuevo", "nuevos"))
-	return &envelope{sendID: sendID, ids: keep, subject: subject, bodies: bodies}, nil
+	return &envelope{sendID: sendID, ids: keep, bodies: bodies}, nil
 }
 
 // SendMorning manda el resumen de la mañana una vez por día (fecha del negocio) a partir de su hora.
@@ -195,15 +194,16 @@ func (m *NotificationMailer) SendMorning(ctx context.Context, company int64) err
 		if len(items) == 0 {
 			return q.FinishNotificationSend(ctx, db.FinishNotificationSendParams{ID: claimed[0], Status: "empty"})
 		}
-		bodies, err := m.bodies(ctx, q, items, fechaES(now.In(loc))+" · resumen de la mañana", true)
+		subject := fmt.Sprintf("Resumen de la mañana: %d %s", len(items), plural(len(items), "aviso abierto", "avisos abiertos"))
+		bodies, err := m.bodies(ctx, q, items, stockMail{subject: subject, period: fechaES(now.In(loc)) + " · resumen de la mañana",
+			morning: true, withBuy: true})
 		if err != nil {
 			return err
 		}
 		if len(bodies) == 0 {
 			return q.FinishNotificationSend(ctx, db.FinishNotificationSendParams{ID: claimed[0], Status: "empty"})
 		}
-		jobs = append(jobs, envelope{sendID: claimed[0], subject: fmt.Sprintf("Resumen de la mañana: %d %s", len(items),
-			plural(len(items), "aviso abierto", "avisos abiertos")), bodies: bodies})
+		jobs = append(jobs, envelope{sendID: claimed[0], bodies: bodies})
 		return nil
 	})
 	if err != nil {
@@ -221,8 +221,8 @@ func (m *NotificationMailer) deliver(ctx context.Context, company int64, jobs []
 		// quien ya lo recibió.
 		var failed error
 		sent := 0
-		for to, html := range j.bodies {
-			if err := m.send([]string{to}, j.subject, html); err != nil {
+		for to, msg := range j.bodies {
+			if err := m.send([]string{to}, msg); err != nil {
 				failed = err
 				continue
 			}
@@ -267,26 +267,30 @@ type mailItem struct {
 	needsCount  bool
 }
 
-// bodies arma el HTML de cada destinatario con los tipos de aviso que recibe; quien no recibe nada de
+// stockMail dice qué correo de avisos se arma: el automático (bloque o mañana) o un reenvío.
+type stockMail struct {
+	subject, period string
+	morning         bool
+	// withBuy agrega «qué comprar», que sale de las existencias de HOY: un reenvío de un día pasado
+	// no lo lleva, porque diría lo que conviene comprar hoy como si fuera de aquel día.
+	withBuy bool
+	// to, si no está vacío, es el único destinatario y recibe todos los tipos (reenvío a un correo
+	// escrito); vacío, cada destinatario configurado recibe los tipos que tiene encendidos.
+	to string
+}
+
+// bodies arma el correo de cada destinatario con los tipos de aviso que recibe; quien no recibe nada de
 // lo que hay, no recibe correo. La lista de compra viene de la misma consulta que la pantalla, la del
 // almacén de cada aviso: la de venta le sugería a Bodega comprar según lo que se vende en Local.
-func (m *NotificationMailer) bodies(ctx context.Context, q *db.Queries, items []mailItem, period string, morning bool) (map[string]string, error) {
-	buy, err := buyIndexes(ctx, q, items)
-	if err != nil {
-		return nil, err
+func (m *NotificationMailer) bodies(ctx context.Context, q *db.Queries, items []mailItem, o stockMail) (map[string]mailtpl.Message, error) {
+	buy := map[int64]map[int64]ShoppingLine{}
+	if o.withBuy {
+		var err error
+		if buy, err = buyIndexes(ctx, q, items); err != nil {
+			return nil, err
+		}
 	}
-	name, err := q.BusinessNameForEmail(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stock, err := recipientsFor(ctx, q, "stock")
-	if err != nil {
-		return nil, err
-	}
-	notFound, err := recipientsFor(ctx, q, "not_found")
-	if err != nil {
-		return nil, err
-	}
+	brand := MailBrand(ctx, q)
 	group := func(kinds ...string) []mailtpl.Group {
 		titles := map[string]string{"stock_out": "Se acabó", "stock_low": "Bajo el mínimo", "not_found": "No lo encuentran"}
 		var out []mailtpl.Group
@@ -304,10 +308,13 @@ func (m *NotificationMailer) bodies(ctx context.Context, q *db.Queries, items []
 		}
 		return out
 	}
-	out := map[string]string{}
+	out := map[string]mailtpl.Message{}
 	footer := "Te llega porque recibes los avisos de inventario; quién recibe se cambia en Almacén › Avisos. " +
 		"Este correo junta lo nuevo de 5 minutos y el mismo artículo no se repite en 12 horas."
-	if morning {
+	switch {
+	case o.to != "":
+		footer = "Te llega porque alguien de " + brand.Name + " lo reenvió a este correo desde el sistema."
+	case o.morning:
 		footer = "Te llega porque recibes los avisos de inventario; quién recibe y a qué hora llega este resumen se " +
 			"cambia en Almacén › Avisos. Trae todo lo que sigue abierto esta mañana."
 	}
@@ -320,25 +327,35 @@ func (m *NotificationMailer) bodies(ctx context.Context, q *db.Queries, items []
 			n += len(g.Items)
 		}
 		title := fmt.Sprintf("%d %s", n, plural(n, "aviso nuevo", "avisos nuevos"))
-		if morning {
+		if o.morning {
 			title = fmt.Sprintf("%d %s", n, plural(n, "aviso abierto", "avisos abiertos"))
 		}
-		html, err := mailtpl.RenderStock(mailtpl.StockEmail{BusinessName: name, Period: period, Title: title,
-			Subtitle: "Lo que se acabó o está por acabarse, con cuánto conviene comprar", LogoURL: m.baseURL + "/logo192.png",
-			OpenURL: m.baseURL + "/almacen?tab=compra", Groups: groups,
-			Footer: footer})
+		msg, err := mailtpl.RenderStock(mailtpl.StockEmail{Brand: brand, Subject: o.subject, Title: title, Period: o.period,
+			HeroLabel: "Avisos", OpenURL: m.baseURL + "/almacen?tab=compra", Groups: groups, Footer: footer})
 		if err != nil {
 			return err
 		}
-		out[to] = html
+		out[to] = msg
 		return nil
 	}
 	targets := map[string][]string{}
-	for _, e := range stock {
-		targets[e] = append(targets[e], "stock_out", "stock_low")
-	}
-	for _, e := range notFound {
-		targets[e] = append(targets[e], "not_found")
+	if o.to != "" {
+		targets[o.to] = []string{"stock_out", "stock_low", "not_found"}
+	} else {
+		stock, err := recipientsFor(ctx, q, "stock")
+		if err != nil {
+			return nil, err
+		}
+		notFound, err := recipientsFor(ctx, q, "not_found")
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range stock {
+			targets[e] = append(targets[e], "stock_out", "stock_low")
+		}
+		for _, e := range notFound {
+			targets[e] = append(targets[e], "not_found")
+		}
 	}
 	for to, kinds := range targets {
 		if err := render(to, group(kinds...)); err != nil {
@@ -479,14 +496,14 @@ var ErrMailDisabled = errors.New("el correo no está configurado en este servido
 
 // MailSender adapta el envío de un correo a la vez al de una lista. Con el correo apagado responde
 // ErrMailDisabled, que la API sabe decir; cualquier otro error era un 500.
-func MailSender(enabled func() bool, send func(to, subject, body string) error) func([]string, string, string) error {
-	return func(to []string, subject, body string) error {
+func MailSender(enabled func() bool, send func(to string, m mailtpl.Message) error) SendMail {
+	return func(to []string, m mailtpl.Message) error {
 		if !enabled() {
 			return ErrMailDisabled
 		}
 		var errs []error
 		for _, dest := range to {
-			errs = append(errs, send(dest, subject, body))
+			errs = append(errs, send(dest, m))
 		}
 		return errors.Join(errs...)
 	}
@@ -495,7 +512,8 @@ func MailSender(enabled func() bool, send func(to, subject, body string) error) 
 // SendShoppingListTo manda la lista de compra de hoy al correo de quien la pide («Enviarme por
 // correo»). Devuelve a dónde la mandó.
 func (m *NotificationMailer) SendShoppingListTo(ctx context.Context, company, user int64) (string, error) {
-	var to, html string
+	var to string
+	var msg mailtpl.Message
 	err := m.store.WithTenant(ctx, company, func(q *db.Queries) error {
 		u, err := q.GetUserByID(ctx, user)
 		if err != nil {
@@ -512,10 +530,6 @@ func (m *NotificationMailer) SendShoppingListTo(ctx context.Context, company, us
 			return err
 		}
 		whs, err := q.ListWarehouseNames(ctx)
-		if err != nil {
-			return err
-		}
-		name, err := q.BusinessNameForEmail(ctx)
 		if err != nil {
 			return err
 		}
@@ -546,16 +560,16 @@ func (m *NotificationMailer) SendShoppingListTo(ctx context.Context, company, us
 			gs = append(gs, *groups[k])
 		}
 		loc := businessLocation(ctx, q)
-		html, err = mailtpl.RenderStock(mailtpl.StockEmail{BusinessName: name, Period: fechaES(m.now().In(loc)) + " · lista de compra",
-			Title:    fmt.Sprintf("%d %s por comprar", len(lines), plural(len(lines), "cosa", "cosas")),
-			Subtitle: "Agrupada por dónde se compra, con cuánto conviene comprar y por qué", LogoURL: m.baseURL + "/logo192.png",
+		msg, err = mailtpl.RenderStock(mailtpl.StockEmail{Brand: MailBrand(ctx, q), Subject: "Lista de compra",
+			Period: fechaES(m.now().In(loc)) + " · agrupada por dónde se compra",
+			Title:  fmt.Sprintf("%d %s por comprar", len(lines), plural(len(lines), "cosa", "cosas")), HeroLabel: "Por comprar",
 			OpenURL: m.baseURL + "/almacen?tab=compra", Groups: gs, Footer: "La pediste desde Almacén › Lista de compra."})
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
-	if err := m.send([]string{to}, "Lista de compra", html); err != nil {
+	if err := m.send([]string{to}, msg); err != nil {
 		return "", err
 	}
 	return to, nil

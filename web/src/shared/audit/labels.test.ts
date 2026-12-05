@@ -29,6 +29,7 @@ const FROM_SERVER = [
   'role.created', 'role.renamed', 'role.permissions_changed', 'role.reset', 'role.deactivated',
   'role.reactivated', 'role.deleted', 'user.role_changed',
   'api_token.created', 'api_token.revoked', 'mcp.tool_called',
+  'report.resent',
 ];
 
 test('cada acción del servidor tiene etiqueta en español', () => {
@@ -125,4 +126,13 @@ test('el cierre con aviso dice desde cuándo, no el modo', () => {
   expect(txt).toContain('Entrada abierta desde');
   expect(txt).toContain('más de 16 horas');
   expect(txt).toContain('Motivo: Se fue');
+});
+
+// El reenvío de un reporte dice qué, de qué día y a quién (spec 103), y va con caja.
+test('el reenvío de un reporte se lee en palabras de quien opera', () => {
+  expect(auditGroupOf('report.resent')).toBe('cash');
+  expect(summarizeEvent('report.resent', null, { report: 'daily_close', date: '2026-11-28', requestedTo: ['a@ejemplo.mx', 'b@ejemplo.mx'] }))
+    .toBe('Resumen del cierre del 28 nov 2026 · a a@ejemplo.mx y b@ejemplo.mx');
+  expect(summarizeEvent('report.resent', null, { report: 'stock_alerts', date: '2026-11-03', requestedTo: ['c@ejemplo.mx'] }))
+    .toBe('Avisos de inventario del 3 nov 2026 · a c@ejemplo.mx');
 });

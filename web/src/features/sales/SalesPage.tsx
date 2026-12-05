@@ -7,7 +7,8 @@ import { settlementsApi } from '../../api/settlements';
 import { Page } from '../../components/Page';
 import { Picker, type PickerOption } from '../../components/Picker';
 import { RangoDeFechas } from '../../components/RangoDeFechas';
-import { validarRango } from '../../domain/rangoDeFechas';
+import { textoDelPeriodo, validarRango } from '../../domain/rangoDeFechas';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { SortHead } from '../../components/SortHead';
 import { money } from '../../utils/format';
 import { round2 } from '../../domain/cobro';
@@ -22,7 +23,6 @@ const PRESETS = [
   { id: 'hoy', label: 'Hoy' },
   { id: 'ayer', label: 'Ayer' },
   { id: 'semana', label: 'Semana' },
-  { id: 'mes', label: 'Mes' },
 ];
 
 const OPCIONES_ESTADO: PickerOption[] = ['abierta', 'lista', 'entregada', 'cancelada', 'reembolsada']
@@ -39,9 +39,6 @@ const PAGE_SIZE = 20;
 // y el rastro que ya viven en el tablero, y un tap equivocado en una tabla densa cuesta caro.
 export function SalesPage() {
   const horaNegocio = useHoraDelNegocio();
-  const [preset, setPreset] = useState<SalesPreset>('hoy');
-  const [desde, setDesde] = useState('');
-  const [hasta, setHasta] = useState('');
   const [status, setStatus] = useState('');
   const [serviceType, setServiceType] = useState('');
   const [sort, setSort] = useState<SalesSort>('fecha');
@@ -58,8 +55,12 @@ export function SalesPage() {
   // Las fechas viajan SOLO con el rango libre. El servidor rechaza un `from` que el preset no va a
   // usar, y con razón: aceptarlo en silencio deja pedir "hoy, del 1 al 31 de enero" y contestar hoy
   // con la pantalla viéndose perfecta.
-  const esRango = preset === 'rango';
   const hoyDelNegocio = horaNegocio.diaDelNegocio(new Date());
+  const periodo = usePeriodo(hoyDelNegocio);
+  const { desde, hasta } = periodo;
+  // El mes viaja como rango: el preset 'mes' del servidor solo conoce el mes en curso.
+  const esRango = periodo.preset === 'rango' || periodo.preset === 'mes';
+  const preset = (esRango ? 'rango' : periodo.preset) as SalesPreset;
   const rangoInvalido = esRango ? validarRango(desde, hasta, hoyDelNegocio) : null;
   const filtros = {
     preset, status, serviceType,
@@ -118,12 +119,14 @@ export function SalesPage() {
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const rango = lista.data?.range ?? resumen.data?.range;
 
-  // Avisos de caja solo en «hoy»: hablan de los turnos abiertos, no del periodo elegido.
-  const { data: avisos } = useQuery({ queryKey: ['cash-alerts'], queryFn: () => salesApi.cashAlerts(), enabled: preset === 'hoy' });
+  // Avisos de caja mientras el periodo incluye hoy: hablan de los turnos abiertos, no del periodo
+  // elegido. Solo en «hoy» dejaban de verse al entrar, porque la pantalla abre en el mes.
+  const incluyeHoy = periodo.preset === 'hoy' || periodo.preset === 'semana' || (esRango && hasta === hoyDelNegocio);
+  const { data: avisos } = useQuery({ queryKey: ['cash-alerts'], queryFn: () => salesApi.cashAlerts(), enabled: incluyeHoy });
 
   return (
     <Page fill maxW="1280px">
-      {preset === 'hoy' && avisos && (
+      {incluyeHoy && avisos && (
         <Box mb={2}><AvisosDeCaja tipsPending={avisos.tipsPending} cashOutsWithoutConcept={avisos.cashOutsWithoutConcept} /></Box>
       )}
       {/* Título, periodo y rango en UNA fila: a 600 px de alto cada fila es un renglón de la tabla
@@ -133,18 +136,18 @@ export function SalesPage() {
         <Box flex="1" minW={0}>
         <RangoDeFechas
           presets={PRESETS}
-          preset={preset}
-          onPreset={(id) => cambiar(setPreset)(id as SalesPreset)}
+          preset={periodo.preset}
+          onPreset={cambiar(periodo.setPreset)}
           desde={desde}
           hasta={hasta}
-          onRango={(d, h) => { setDesde(d); setHasta(h); setPage(0); }}
+          onRango={(d, h) => { periodo.setRango(d, h); setPage(0); }}
           hoy={hoyDelNegocio}
         />
         </Box>
         {/* El rango va a la vista: es lo que evita leer una cifra sin saber de qué periodo es. */}
         {rango && (
           <Text fontSize="sm" color="fg.muted">
-            {rango.from === rango.to ? rango.from : `${rango.from} al ${rango.to}`}
+            {textoDelPeriodo(rango.from, rango.to)}
           </Text>
         )}
       </HStack>

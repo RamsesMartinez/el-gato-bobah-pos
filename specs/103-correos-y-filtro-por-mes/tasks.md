@@ -96,23 +96,23 @@ quickstart C.
 
 ### Tests primero
 
-- [ ] T037 [P] [US3] Tests que fallan en web/src/domain/rangoDeFechas.test.ts: `inicioDeMes`, `rangoDelMes` (28/29/30/31 días, febrero bisiesto 2028, mes en curso topado en hoy, cambio de año dic→ene), `mesBloqueado` (futuros), `mesAnterior`/`mesSiguiente`, `textoDelPeriodo` («1 al 5 dic 2026», «1 al 28 feb 2025», un día, años distintos)
-- [ ] T038 [P] [US3] Tests que fallan en web/src/components/SelectorDeMes.test.tsx y web/src/components/RangoDeFechas.test.tsx: ‹ › saltan un mes, › apagada en el mes en curso, la hoja muestra 12 meses con futuros apagados, ‹ › de año, un toque aplica y cierra, controles ≥ 44 px, sin `<select>`; `preset='rango'` con `desde === hasta` (liga del correo) se acepta
-- [ ] T039 [P] [US3] Tests de Gastos con fechas: domain/handler en server/internal/httpapi/handlers_backoffice_test.go (from/to malformado → 400, invertido → 400, futuro → 400, más de 366 días → 400) y server/internal/integration/expenses_range_test.go (lista y conteo con el mismo predicado; aislamiento `inTheThreeCases`)
+- [X] T037 [P] [US3] Tests que fallan en web/src/domain/rangoDeFechas.test.ts: `inicioDeMes`, `rangoDelMes` (28/29/30/31 días, febrero bisiesto 2028, mes en curso topado en hoy, cambio de año dic→ene), `mesBloqueado` (futuros), `mesAnterior`/`mesSiguiente`, `textoDelPeriodo` («1 al 5 dic 2026», «1 al 28 feb 2025», un día, años distintos)
+- [X] T038 [P] [US3] Tests que fallan en web/src/components/SelectorDeMes.test.tsx y web/src/components/RangoDeFechas.test.tsx: ‹ › saltan un mes, › apagada en el mes en curso, la hoja muestra 12 meses con futuros apagados, ‹ › de año, un toque aplica y cierra, controles ≥ 44 px, sin `<select>`; `preset='rango'` con `desde === hasta` (liga del correo) se acepta
+- [X] T039 [P] [US3] Tests de Gastos con fechas: domain/handler en server/internal/httpapi/handlers_backoffice_test.go (from/to malformado → 400, invertido → 400, futuro → 400, más de 366 días → 400) y server/internal/integration/expenses_range_test.go (lista y conteo con el mismo predicado; aislamiento `inTheThreeCases`)
 
 ### Implementación
 
-- [ ] T040 [US3] Reglas en web/src/domain/rangoDeFechas.ts (funciones de T037)
-- [ ] T041 [US3] `SelectorDeMes` (hoja 4×3 con el patrón de `ExpiryPickerButton`) en web/src/components/SelectorDeMes.tsx y ‹ chip › en web/src/components/RangoDeFechas.tsx; chip «Todos» opcional por prop
-- [ ] T042 [US3] Ventas: arranque en mes, mes viaja como `preset=rango&from&to`, avisos de caja cuando el periodo incluye hoy, texto con `textoDelPeriodo`, en web/src/features/sales/SalesPage.tsx; ajustar web/src/features/sales/SalesPage.test.tsx y web/src/features/sales/rangoDeFechas.test.tsx
-- [ ] T043 [P] [US3] Reportes: arranque en mes, conserva «30 días», texto con `textoDelPeriodo`, en web/src/features/backoffice/ReportsPage.tsx; ajustar ReportsPage.test.tsx
-- [ ] T044 [P] [US3] Bitácora: arranque en mes en web/src/features/backoffice/AuditLogTab.tsx; test
-- [ ] T045 [P] [US3] Asistencia: arranque en mes y motivo visible del «Semana» apagado en web/src/features/attendance/ReportTab.tsx; ajustar ReportTab.test.tsx
-- [ ] T046 [P] [US3] Merma: `RangoDeFechas`, «hoy» del negocio, arranque en mes en web/src/features/backoffice/WasteTab.tsx; ajustar WasteTab.test.tsx y web/e2e/se-echo-a-perder.spec.ts si depende de «Esta semana»
-- [ ] T047 [P] [US3] Salud del inventario: deja su hoja de periodo y usa `RangoDeFechas` con «30 días», «hoy» de `useHoraDelNegocio`, arranque en mes en web/src/features/backoffice/InventoryHealthTab.tsx; ajustar InventoryHealthTab.test.tsx
-- [ ] T048 [US3] Caja › Histórico: `RangoDeFechas` con «Todos», arranque en mes, paginación abajo junto a «N cortes», lee `?desde&hasta` (liga del correo) en web/src/features/caja/reporte.tsx; ajustar web/src/features/caja/CashPage.test.tsx
-- [ ] T049 [US3] Gastos backend: predicado `from/to` en `ListExpenses` y `CountExpenses` (server/queries/expenses.sql, `make sqlc`), validación con la regla de ventas en server/internal/domain, parámetros en server/internal/httpapi/handlers_backoffice.go y server/internal/app/expenses.go
-- [ ] T050 [US3] Gastos front: fila con `RangoDeFechas` (+ «Todos»), arranque en mes, «Pendientes»/«Con pendientes de llegar» ponen «Todos», controles de esa cabecera a 44 px y `brand`, en web/src/features/backoffice/ExpensesPage.tsx y web/src/api/backoffice.ts; test
+- [X] T040 [US3] Reglas en web/src/domain/rangoDeFechas.ts (funciones de T037)
+- [X] T041 [US3] `SelectorDeMes` (hoja 4×3 con el patrón de `ExpiryPickerButton`) en web/src/components/SelectorDeMes.tsx y ‹ chip › en web/src/components/RangoDeFechas.tsx; chip «Todos» opcional por prop
+- [X] T042 [US3] Ventas: arranque en mes, mes viaja como `preset=rango&from&to`, avisos de caja cuando el periodo incluye hoy, texto con `textoDelPeriodo`, en web/src/features/sales/SalesPage.tsx; ajustar web/src/features/sales/SalesPage.test.tsx y web/src/features/sales/rangoDeFechas.test.tsx
+- [X] T043 [P] [US3] Reportes: arranque en mes, conserva «30 días», texto con `textoDelPeriodo`, en web/src/features/backoffice/ReportsPage.tsx; ajustar ReportsPage.test.tsx
+- [X] T044 [P] [US3] Bitácora: arranque en mes en web/src/features/backoffice/AuditLogTab.tsx; test
+- [X] T045 [P] [US3] Asistencia: arranque en mes y motivo visible del «Semana» apagado en web/src/features/attendance/ReportTab.tsx; ajustar ReportTab.test.tsx
+- [X] T046 [P] [US3] Merma: `RangoDeFechas`, «hoy» del negocio, arranque en mes en web/src/features/backoffice/WasteTab.tsx; ajustar WasteTab.test.tsx y web/e2e/se-echo-a-perder.spec.ts si depende de «Esta semana»
+- [X] T047 [P] [US3] Salud del inventario: deja su hoja de periodo y usa `RangoDeFechas` con «30 días», «hoy» de `useHoraDelNegocio`, arranque en mes en web/src/features/backoffice/InventoryHealthTab.tsx; ajustar InventoryHealthTab.test.tsx
+- [X] T048 [US3] Caja › Histórico: `RangoDeFechas` con «Todos», arranque en mes, paginación abajo junto a «N cortes», lee `?desde&hasta` (liga del correo) en web/src/features/caja/reporte.tsx; ajustar web/src/features/caja/CashPage.test.tsx
+- [X] T049 [US3] Gastos backend: predicado `from/to` en `ListExpenses` y `CountExpenses` (server/queries/expenses.sql, `make sqlc`), validación con la regla de ventas en server/internal/domain, parámetros en server/internal/httpapi/handlers_backoffice.go y server/internal/app/expenses.go
+- [X] T050 [US3] Gastos front: fila con `RangoDeFechas` (+ «Todos»), arranque en mes, «Pendientes»/«Con pendientes de llegar» ponen «Todos», controles de esa cabecera a 44 px y `brand`, en web/src/features/backoffice/ExpensesPage.tsx y web/src/api/backoffice.ts; test
 
 **Checkpoint**: las 8 pantallas abren en el mes en curso; vitest en verde.
 

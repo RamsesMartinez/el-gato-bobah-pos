@@ -12,6 +12,8 @@ import (
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/app"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 // EL CORREO DE AVISOS (spec 084, historia 6): un correo por bloque de 5 minutos con todo lo nuevo,
@@ -26,7 +28,8 @@ type mailbox struct {
 	failFor string // un destinatario que el servidor de correo rechaza
 }
 
-func (b *mailbox) send(to []string, subject, html string) error {
+func (b *mailbox) send(to []string, m mailtpl.Message) error {
+	subject, html := m.Subject(), m.HTML()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.fail != nil {

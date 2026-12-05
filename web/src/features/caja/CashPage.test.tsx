@@ -1,5 +1,4 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { pickDate } from '../../testing/pickDate';
 import { vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Provider } from '../../components/ui/provider';
@@ -802,13 +801,14 @@ test('el detalle de un turno abierto no pinta la conciliación', () => {
 });
 
 // EL HISTÓRICO DE CAJA SE PAGINA (auditoría): solo traía los 50 cortes más recientes y uno más viejo
-// no se podía abrir desde la pantalla. Los controles caben a 1024×600 y miden 44 px.
-describe('los controles del histórico de cortes', () => {
-  const base = { page: 0, total: 55, pageSize: 20, desde: '', hasta: '', hoy: '2026-10-08', onPage: vi.fn(), onRango: vi.fn() };
+// no se podía abrir desde la pantalla. La paginación va abajo, junto a «N cortes» (spec 103), y mide 44 px.
+describe('la paginación del histórico de cortes', () => {
+  const base = { page: 0, total: 55, pageSize: 20, onPage: vi.fn() };
 
-  test('dicen en qué página va y llegan a la última, donde está el corte más viejo', async () => {
+  test('dice cuántos cortes, en qué página va y llega a la última, donde está el corte más viejo', async () => {
     const onPage = vi.fn();
     wrap(<ControlesDelHistorico {...base} page={1} onPage={onPage} />);
+    expect(screen.getByText('55 cortes')).toBeInTheDocument();
     expect(screen.getByText('Página 2 de 3')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
     expect(onPage).toHaveBeenCalledWith(2);
@@ -829,26 +829,48 @@ describe('los controles del histórico de cortes', () => {
     for (const b of screen.getAllByRole('button')) {
       expect(parseInt(getComputedStyle(b).minHeight, 10)).toBeGreaterThanOrEqual(44);
     }
-    for (const i of [screen.getByRole('button', { name: 'Desde' }), screen.getByRole('button', { name: 'Hasta' })]) {
-      expect(parseInt(getComputedStyle(i).minHeight, 10)).toBeGreaterThanOrEqual(44);
-    }
     expect(container.querySelector('select')).toBeNull();
   });
+});
 
-  test('un rango al revés no se aplica y lo dice', async () => {
-    const onRango = vi.fn();
-    wrap(<ControlesDelHistorico {...base} onRango={onRango} />);
-    await pickDate('Desde', '2026-09-10');
-    await pickDate('Hasta', '2026-09-01');
-    expect(screen.getByRole('status')).toHaveTextContent(/inicio va después/);
-    expect(onRango).not.toHaveBeenLastCalledWith('2026-09-10', '2026-09-01');
+// EL PERIODO DEL HISTÓRICO (spec 103): el selector común, arranque en el mes en curso, «Todos» en vez
+// de «Quitar fechas», y la liga del correo del cierre (`?desde&hasta`) abre ese periodo.
+describe('el periodo del histórico de cortes', () => {
+  const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+  async function pintar(entrada: string) {
+    const { MemoryRouter } = await import('react-router');
+    const { HistoryTab } = await import('./reporte');
+    const historial = vi.spyOn(backofficeApi, 'cashHistory').mockResolvedValue({ items: [], total: 0 } as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><Provider><MemoryRouter initialEntries={[entrada]}>
+      <HistoryTab corteId={null} onCorte={vi.fn()} />
+    </MemoryRouter></Provider></QueryClientProvider>);
+    return historial;
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  test('arranca en el mes en curso del negocio', async () => {
+    const historial = await pintar('/caja/historico');
+    await waitFor(() => expect(historial).toHaveBeenCalledWith(expect.objectContaining({ from: `${hoy().slice(0, 8)}01`, to: hoy() })));
   });
 
-  test('con fechas puestas, «Quitar fechas» vuelve a todos los cortes', async () => {
-    const onRango = vi.fn();
-    wrap(<ControlesDelHistorico {...base} desde="2026-09-01" hasta="2026-09-03" onRango={onRango} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Quitar fechas' }));
-    expect(onRango).toHaveBeenCalledWith('', '');
+  test('la liga del correo abre en «Rango» con ese día', async () => {
+    const historial = await pintar('/caja/historico?desde=2026-11-03&hasta=2026-11-03');
+    await waitFor(() => expect(historial).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-11-03', to: '2026-11-03' })));
+    expect(await screen.findByRole('button', { name: 'Rango' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // Una liga mal escrita no cae en silencio al mes: se abre en «Rango» y dice qué está mal.
+  test('una liga con una fecha que no existe no consulta y lo dice', async () => {
+    const historial = await pintar('/caja/historico?desde=2026-02-31&hasta=2026-03-01');
+    expect(await screen.findByText('Esa fecha no existe. Revísala.')).toBeInTheDocument();
+    expect(historial).not.toHaveBeenCalledWith(expect.objectContaining({ from: '2026-02-31' }));
+  });
+
+  test('«Todos» vuelve a todos los cortes', async () => {
+    const historial = await pintar('/caja/historico');
+    await userEvent.click(await screen.findByRole('button', { name: 'Todos' }));
+    await waitFor(() => expect(historial).toHaveBeenLastCalledWith(expect.objectContaining({ from: '', to: '' })));
   });
 });
 

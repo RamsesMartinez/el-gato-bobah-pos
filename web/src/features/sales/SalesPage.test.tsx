@@ -7,7 +7,7 @@ import { Provider } from '../../components/ui/provider';
 import { SalesPage } from './SalesPage';
 import type { SalesPage as SalesPageData, SalesSummary } from '../../api/sales';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), summary: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), summary: vi.fn(), cashAlerts: vi.fn() }));
 vi.mock('../../api/sales', async (orig) => ({ ...(await orig<object>()), salesApi: api }));
 vi.mock('../../api/pos', () => ({ posApi: { order: vi.fn(() => Promise.resolve({ lines: [] })) } }));
 
@@ -59,16 +59,29 @@ describe('pantalla de Ventas', () => {
     api.summary.mockResolvedValue(resumen);
   });
 
-  it('arranca en hoy, sin que el operador toque nada', async () => {
+  // Arranca en el mes en curso (spec 103), y lo manda como rango: el preset 'mes' del servidor no
+  // sabe de otro mes que el actual, y el chip deja elegir cualquiera.
+  it('arranca en el mes en curso del negocio, mandado como rango', async () => {
     montar();
     await waitFor(() => expect(api.list).toHaveBeenCalled());
-    expect(api.list.mock.calls[0][0]).toMatchObject({ preset: 'hoy' });
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    expect(api.list.mock.calls[0][0]).toMatchObject({ preset: 'rango', from: `${hoy.slice(0, 8)}01`, to: hoy });
   });
 
   // El rango a la vista es lo que evita leer una cifra sin saber de qué periodo es.
   it('muestra el rango que está mirando', async () => {
     montar();
-    expect(await screen.findByText('2026-08-30')).toBeInTheDocument();
+    expect(await screen.findByText('30 ago 2026')).toBeInTheDocument();
+  });
+
+  // Los avisos de caja hablan de los turnos abiertos: se ven mientras el periodo incluye hoy (el mes
+  // en curso, con el que abre), y no en un periodo que ya pasó.
+  it('los avisos de caja se ven en el mes en curso y no en «Ayer»', async () => {
+    api.cashAlerts.mockResolvedValue({ tipsPending: '50', cashOutsWithoutConcept: 0 });
+    montar();
+    expect(await screen.findByText(/Propinas sin entregar/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ayer' }));
+    await waitFor(() => expect(screen.queryByText(/Propinas sin entregar/)).toBeNull());
   });
 
   it('lista las ventas con su folio, medio de pago y total', async () => {
@@ -125,10 +138,10 @@ describe('pantalla de Ventas', () => {
   it('cambiar de periodo vuelve a la primera página', async () => {
     montar();
     await waitFor(() => expect(api.list).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Mes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hoy' }));
     await waitFor(() => {
       const ultima = api.list.mock.calls[api.list.mock.calls.length - 1][0];
-      expect(ultima).toMatchObject({ preset: 'mes', page: 0 });
+      expect(ultima).toMatchObject({ preset: 'hoy', page: 0 });
     });
   });
 
@@ -141,7 +154,7 @@ describe('pantalla de Ventas', () => {
     await waitFor(() => expect(api.summary).toHaveBeenCalledTimes(1));
     // Espera a que la página cargue: con el paginador deshabilitado el clic no hace nada y el test
     // pasaría por la razón equivocada.
-    const siguiente = await screen.findByRole('button', { name: /siguiente/i });
+    const siguiente = await screen.findByRole('button', { name: 'Siguiente' });
     await waitFor(() => expect(siguiente).not.toBeDisabled());
 
     fireEvent.click(siguiente);

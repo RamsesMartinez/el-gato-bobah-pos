@@ -22,6 +22,8 @@ import (
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/auth"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/config"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 type alertMailbox struct {
@@ -29,7 +31,8 @@ type alertMailbox struct {
 	mails []string // asunto + cuerpo
 }
 
-func (b *alertMailbox) send(_, subject, body string) error {
+func (b *alertMailbox) send(_ string, m mailtpl.Message) error {
+	subject, body := m.Subject(), m.HTML()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.mails = append(b.mails, subject+"\n"+body)
@@ -243,7 +246,7 @@ func TestAlertEmailCarriesNoSecrets(t *testing.T) {
 			t.Errorf("el correo de aviso trae %q", secret)
 		}
 	}
-	for _, want := range []string{"#12 Ana", "<td>#2</td>", "POST /api/v1/orders/{id}/pay"} {
+	for _, want := range []string{"#12 Ana", ">#2</span>", "POST /api/v1/orders/{id}/pay"} {
 		if !strings.Contains(m, want) {
 			t.Errorf("el aviso no trae %q:\n%s", want, m)
 		}
@@ -252,7 +255,7 @@ func TestAlertEmailCarriesNoSecrets(t *testing.T) {
 
 // Un 500 lento de responder no se vuelve más lento por avisar, aunque el correo tarde.
 func TestAlertingDoesNotDelayTheResponse(t *testing.T) {
-	slow := func(_, _, _ string) error { time.Sleep(2 * time.Second); return nil }
+	slow := func(string, mailtpl.Message) error { time.Sleep(2 * time.Second); return nil }
 	n := alerts.New(alerts.Options{To: "x@y.z", Send: slow, Window: time.Hour})
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)

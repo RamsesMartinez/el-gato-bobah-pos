@@ -1,0 +1,6 @@
+<mj-section padding="20px 24px 0">
+  <mj-column>
+    <mj-text css-class="h" font-size="28px" line-height="34px" font-weight="600" color="#101010">{{.Title}}</mj-text>
+    <mj-text css-class="tx" padding="8px 0 0" font-size="17px" line-height="24px" font-weight="600">{{.Subtitle}}</mj-text>
+  </mj-column>
+</mj-section>

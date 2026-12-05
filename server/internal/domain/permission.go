@@ -105,6 +105,11 @@ const (
 	// renglón y descuento), también con el turno cerrado, y editar las opciones de un renglón pagado
 	// (spec 100). Mueve dinero y la foto de un corte cerrado: solo el sugerido de administración.
 	PermOrdersCorrectCharges Permission = "orders.correct_charges"
+
+	// PermReportsResend: reenviar por correo el resumen del cierre, el de la mañana y los avisos de
+	// inventario de un día (spec 103). Mandar datos del negocio a un correo cualquiera es distinto de
+	// verlos: no va con reports.view.
+	PermReportsResend Permission = "reports.resend"
 )
 
 // AllPermissions devuelve todos los permisos que existen, en un orden fijo.
@@ -117,7 +122,7 @@ func AllPermissions() []Permission {
 		PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermSalesView, PermPlatformSettlementsCapture,
 		PermReportsView, PermExpensesCapture, PermPlatformsConfigure, PermPlatformsCredentials, PermBusinessConfigure,
 		PermEmployeesManage, PermRolesManage, PermIntegrationsManage, PermInventoryReportOut, PermOrdersAcceptIncoming,
-		PermInventoryWarehouseManage, PermInventoryTransfer, PermOrdersCorrectCharges}
+		PermInventoryWarehouseManage, PermInventoryTransfer, PermOrdersCorrectCharges, PermReportsResend}
 }
 
 // PermissionsFor devuelve los permisos de un rol. Nunca devuelve nil: la sesión lo entrega como
@@ -140,7 +145,7 @@ func PermissionsFor(role Role) []Permission {
 			PermExpensesCancel, PermOrdersDeliveredView,
 			PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermSalesView, PermPlatformSettlementsCapture,
 			PermReportsView, PermExpensesCapture, PermPlatformsConfigure, PermBusinessConfigure, PermInventoryReportOut, PermOrdersAcceptIncoming,
-			PermInventoryWarehouseManage, PermInventoryTransfer}
+			PermInventoryWarehouseManage, PermInventoryTransfer, PermReportsResend}
 	case RoleCajero:
 		return []Permission{PermOrdersMoveLines, PermOrdersCancelPending, PermInventoryWriteOff, PermOrdersDeliveredView,
 			PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermInventoryReportOut, PermOrdersAcceptIncoming}
@@ -238,6 +243,8 @@ func PermissionDeniedMessage(p Permission) string {
 		return "Tu usuario no puede crear ni revocar tokens de integración"
 	case PermOrdersCorrectCharges:
 		return "Tu usuario no puede corregir lo cobrado en un pedido de plataforma"
+	case PermReportsResend:
+		return "Tu usuario no puede reenviar reportes por correo"
 	}
 	return "Tu usuario no puede hacer esto"
 }
@@ -261,6 +268,7 @@ var permissionMeta = map[Permission][2]string{
 	PermSalesView:                  {"sales", "Ver ventas"},
 	PermPlatformSettlementsCapture: {"sales", "Capturar liquidaciones de plataforma"},
 	PermReportsView:                {"sales", "Ver reportes"},
+	PermReportsResend:              {"sales", "Reenviar reportes por correo"},
 	PermExpensesCapture:            {"expenses", "Capturar y pagar gastos"},
 	PermExpensesEdit:               {"expenses", "Editar gastos guardados"},
 	PermExpensesCancel:             {"expenses", "Anular gastos"},

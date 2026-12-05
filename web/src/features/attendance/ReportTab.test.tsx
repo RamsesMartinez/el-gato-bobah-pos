@@ -55,8 +55,25 @@ test('día por día muestra cada registro y la semana se arma por días', async 
   await screen.findByText('Ana');
   fireEvent.click(screen.getByRole('button', { name: 'Día por día' }));
   expect(await screen.findAllByText('lun 12 oct')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Esta semana' }));
   fireEvent.click(screen.getByRole('button', { name: 'Semana' }));
   expect(await screen.findByText('mar 13')).toBeInTheDocument();
+});
+
+// Abre en el mes en curso del negocio (spec 103); el tope de 62 días del servidor lo cubre.
+test('arranca en el mes en curso', async () => {
+  renderView();
+  await waitFor(() => expect(report).toHaveBeenCalledWith('2026-10-01', '2026-10-14', undefined));
+});
+
+// La tableta no muestra un `title`: el motivo del «Semana» apagado va escrito en pantalla.
+test('con un mes, «Semana» se apaga y dice por qué', async () => {
+  renderView();
+  await screen.findByText('Ana');
+  expect(screen.getByRole('button', { name: 'Semana' })).toBeDisabled();
+  expect(screen.getByText('Elige una semana para verla así')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Esta semana' }));
+  await waitFor(() => expect(screen.queryByText('Elige una semana para verla así')).toBeNull());
 });
 
 test('el gerente corrige a otros pero no ve «Corregir» en sus propios registros', async () => {

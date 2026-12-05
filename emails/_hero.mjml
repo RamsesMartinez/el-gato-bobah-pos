@@ -1,0 +1,14 @@
+<mj-wrapper padding="24px 24px 0">
+  <mj-section css-class="box" border="1px solid #D9D9D9" border-radius="6px" padding="18px 20px 4px">
+    <mj-column padding="0 0 14px">
+      <mj-text css-class="mu" font-size="14px" line-height="18px" color="#5C5C5C">{{.Hero.Label}}</mj-text>
+      <mj-text css-class="h" padding="4px 0 0" font-size="30px" line-height="36px" font-weight="600" color="#101010"><span class="num">{{.Hero.Value}}</span></mj-text>
+      <mj-text css-class="mu" padding="6px 0 0" font-size="13px" line-height="18px" color="#5C5C5C">{{.Hero.Note}}</mj-text>
+    </mj-column>
+    <mj-column padding="0 0 14px">
+      <mj-text css-class="mu" font-size="14px" line-height="18px" color="#5C5C5C">{{.Hero.Label2}}</mj-text>
+      <mj-text css-class="h" padding="4px 0 0" font-size="30px" line-height="36px" font-weight="600" color="#101010"><span class="num">{{.Hero.Value2}}</span></mj-text>
+      <mj-text padding="6px 0 0" font-size="13px" line-height="18px">{{if .Hero.Status}}<div class="{{.Hero.StatusClass}}" style="font-weight:600;color:{{.Hero.StatusColor}}">{{.Hero.Status}}</div>{{end}}{{if .Hero.Note2}}<div class="mu" style="color:#5C5C5C">{{.Hero.Note2}}</div>{{end}}</mj-text>
+    </mj-column>
+  </mj-section>
+</mj-wrapper>

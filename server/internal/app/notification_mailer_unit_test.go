@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 // Un insumo y un producto con el mismo nombre se pisaban en el correo: el renglón del producto salía
@@ -29,12 +31,12 @@ func TestTheEmailFindsThePurchaseByItemNotByName(t *testing.T) {
 // decir («el correo no está configurado»).
 func TestMailOffIsTheErrorTheAPIKnows(t *testing.T) {
 	sent := 0
-	send := MailSender(func() bool { return false }, func(string, string, string) error { sent++; return nil })
-	if err := send([]string{"a@ejemplo.mx"}, "s", "b"); !errors.Is(err, ErrMailDisabled) || sent != 0 {
+	send := MailSender(func() bool { return false }, func(string, mailtpl.Message) error { sent++; return nil })
+	if err := send([]string{"a@ejemplo.mx"}, mailtpl.Message{}); !errors.Is(err, ErrMailDisabled) || sent != 0 {
 		t.Fatalf("correo apagado: %v (enviados %d)", err, sent)
 	}
-	on := MailSender(func() bool { return true }, func(string, string, string) error { sent++; return nil })
-	if err := on([]string{"a@ejemplo.mx", "b@ejemplo.mx"}, "s", "b"); err != nil || sent != 2 {
+	on := MailSender(func() bool { return true }, func(string, mailtpl.Message) error { sent++; return nil })
+	if err := on([]string{"a@ejemplo.mx", "b@ejemplo.mx"}, mailtpl.Message{}); err != nil || sent != 2 {
 		t.Fatalf("correo encendido: %v (enviados %d)", err, sent)
 	}
 }

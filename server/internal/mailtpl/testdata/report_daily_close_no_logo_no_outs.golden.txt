@@ -1,0 +1,28 @@
+Fonda La Esquina
+
+Cierre del jueves 3 de diciembre de 2026
+2 turnos cerrados
+
+Cobrado                                               $12,345.67
+Sin propinas, antes de devoluciones.
+Cajón                                                     Cuadró
+Terminales: sobran $35.50
+
+Ver el día en la caja:
+https://pos.ejemplo.mx/caja/historico?desde=2026-12-03&hasta=2026-12-03
+
+Propinas
+========
+Cobradas                                               $1,240.00
+Entregadas                                               $900.00
+Por entregar                                             $340.00
+Las propinas no son ventas ni gastos: se muestran aparte.
+
+Salidas de efectivo
+===================
+Sin salidas de efectivo.
+
+--
+Recibes este correo porque tu dirección está en los
+destinatarios del cierre de Fonda La Esquina.
+

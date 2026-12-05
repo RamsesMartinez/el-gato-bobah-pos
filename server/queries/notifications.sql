@@ -299,3 +299,43 @@ select 'producto'::stock_item_type, id from products where is_active and track_s
 
 -- name: BusinessNameForEmail :one
 select coalesce(nullif(business_name, ''), 'Tu negocio')::text from business_settings limit 1;
+
+-- ---- Reenvío de reportes (spec 103) ----
+-- Los avisos se reconstruyen con lo que se guardó al abrirlos (nombre, unidad, lo que había y el
+-- mínimo): un reenvío de un día pasado dice lo que se vio entonces, no lo de hoy. Por empresa, como el
+-- correo automático: no filtran por sucursal. Sin índice propio: cientos de avisos al mes por empresa
+-- (cota en data-model.md).
+
+-- name: NotificationsOpenAt :many
+-- Los que estaban abiertos en `at`: abiertos antes y sin cerrar, o cerrados después.
+select n.id, n.kind, n.warehouse_id, coalesce(n.item_key, 0)::bigint as item_key, coalesce(n.item_name, '')::text as item_name,
+       coalesce(n.unit_code, '')::text as unit_code, coalesce(n.query_text, '')::text as query_text, n.opened_at,
+       coalesce(u.name, '')::text as opened_by_name, coalesce(n.on_hand_seen, 0)::numeric as on_hand_seen,
+       coalesce(n.min_seen, 0)::numeric as min_seen, n.needs_count,
+       case when (select count(*) from warehouses w2 where w2.branch_id = n.branch_id and w2.is_active) >= 2
+            then coalesce(w.name, '') else '' end::text as warehouse_label
+  from notifications n left join users u on u.id = n.opened_by
+  left join warehouses w on w.id = n.warehouse_id
+ where n.opened_at <= sqlc.arg(at) and (n.resolved_at is null or n.resolved_at > sqlc.arg(at))
+   and n.kind <> 'expired_left'
+ order by n.kind, n.opened_at;
+
+-- name: NotificationsOpenedBetween :many
+-- Los que se abrieron en [from, to): el día de negocio ya convertido a instantes por quien llama.
+select n.id, n.kind, n.warehouse_id, coalesce(n.item_key, 0)::bigint as item_key, coalesce(n.item_name, '')::text as item_name,
+       coalesce(n.unit_code, '')::text as unit_code, coalesce(n.query_text, '')::text as query_text, n.opened_at,
+       coalesce(u.name, '')::text as opened_by_name, coalesce(n.on_hand_seen, 0)::numeric as on_hand_seen,
+       coalesce(n.min_seen, 0)::numeric as min_seen, n.needs_count,
+       case when (select count(*) from warehouses w2 where w2.branch_id = n.branch_id and w2.is_active) >= 2
+            then coalesce(w.name, '') else '' end::text as warehouse_label
+  from notifications n left join users u on u.id = n.opened_by
+  left join warehouses w on w.id = n.warehouse_id
+ where n.opened_at >= sqlc.arg(from_at) and n.opened_at < sqlc.arg(to_at)
+   and n.kind <> 'expired_left'
+ order by n.kind, n.opened_at;
+
+-- name: MorningSentAt :many
+-- Cuándo salió de verdad el resumen de la mañana de ese día. Solo cuenta un envío terminado: uno
+-- `pending` o `failed` no tiene la hora real. Sin fila, quien llama usa la hora configurada.
+select sent_at::timestamptz from notification_email_sends
+ where kind = 'morning' and period_key = sqlc.arg(period_key) and status in ('sent', 'empty') and sent_at is not null;

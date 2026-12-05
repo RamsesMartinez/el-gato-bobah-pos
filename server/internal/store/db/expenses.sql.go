@@ -44,15 +44,24 @@ where ($1::expense_status is null or e.status = $1)
         e.received_at is null and e.status <> 'cancelada'
         and exists (select 1 from expense_items pi where pi.expense_id = e.id
                      and pi.item_type is not null and pi.voided_at is null and not pi.excluded)))
+  and ($3::date is null or e.expense_date >= $3)
+  and ($4::date is null or e.expense_date <= $4)
 `
 
 type CountExpensesParams struct {
 	Status         *ExpenseStatus `json:"status"`
 	PendingReceipt *bool          `json:"pending_receipt"`
+	From           pgtype.Date    `json:"from"`
+	To             pgtype.Date    `json:"to"`
 }
 
 func (q *Queries) CountExpenses(ctx context.Context, arg CountExpensesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countExpenses, arg.Status, arg.PendingReceipt)
+	row := q.db.QueryRow(ctx, countExpenses,
+		arg.Status,
+		arg.PendingReceipt,
+		arg.From,
+		arg.To,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -910,25 +919,30 @@ where ($1::expense_status is null or e.status = $1)
         e.received_at is null and e.status <> 'cancelada'
         and exists (select 1 from expense_items pi where pi.expense_id = e.id
                      and pi.item_type is not null and pi.voided_at is null and not pi.excluded)))
+  -- El periodo (spec 103): el MISMO predicado que CountExpenses, o el paginador cuenta otro conjunto.
+  and ($3::date is null or e.expense_date >= $3)
+  and ($4::date is null or e.expense_date <= $4)
 order by
-  case when $3::text = 'amount'      and $4::text = 'asc'  then e.amount end asc  nulls last,
-  case when $3::text = 'amount'      and $4::text <> 'asc' then e.amount end desc nulls last,
-  case when $3::text = 'status'      and $4::text = 'asc'  then e.status::text end asc  nulls last,
-  case when $3::text = 'status'      and $4::text <> 'asc' then e.status::text end desc nulls last,
-  case when $3::text = 'category'    and $4::text = 'asc'  then ec.name end asc  nulls last,
-  case when $3::text = 'category'    and $4::text <> 'asc' then ec.name end desc nulls last,
-  case when $3::text = 'supplier'    and $4::text = 'asc'  then s.name end asc  nulls last,
-  case when $3::text = 'supplier'    and $4::text <> 'asc' then s.name end desc nulls last,
-  case when $3::text = 'description' and $4::text = 'asc'  then e.description end asc  nulls last,
-  case when $3::text = 'description' and $4::text <> 'asc' then e.description end desc nulls last,
-  case when $3::text = 'date'        and $4::text = 'asc'  then e.expense_date end asc,
+  case when $5::text = 'amount'      and $6::text = 'asc'  then e.amount end asc  nulls last,
+  case when $5::text = 'amount'      and $6::text <> 'asc' then e.amount end desc nulls last,
+  case when $5::text = 'status'      and $6::text = 'asc'  then e.status::text end asc  nulls last,
+  case when $5::text = 'status'      and $6::text <> 'asc' then e.status::text end desc nulls last,
+  case when $5::text = 'category'    and $6::text = 'asc'  then ec.name end asc  nulls last,
+  case when $5::text = 'category'    and $6::text <> 'asc' then ec.name end desc nulls last,
+  case when $5::text = 'supplier'    and $6::text = 'asc'  then s.name end asc  nulls last,
+  case when $5::text = 'supplier'    and $6::text <> 'asc' then s.name end desc nulls last,
+  case when $5::text = 'description' and $6::text = 'asc'  then e.description end asc  nulls last,
+  case when $5::text = 'description' and $6::text <> 'asc' then e.description end desc nulls last,
+  case when $5::text = 'date'        and $6::text = 'asc'  then e.expense_date end asc,
   e.expense_date desc, e.id desc
-limit $6 offset $5
+limit $8 offset $7
 `
 
 type ListExpensesParams struct {
 	Status         *ExpenseStatus `json:"status"`
 	PendingReceipt *bool          `json:"pending_receipt"`
+	From           pgtype.Date    `json:"from"`
+	To             pgtype.Date    `json:"to"`
 	Sort           string         `json:"sort"`
 	Dir            string         `json:"dir"`
 	Off            int32          `json:"off"`
@@ -963,6 +977,8 @@ func (q *Queries) ListExpenses(ctx context.Context, arg ListExpensesParams) ([]L
 	rows, err := q.db.Query(ctx, listExpenses,
 		arg.Status,
 		arg.PendingReceipt,
+		arg.From,
+		arg.To,
 		arg.Sort,
 		arg.Dir,
 		arg.Off,

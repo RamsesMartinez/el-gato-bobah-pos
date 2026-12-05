@@ -323,6 +323,9 @@ func migrarAbajoHastaErr(t *testing.T, pool *pgxpool.Pool, version int64) error 
 // Una migración nueva cuyo Down se niegue con datos agrega aquí su limpieza, o su razón en
 // guardedDownWithoutCleanup; TestEveryGuardedDownHasItsTestCleanup truena si falta.
 var guardedDownCleanup = map[int64][]string{
+	// La 0134 se niega con cualquier ajuste de empresa sobre el permiso 43 (dado o quitado): en la
+	// copia de prueba se borran.
+	134: {`delete from role_permission_overrides where permission_id = 43`},
 	// La 0133 se niega con pagos rebotados: en la copia de prueba se les quita la marca.
 	133: {`update order_payments set bounced_at = null, bounced_by = null, bounced_reason = null, bounced_business_date = null
 	        where bounced_at is not null`},

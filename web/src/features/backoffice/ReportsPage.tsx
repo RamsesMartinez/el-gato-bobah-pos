@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Box, Heading, SimpleGrid, Table, Center, Spinner, Text, Stat, HStack, Tabs,
 } from '@chakra-ui/react';
@@ -11,14 +10,14 @@ import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
 import { AuditLogTab } from './AuditLogTab';
 import { RangoDeFechas } from '../../components/RangoDeFechas';
-import { validarRango } from '../../domain/rangoDeFechas';
+import { textoDelPeriodo, validarRango } from '../../domain/rangoDeFechas';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import { diaCorto } from '../../utils/horaDelNegocio';
 
 const PRESETS = [
   { id: '30d', label: '30 días' },
   { id: 'semana', label: 'Semana' },
-  { id: 'mes', label: 'Mes' },
 ];
 
 // ReportsPage es /reportes. Con permiso de bitácora gana una pestaña «Bitácora» (spec 033); sin él
@@ -44,14 +43,15 @@ export function ReportsPage() {
 
 function ReportesDeVentas() {
   const horaNegocio = useHoraDelNegocio();
-  const [preset, setPreset] = useState<ReportPreset>('30d');
-  const [desde, setDesde] = useState('');
-  const [hasta, setHasta] = useState('');
+  const hoyDelNegocio = horaNegocio.diaDelNegocio(new Date());
+  const elegido = usePeriodo(hoyDelNegocio);
+  const { desde, hasta } = elegido;
 
   // Las fechas viajan SOLO con el rango libre: el servidor rechaza un `from` que el preset no va a
-  // usar, porque aceptarlo en silencio es contestar un periodo que nadie pidió.
-  const esRango = preset === 'rango';
-  const hoyDelNegocio = horaNegocio.diaDelNegocio(new Date());
+  // usar, porque aceptarlo en silencio es contestar un periodo que nadie pidió. El mes viaja como
+  // rango: el preset 'mes' del servidor solo conoce el mes en curso.
+  const esRango = elegido.preset === 'rango' || elegido.preset === 'mes';
+  const preset = (esRango ? 'rango' : elegido.preset) as ReportPreset;
   const rangoInvalido = esRango ? validarRango(desde, hasta, hoyDelNegocio) : null;
   const periodo = { preset, ...(esRango ? { from: desde, to: hasta } : {}) };
   const puedeConsultar = rangoInvalido === null;
@@ -103,7 +103,7 @@ function ReportesDeVentas() {
             encabezado decía "últimos 30 días" fijo, y lo seguía diciendo con cualquier rango. */}
         {rango && (
           <Text fontSize="sm" color="fg.muted">
-            {rango.from === rango.to ? rango.from : `${rango.from} al ${rango.to}`}
+            {textoDelPeriodo(rango.from, rango.to)}
           </Text>
         )}
       </HStack>
@@ -111,11 +111,11 @@ function ReportesDeVentas() {
       <Box mb={3}>
         <RangoDeFechas
           presets={PRESETS}
-          preset={preset}
-          onPreset={(id) => setPreset(id as ReportPreset)}
+          preset={elegido.preset}
+          onPreset={elegido.setPreset}
           desde={desde}
           hasta={hasta}
-          onRango={(d, h) => { setDesde(d); setHasta(h); }}
+          onRango={elegido.setRango}
           hoy={hoyDelNegocio}
         />
       </Box>

@@ -49,6 +49,8 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		"warehouse.created", "warehouse.updated", "warehouse.archived", "warehouse.restored", "transfer.created",
 		// Alta y edición de categorías (spec 099).
 		"category.created", "category.updated",
+		// Reenviar reportes por correo (spec 103).
+		"report.resent",
 	}
 	got := AllAuditActions()
 	if len(got) != len(want) {

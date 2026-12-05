@@ -575,6 +575,9 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					r.Post("/notifications/{id}/banner-seen", h.NotificationBannerSeen)
 					r.Post("/notifications/{id}/resolve", h.ResolveNotification)
 				})
+				// Reenviar un reporte por correo (spec 103): manda datos del negocio a un correo cualquiera,
+				// así que tiene permiso propio, límite y bitácora.
+				r.With(RequirePermission(h.permissions, domain.PermReportsResend)).Post("/reports/resend", h.ResendReport)
 				// Alertas de stock bajo (spec 084): leer con «ver el almacén», cambiar con «configurar».
 				r.With(RequirePermission(h.permissions, domain.PermInventoryView)).Group(func(r chi.Router) {
 					r.Get("/stock/articles/{id}/low-stock", h.GetLowStock("ingrediente"))

@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
-	"html"
 	"log/slog"
 	"strings"
 	"time"
@@ -13,27 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store/db"
 )
 
 // SendMail manda un correo. Es una función y no una interfaz: hay un solo cartero (internal/mailer)
 // y las pruebas pasan uno de mentiras.
-type SendMail func(to []string, subject, htmlBody string) error
+type SendMail func(to []string, m mailtpl.Message) error
 
 // DailySummaryService manda al dueño el resumen del cierre de cada día (spec 032, punto 7).
 type DailySummaryService struct {
-	store *store.Store
-	now   func() time.Time
-	send  SendMail
+	store   *store.Store
+	now     func() time.Time
+	send    SendMail
+	baseURL string
 }
 
-// NewDailySummaryService construye el servicio.
-func NewDailySummaryService(s *store.Store, now func() time.Time, send SendMail) *DailySummaryService {
+// NewDailySummaryService construye el servicio. baseURL es la dirección del POS (para el botón).
+func NewDailySummaryService(s *store.Store, now func() time.Time, send SendMail, baseURL string) *DailySummaryService {
 	if now == nil {
 		now = time.Now
 	}
-	return &DailySummaryService{store: s, now: now, send: send}
+	return &DailySummaryService{store: s, now: now, send: send, baseURL: strings.TrimRight(baseURL, "/")}
 }
 
 // Emails devuelve los correos del resumen.
@@ -101,17 +101,13 @@ func (s *DailySummaryService) SendPending(ctx context.Context, companyID int64) 
 
 func (s *DailySummaryService) sendDay(ctx context.Context, companyID int64, emails []string, day pgtype.Date) error {
 	var id int64
-	var money db.DaySummaryMoneyRow
-	var salidas []db.DaySummaryCashOutsRow
+	var msg mailtpl.Message
 	err := s.store.WithTenant(ctx, companyID, func(q *db.Queries) error {
 		var err error
 		if id, err = q.ClaimSummarySend(ctx, day); err != nil {
 			return err
 		}
-		if money, err = q.DaySummaryMoney(ctx, day); err != nil {
-			return err
-		}
-		salidas, err = q.DaySummaryCashOuts(ctx, day)
+		msg, err = dailyCloseMessage(ctx, q, day, s.baseURL)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -120,8 +116,7 @@ func (s *DailySummaryService) sendDay(ctx context.Context, companyID int64, emai
 	if err != nil {
 		return err
 	}
-	subject := "Resumen del cierre del " + day.Time.Format("02/01/2006")
-	sendErr := s.send(emails, subject, summaryHTML(day.Time, money, salidas))
+	sendErr := s.send(emails, msg)
 	// La marca va en su propia transacción y se confirma aunque el envío haya fallado: devolver el
 	// error del correo desde aquí desharía la marca y el día quedaría «pendiente» sin reintento.
 	if err := s.store.WithTenant(ctx, companyID, func(q *db.Queries) error {
@@ -135,30 +130,30 @@ func (s *DailySummaryService) sendDay(ctx context.Context, companyID int64, emai
 	return sendErr
 }
 
-// summaryHTML arma el cuerpo. Sin datos de clientes: solo cifras del día y conceptos de salida.
-func summaryHTML(day time.Time, m db.DaySummaryMoneyRow, salidas []db.DaySummaryCashOutsRow) string {
-	var b strings.Builder
-	row := func(label, value string) {
-		fmt.Fprintf(&b, "<tr><td>%s</td><td style=\"text-align:right\">%s</td></tr>", html.EscapeString(label), html.EscapeString(value))
+// dailyCloseMessage arma el resumen del cierre de `day` con `q`, la transacción de la empresa. Lo
+// usan el envío automático y el reenvío: los dos dicen las cifras vigentes de ese día de negocio. Sin
+// datos de clientes: solo cifras del día y conceptos de salida.
+func dailyCloseMessage(ctx context.Context, q *db.Queries, day pgtype.Date, baseURL string) (mailtpl.Message, error) {
+	money, err := q.DaySummaryMoney(ctx, day)
+	if err != nil {
+		return mailtpl.Message{}, err
 	}
-	fmt.Fprintf(&b, "<h2>Cierre del %s</h2><table>", day.Format("02/01/2006"))
-	row("Turnos cerrados", fmt.Sprint(m.Shifts))
-	row("Cobrado (sin propinas, antes de devoluciones)", "$"+m.Sales.StringFixed(2))
-	row("Propinas cobradas", "$"+m.Tips.StringFixed(2))
-	row("Propinas entregadas", "$"+m.TipsPaidOut.StringFixed(2))
-	row("Propinas por entregar", "$"+m.TipsPending.StringFixed(2))
-	row("Diferencia del cajón", "$"+m.DrawerDifference.StringFixed(2))
-	row("Diferencia de terminales", "$"+m.TerminalDifference.StringFixed(2))
-	row("Salidas sin concepto", fmt.Sprint(m.CashOutsWithoutConcept))
-	b.WriteString("</table><h3>Salidas por concepto</h3><table>")
-	for _, s := range salidas {
-		row(s.Concept, "$"+s.Total.StringFixed(2))
+	outs, err := q.DaySummaryCashOuts(ctx, day)
+	if err != nil {
+		return mailtpl.Message{}, err
 	}
-	if len(salidas) == 0 {
-		row("Sin salidas", "")
+	d := day.Time.Format("2006-01-02")
+	in := mailtpl.DailyClose{
+		Brand: MailBrand(ctx, q), Day: day.Time, Shifts: int(money.Shifts),
+		Sales: money.Sales.StringFixed(2), Tips: money.Tips.StringFixed(2), TipsPaidOut: money.TipsPaidOut.StringFixed(2),
+		TipsPending: money.TipsPending.StringFixed(2), DrawerDifference: money.DrawerDifference.StringFixed(2),
+		TerminalDifference: money.TerminalDifference.StringFixed(2), CashOutsWithoutConcept: int(money.CashOutsWithoutConcept),
+		URL: baseURL + "/caja/historico?desde=" + d + "&hasta=" + d,
 	}
-	b.WriteString("</table><p>Las propinas no son ventas ni gastos: se muestran aparte.</p>")
-	return b.String()
+	for _, o := range outs {
+		in.CashOuts = append(in.CashOuts, mailtpl.CashOut{Concept: o.Concept, Total: o.Total.StringFixed(2)})
+	}
+	return mailtpl.RenderDailyClose(in)
 }
 
 // SendSummariesPeriodically corre SendPending para cada empresa cada `every`. La lista de empresas

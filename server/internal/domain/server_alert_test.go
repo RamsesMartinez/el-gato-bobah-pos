@@ -120,7 +120,8 @@ func sampleAlert() ServerAlert {
 }
 
 func TestAlertEmailImmediate(t *testing.T) {
-	subject, body := AlertEmail(sampleAlert(), AlertSummary{})
+	c := AlertEmail(sampleAlert(), AlertSummary{})
+	subject, body := c.Subject, flat(c)
 	if subject != "[POS app.elgatobobah.com] Error 500: POST /api/v1/orders/{id}/pay" {
 		t.Fatalf("asunto: %q", subject)
 	}
@@ -143,10 +144,11 @@ func TestAlertEmailImmediate(t *testing.T) {
 func TestAlertEmailPanicAndSummarySubjects(t *testing.T) {
 	a := sampleAlert()
 	a.Panic = true
-	if s, _ := AlertEmail(a, AlertSummary{}); s != "[POS app.elgatobobah.com] Panic: POST /api/v1/orders/{id}/pay" {
+	if s := AlertEmail(a, AlertSummary{}).Subject; s != "[POS app.elgatobobah.com] Panic: POST /api/v1/orders/{id}/pay" {
 		t.Fatalf("asunto de panic: %q", s)
 	}
-	s, body := AlertEmail(sampleAlert(), AlertSummary{Repeats: 99, Orphaned: 3, Dropped: 5})
+	c := AlertEmail(sampleAlert(), AlertSummary{Repeats: 99, Orphaned: 3, Dropped: 5})
+	s, body := c.Subject, flat(c)
 	if s != "[POS app.elgatobobah.com] Error 500 repetido 99 veces: POST /api/v1/orders/{id}/pay" {
 		t.Fatalf("asunto del resumen: %q", s)
 	}
@@ -160,29 +162,16 @@ func TestAlertEmailPanicAndSummarySubjects(t *testing.T) {
 func TestAlertEmailWithoutSessionOrCompanyName(t *testing.T) {
 	a := sampleAlert()
 	a.UserID, a.UserName, a.CompanyName = 0, "", ""
-	_, body := AlertEmail(a, AlertSummary{})
+	body := flat(AlertEmail(a, AlertSummary{}))
 	if !strings.Contains(body, "sin sesión") {
 		t.Error("una petición sin usuario no dice «sin sesión»")
 	}
-	if !strings.Contains(body, "#2<") {
+	if !strings.Contains(body, "Empresa = #2\n") {
 		t.Error("una empresa sin nombre no se muestra solo con su id")
 	}
 	a.CompanyID = 0
-	if _, body := AlertEmail(a, AlertSummary{}); strings.Count(body, "sin sesión") != 2 {
+	if body := flat(AlertEmail(a, AlertSummary{})); strings.Count(body, "sin sesión") != 2 {
 		t.Error("sin empresa, la empresa también dice «sin sesión»")
-	}
-}
-
-func TestAlertEmailEscapesHTML(t *testing.T) {
-	a := sampleAlert()
-	a.Message = `<script>alert(1)</script>`
-	a.Route = "/x/<b>"
-	subject, body := AlertEmail(a, AlertSummary{})
-	if strings.Contains(body, "<script>") || strings.Contains(body, "<b>") {
-		t.Fatalf("el cuerpo trae HTML sin escapar: %s", body)
-	}
-	if strings.ContainsAny(subject, "\r\n") {
-		t.Fatal("el asunto trae saltos de línea")
 	}
 }
 
@@ -190,7 +179,7 @@ func TestAlertEmailEscapesHTML(t *testing.T) {
 func TestAlertEmailSubjectHasNoHeaderInjection(t *testing.T) {
 	a := sampleAlert()
 	a.Route = "/x\r\nBcc: otro@ejemplo.com"
-	if s, _ := AlertEmail(a, AlertSummary{}); strings.ContainsAny(s, "\r\n") {
+	if s := AlertEmail(a, AlertSummary{}).Subject; strings.ContainsAny(s, "\r\n") {
 		t.Fatalf("asunto con salto de línea: %q", s)
 	}
 }
@@ -221,4 +210,16 @@ func TestSanitizeAlertTextAuditGaps(t *testing.T) {
 	if got := SanitizeAlertText(in); got != in {
 		t.Fatalf("enmascaró un nombre de restricción: %q", got)
 	}
+}
+
+func flat(c AlertContent) string {
+	var b strings.Builder
+	b.WriteString(c.Message + "\n")
+	for _, r := range c.Rows {
+		b.WriteString(r[0] + " = " + r[1] + "\n")
+	}
+	for _, f := range c.Frames {
+		b.WriteString(f + "\n")
+	}
+	return b.String()
 }

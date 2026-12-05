@@ -13,6 +13,7 @@ import { Picker } from '../../components/Picker';
 import { DatePickerButton } from '../../components/DatePickerButton';
 import { RangoDeFechas } from '../../components/RangoDeFechas';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { useSessionStore } from '../../stores/session';
 import { soloHora } from '../../utils/horaDelNegocio';
 import { QUARTERS } from '../../shared/attendance/schedule';
@@ -23,7 +24,6 @@ import {
 const PRESETS = [
   { id: 'semana', label: 'Esta semana' },
   { id: 'pasada', label: 'Semana pasada' },
-  { id: 'mes', label: 'Este mes' },
 ];
 
 function mondayOf(iso: string): string {
@@ -74,9 +74,8 @@ export function ReportTab() {
   const { zona: zone, diaDelNegocio } = useHoraDelNegocio();
   const user = useSessionStore((s) => s.user);
   const today = diaDelNegocio(new Date());
-  const [preset, setPreset] = useState('semana');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const periodo = usePeriodo(today);
+  const { preset, desde: fromDate, hasta: toDate } = periodo;
   const [personFilter, setPersonFilter] = useState('');
   const [view, setView] = useState<ReportView>(loadView);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -85,8 +84,7 @@ export function ReportTab() {
 
   const range = preset === 'semana' ? { from: mondayOf(today), to: today }
     : preset === 'pasada' ? { from: addDays(mondayOf(today), -7), to: addDays(mondayOf(today), -1) }
-      : preset === 'mes' ? { from: `${today.slice(0, 8)}01`, to: today }
-        : { from: fromDate, to: toDate };
+      : { from: fromDate, to: toDate };
   const ready = Boolean(range.from && range.to);
   const weekViewPossible = weekViewAllowed(range.from, range.to);
   const effectiveView: ReportView = view === 'semana' && !weekViewPossible ? 'persona' : view;
@@ -109,7 +107,7 @@ export function ReportTab() {
   const segmentButton = (v: ReportView, label: string, disabled = false) => (
     <Button key={v} minH="44px" px={4} borderRadius={0} disabled={disabled}
       variant={effectiveView === v ? 'solid' : 'outline'} aria-pressed={effectiveView === v}
-      title={disabled ? 'Solo para una semana' : undefined} onClick={() => chooseView(v)}>
+      onClick={() => chooseView(v)}>
       {label}
     </Button>
   );
@@ -120,8 +118,8 @@ export function ReportTab() {
           600 px de alto cada renglón de filtros es un renglón menos de reporte. */}
       <Flex gap={2} align="flex-start">
         <Box flex="1" minW={0}>
-          <RangoDeFechas presets={PRESETS} preset={preset} onPreset={setPreset} desde={fromDate} hasta={toDate}
-            onRango={(d, h) => { setFromDate(d); setToDate(h); }} hoy={today} />
+          <RangoDeFechas presets={PRESETS} preset={preset} onPreset={periodo.setPreset} desde={fromDate} hasta={toDate}
+            onRango={periodo.setRango} hoy={today} />
         </Box>
         {actorsQuery.data && (
           <Box w="200px" flexShrink={0}>
@@ -136,6 +134,8 @@ export function ReportTab() {
           {segmentButton('dia', 'Día por día')}
           {segmentButton('semana', 'Semana', !weekViewPossible)}
         </HStack>
+        {/* En pantalla y no en un `title`: la tableta no muestra el globo. */}
+        {!weekViewPossible && <Text fontSize="sm" color="fg.muted" flex="1">Elige una semana para verla así</Text>}
         {can('attendance.correct_others', user) && (
           <Button minH="44px" variant="outline" onClick={() => setManualOpen(true)}>Capturar a mano</Button>
         )}

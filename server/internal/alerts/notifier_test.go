@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 type mail struct{ to, subject, body string }
@@ -23,7 +25,8 @@ type inbox struct {
 	err   error
 }
 
-func (b *inbox) send(to, subject, body string) error {
+func (b *inbox) send(to string, m mailtpl.Message) error {
+	subject, body := m.Subject(), m.HTML()
 	if b.delay > 0 {
 		time.Sleep(b.delay)
 	}
@@ -193,7 +196,7 @@ func TestSendFailureIsLoggedAndNotRetried(t *testing.T) {
 	logs := captureLogs(t)
 	calls := 0
 	var mu sync.Mutex
-	n := New(Options{To: "x@y.z", Window: time.Hour, Send: func(_, _, _ string) error {
+	n := New(Options{To: "x@y.z", Window: time.Hour, Send: func(string, mailtpl.Message) error {
 		mu.Lock()
 		calls++
 		mu.Unlock()
@@ -300,7 +303,7 @@ func TestCompanyNameIsLookedUpAndFallsBackToTheID(t *testing.T) {
 	if !strings.Contains(b.all()[0].body, "#2 El Gato Bobah") {
 		t.Errorf("no puso el nombre de la empresa: %s", b.all()[0].body)
 	}
-	if !strings.Contains(b.all()[1].body, "<td>#3</td>") {
+	if !strings.Contains(b.all()[1].body, ">#3</span>") {
 		t.Errorf("sin nombre no cayó al id: %s", b.all()[1].body)
 	}
 }

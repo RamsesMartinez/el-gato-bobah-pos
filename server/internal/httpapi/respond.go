@@ -130,6 +130,16 @@ func Error(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "NOTIFICATION_CLOSED"
 	case errors.Is(err, domain.ErrAlreadyReportedByYou):
 		status, code = http.StatusConflict, "ALREADY_REPORTED"
+	// Reenvío de reportes (spec 103): el toque doble es 409; un día sin datos o un reporte sin
+	// destinatarios, 422 con el motivo; el servidor de correo rechazando a todos, 502.
+	case errors.Is(err, domain.ErrResendTooSoon):
+		status, code = http.StatusConflict, "RESEND_TOO_SOON"
+	case errors.Is(err, domain.ErrNoCloseThatDay), errors.Is(err, domain.ErrNoAlertsThatDay):
+		status, code = http.StatusUnprocessableEntity, "NOTHING_TO_RESEND"
+	case errors.Is(err, domain.ErrNoResendRecipients):
+		status, code = http.StatusUnprocessableEntity, "NO_RECIPIENTS"
+	case errors.Is(err, domain.ErrMailRejected):
+		status, code = http.StatusBadGateway, "MAIL_REJECTED"
 	case errors.Is(err, domain.ErrClientKeyReused):
 		status, code = http.StatusConflict, "CLIENT_KEY_REUSED"
 	// Roles por empresa (spec 068): envuelven ErrConflict; la pantalla distingue cada caso.

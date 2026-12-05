@@ -14,6 +14,7 @@ import { FranjaDeAgotado, DURA_MS } from './FranjaDeAgotado';
 const api = vi.hoisted(() => ({ list: vi.fn(), unread: vi.fn(), read: vi.fn(), bannerSeen: vi.fn(), resolve: vi.fn() }));
 vi.mock('../../api/notifications', async (orig) => ({ ...(await orig<object>()), notificationsApi: api }));
 const back = vi.hoisted(() => ({ articles: vi.fn(), warehouses: vi.fn(), warehouseNames: vi.fn() }));
+vi.mock('../../api/pos', () => ({ posApi: { businessSettings: vi.fn(() => Promise.resolve({ timezone: 'America/Mexico_City' })) } }));
 vi.mock('../../api/backoffice', async (orig) => ({ ...(await orig<object>()), backofficeApi: back }));
 let abiertos = 0;
 class FakeES { constructor() { abiertos++; } addEventListener() {} close() { abiertos--; } }
@@ -270,5 +271,28 @@ describe('aviso de caducados (spec 098)', () => {
     expect(screen.getByText('Crema para batir')).toBeTruthy();
     expect(screen.getByText(/Se está usando y lo que queda está caducado/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ver caducidades ›' })).toBeTruthy();
+  });
+
+  // Spec 103: el panel se abre pegado al riel. Con 76 px fijos tapaba 20 px del riel de 96.
+  test('el panel empieza donde termina el riel', async () => {
+    montar(<ConCampana />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Avisos, 2 sin leer' }));
+    const panel = await screen.findByTestId('panel-de-avisos');
+    expect(getComputedStyle(panel).marginLeft).toBe('96px');
+  });
+
+  // Spec 103: reenviar el resumen de la mañana o los avisos de un día, desde donde se ven.
+  test('con el permiso, «Reenviar por correo» abre la hoja; sin él no se ofrece', async () => {
+    useSessionStore.setState({ user: { ...useSessionStore.getState().user!, permissions: ['inventory.report_out', 'reports.resend'] } });
+    montar(<ConCampana />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Avisos, 2 sin leer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reenviar por correo' }));
+    expect(await screen.findByRole('button', { name: 'Resumen de la mañana' })).toBeTruthy();
+    cleanup();
+    useSessionStore.setState({ user: { ...useSessionStore.getState().user!, permissions: ['inventory.report_out'] } });
+    montar(<ConCampana />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Avisos, 2 sin leer' }));
+    await screen.findByTestId('panel-de-avisos');
+    expect(screen.queryByRole('button', { name: 'Reenviar por correo' })).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import (
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/hibp"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/logging"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailer"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store/db"
 )
@@ -54,7 +55,8 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 	// Solo trabajo de BD (rápido) en el camino del request; el ENVÍO SMTP (lento, segundos) se
 	// dispara aparte para que /forgot responda en tiempo ~constante exista o no la cuenta/email
 	// → cierra el oráculo de temporización de enumeración (§5 anti-enumeración).
-	var toEmail, name, link string
+	var toEmail string
+	var msg mailtpl.Message
 	err = s.store.WithTenant(ctx, companyID, func(q *db.Queries) error {
 		u, err := q.GetUserByUsername(ctx, &username)
 		if err != nil {
@@ -76,8 +78,12 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 		}); err != nil {
 			return err
 		}
-		toEmail, name = *u.RecoveryEmail, u.Name
-		link = fmt.Sprintf("%s/reset?token=%d.%s", s.baseURL, companyID, token)
+		toEmail = *u.RecoveryEmail
+		msg, err = mailtpl.RenderPasswordReset(mailtpl.PasswordReset{Brand: MailBrand(ctx, q), PersonName: u.Name,
+			Link: fmt.Sprintf("%s/reset?token=%d.%s", s.baseURL, companyID, token)})
+		if err != nil {
+			return err
+		}
 		logging.SecurityEvent(ctx, "password_reset_requested", "user_id", u.ID)
 		return nil
 	})
@@ -89,7 +95,7 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 		// (si usara su ctx, se cancelaría al responder el 204). Término garantizado: mailer.Send
 		// está acotado por dial-timeout + deadline de conexión.
 		go func() { //nolint:gosec // G118: Background intencional; el envío desacoplado del request
-			if err := s.mail.Send(toEmail, "Recupera tu contraseña · El Gato Bobah", resetEmailHTML(name, link)); err != nil {
+			if err := s.mail.Send(toEmail, msg); err != nil {
 				logging.SecurityEvent(context.Background(), "password_reset_email_failed", "error", err.Error())
 			}
 		}()
@@ -145,13 +151,4 @@ func (s *ResetService) Confirm(ctx context.Context, companyID int64, token, newP
 		logging.SecurityEvent(ctx, "password_reset_completed", "user_id", rt.UserID)
 		return nil
 	})
-}
-
-func resetEmailHTML(name, link string) string {
-	return fmt.Sprintf(`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto">
-<h2>Recupera tu contraseña</h2>
-<p>Hola %s, recibimos una solicitud para restablecer tu contraseña.</p>
-<p><a href="%s" style="display:inline-block;background:#E23B2E;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">Elegir nueva contraseña</a></p>
-<p style="color:#666;font-size:13px">El enlace caduca en 1 hora. Si no fuiste tú, ignora este correo: tu contraseña no cambia.</p>
-</div>`, name, link)
 }
