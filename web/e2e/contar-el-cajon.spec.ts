@@ -238,6 +238,11 @@ test('C7 · un corte anterior a la funcionalidad no muestra desglose ni lo inven
   await page.goto('/caja');
   await page.waitForLoadState('networkidle');
   await page.getByRole('tab', { name: 'Histórico' }).click();
+  // El histórico abre en el mes en curso (spec 103); los cortes viejos están en «Todos», que es el
+  // mismo filtro sin fechas con el que se cuentan las páginas por la API.
+  const todos = page.waitForResponse((r) => r.url().includes('/cash-sessions?page=0&') && !r.url().includes('from=') && r.ok());
+  await page.getByRole('button', { name: 'Todos', exact: true }).click();
+  await todos;
 
   // Un corte que cerró ANTES de que existiera el conteo: es el caso de todos los que ya viven en
   // producción, y son la mayoría. Se busca por la API, en el mismo orden y con las mismas páginas
