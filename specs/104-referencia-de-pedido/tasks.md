@@ -101,7 +101,7 @@ plan que implementan.
 - [X] T041 Actualizar tests y e2e que afirmaban `#N` (`web/e2e/fecha-y-folio.spec.ts` y los que use la suite): la fecha de la referencia es la fecha de negocio
 - [X] T042 [P] Anotar la regla en `docs/mecanica/catalogo-y-sucursales.md` (referencia, código editable, `folio_counters` a borrar después)
 - [X] T043 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
-- [X] T044 Recorrido (e2e `referencia-de-pedido.spec.ts` a 1280×854 contra la API local; 2K solo en maquetas) con usuario nuevo a 1280×854 y 2K contra el `make start` del worktree (quickstart 4-7), cerrar los pedidos de prueba
+- [X] T044 Recorrido (e2e `referencia-de-pedido.spec.ts` a 1280×854 y, en R4, a 1024×600: la referencia no se recorta en tablero, cuenta ni Ajustes y los botones del diálogo miden 44 px; 2K solo en maquetas) con usuario nuevo a 1280×854 y 2K contra el `make start` del worktree (quickstart 4-7), cerrar los pedidos de prueba
 - [X] T045 `make ci-local` verde
 
 ## Dependencies

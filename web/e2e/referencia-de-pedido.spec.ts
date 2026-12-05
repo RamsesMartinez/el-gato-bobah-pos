@@ -64,3 +64,57 @@ test.describe('referencia del pedido', () => {
     }
   });
 });
+
+// A 1024×600 (el modo angosto que vigilan otras pruebas): la referencia no se recorta en el tablero,
+// en el encabezado del cobro ni en el diálogo de Ajustes, y los botones del diálogo miden 44 px.
+test.describe('referencia del pedido a 1024×600', () => {
+  test.use({ viewport: { width: 1024, height: 600 } });
+
+  const sinRecorte = async (loc: import('@playwright/test').Locator) =>
+    loc.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= window.innerWidth);
+
+  test('R4 · tablero, cobro y Ajustes sin recortar la referencia', async ({ page }) => {
+    const jwt = await tokenDeApi();
+    const o = await pedidoPorApi(jwt);
+    await entrar(page);
+    await page.goto('/pedidos');
+    const tarjeta = page.locator('[data-order-card]').filter({ hasText: o.folioName }).first();
+    const corta = tarjeta.getByText(o.reference.slice(-6), { exact: true });
+    await expect(corta).toBeVisible({ timeout: 30_000 });
+    expect(await sinRecorte(corta), 'los 6 del final se recortan en la tarjeta').toBe(true);
+
+    await tarjeta.getByRole('button', { name: 'Abrir cuenta' }).click();
+    await abrirTicket(page);
+    // En la cuenta la referencia va primero en un renglón que se recorta al final («… · Mostrador»):
+    // se mide que el recorte no caiga dentro de la referencia.
+    const renglon = page.getByText(o.reference).first();
+    await expect(renglon).toBeVisible({ timeout: 30_000 });
+    const cabe = await renglon.evaluate((e, ref) => {
+      const nodo = [...e.childNodes].find((n) => n.textContent?.includes(ref));
+      if (!nodo) return false;
+      const r = document.createRange();
+      const i = nodo.textContent!.indexOf(ref);
+      r.setStart(nodo, i);
+      r.setEnd(nodo, i + ref.length);
+      return r.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1;
+    }, o.reference);
+    expect(cabe, 'el recorte del renglón cae dentro de la referencia en la cuenta').toBe(true);
+
+    await page.goto('/negocio');
+    await page.getByText('Sucursales', { exact: true }).first().click();
+    const cambiar = page.getByRole('button', { name: 'Cambiar', exact: true }).first();
+    const altoCambiar = (await cambiar.boundingBox())!.height;
+    expect(altoCambiar, `«Cambiar» mide ${altoCambiar} px`).toBeGreaterThanOrEqual(44);
+    await cambiar.click();
+    const dialogo = page.getByRole('dialog');
+    const ejemplo = dialogo.getByText(/^[A-Z0-9]{6}\d{6}K7M3PX$/);
+    await expect(ejemplo).toBeVisible();
+    expect(await sinRecorte(ejemplo), 'la referencia de ejemplo se recorta en el diálogo').toBe(true);
+    for (const nombre of ['Cancelar', 'Guardar']) {
+      // offsetHeight y no boundingBox: el diálogo entra escalado y la caja mide de menos a media animación.
+      const alto = await dialogo.getByRole('button', { name: nombre }).evaluate((e) => (e as HTMLElement).offsetHeight);
+      expect(alto, `«${nombre}» mide ${alto} px`).toBeGreaterThanOrEqual(44);
+    }
+    await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+  });
+});
