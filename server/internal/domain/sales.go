@@ -189,8 +189,11 @@ func (f SalesFilter) SearchKind() (SalesSearch, string, int32) {
 		return SearchByReference, ref, 0
 	}
 	if m := legacyNumber.FindStringSubmatch(strings.TrimSpace(f.Folio)); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return SearchByLegacyNumber, "", int32(n) //nolint:gosec // 5 dígitos caben en int32
+		// ParseInt con 32 bits y no Atoi: el regex ya acota a 5 dígitos, pero así la conversión no
+		// depende de él.
+		if n, err := strconv.ParseInt(m[1], 10, 32); err == nil {
+			return SearchByLegacyNumber, "", int32(n)
+		}
 	}
 	if suffix, err := ParseReferenceSuffix(f.Folio); err == nil {
 		return SearchByReferenceSuffix, suffix, 0
