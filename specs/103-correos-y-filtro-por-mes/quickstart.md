@@ -21,8 +21,8 @@ base restaurada (`make db-restaurar`) o con datos de prueba, usuario con rol adm
 
 1. Caja › Histórico, un corte de un día pasado → «Reenviar resumen del día» → «Otro correo»
    `prueba@ejemplo.com` → en mailpit llega con las cifras de ese día.
-2. Repetir el toque en menos de 30 s → «Ya se mandó hace un momento.»; once reenvíos en una hora
-   → «espera».
+2. Repetir el toque en menos de 5 min → «Ya se mandó hace un momento.»; once reenvíos que sí salieron en una hora
+   → «vuelve a intentar en N minutos».
 3. Reportes › Bitácora → evento «Reenvió un reporte por correo» con el día y el destino.
 4. Un día sin turnos cerrados → «Ese día no tiene cierre.»
 5. Un usuario cajero (sin `reports.resend`) no ve el botón; `curl -X POST` con su token → 403.

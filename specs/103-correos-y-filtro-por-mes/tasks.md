@@ -121,9 +121,9 @@ quickstart C.
 - [X] T051 [P] docs/mecanica/correos.md nuevo (base MJML, `Message`, comentarios condicionales, logo CID, texto plano, reenvío y lo que regenera, límites) y su renglón en la tabla de AGENTS.md §2; nota del filtro por mes en docs/mecanica/caja-y-cobro.md (Histórico) y docs/mecanica/gastos.md
 - [X] T052 [P] Actualizar docs/matriz-de-pantallas.md con el arranque en mes y lo que no cubre
 - [X] T053 Prueba con usuario nuevo a 1280×854 y 2K contra el `make start` del worktree (selector de mes en 3 pantallas, reenvío desde corte y campana); lo observado en texto
-- [ ] T054 `bun run e2e` contra el worktree y ajustar specs e2e que asumían el arranque viejo (web/e2e/pantallas.spec.ts, web/e2e/se-echo-a-perder.spec.ts)
-- [ ] T055 `make ci-local` en verde
-- [ ] T056 Correr el quickstart completo
+- [X] T054 `bun run e2e` contra el worktree y ajustar specs e2e que asumían el arranque viejo (web/e2e/pantallas.spec.ts, web/e2e/se-echo-a-perder.spec.ts)
+- [X] T055 `make ci-local` en verde
+- [X] T056 Correr el quickstart completo
 
 ## Dependencies
 
