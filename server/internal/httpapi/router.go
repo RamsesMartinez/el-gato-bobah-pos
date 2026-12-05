@@ -428,6 +428,9 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 				r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Get("/settings/daily-summary-emails", h.SummaryEmails)
 				r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Put("/settings/daily-summary-emails", h.SetSummaryEmails)
 				r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Put("/branches/{id}/card-count-mode", h.SetCardCountMode)
+				// Código de sucursal (spec 104): con él empieza la referencia de cada pedido nuevo.
+				r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Get("/branches", h.ListBranchCodes)
+				r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Patch("/branches/{id}/code", h.SetBranchCode)
 				// Tolerancia de diferencia (#290, fase 4): la lee quien opera la caja; cambiarla es configurarla.
 				// La lee el cierre (operar) y Caja → Administrar (configurar): un rol propio puede tener solo uno.
 				r.With(RequireAnyPermission(h.permissions, domain.PermCashOperate, domain.PermCashConfigure)).Get("/settings/cash-close", h.CashCloseSettings)

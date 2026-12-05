@@ -43,7 +43,10 @@ test.describe('T — la fecha la da el reloj', () => {
 
   // El folio es único DENTRO DEL TURNO. Es el alcance nuevo, y el índice que lo vigila se movió con
   // él: si el servicio y el esquema no coincidieran, la venta se caería con un 23505 al cobrar.
-  test('T2 · dentro de un mismo corte no hay dos folios iguales', async ({ request }) => {
+  // Desde la spec 104 los pedidos nuevos no tienen número (van en 0) y se distinguen por su
+  // referencia: dentro de un corte no se repite ninguna, y el número viejo tampoco entre los
+  // anteriores.
+  test('T2 · dentro de un mismo corte no hay dos referencias ni dos folios viejos iguales', async ({ request }) => {
     const jwt = await tokenDeRequest(request);
     const auth = { Authorization: `Bearer ${jwt}` };
     const h = await request.get(`${API}/cash-sessions?pageSize=10`, { headers: auth });
@@ -55,8 +58,11 @@ test.describe('T — la fecha la da el reloj', () => {
       const d = await request.get(`${API}/cash-sessions/${c.id}`, { headers: auth });
       expect(d.ok(), `el detalle del corte ${c.id} respondió ${d.status()}`).toBeTruthy();
       const det = await d.json();
-      const folios = (det.sales ?? []).map((v: { dailyNumber: number }) => v.dailyNumber);
-      expect(new Set(folios).size, `el corte ${c.id} tiene folios repetidos`).toBe(folios.length);
+      const ventas = (det.sales ?? []) as Array<{ dailyNumber: number; reference?: string | null }>;
+      const refs = ventas.map((v) => v.reference).filter(Boolean);
+      expect(new Set(refs).size, `el corte ${c.id} tiene referencias repetidas`).toBe(refs.length);
+      const viejos = ventas.filter((v) => !v.reference && v.dailyNumber > 0).map((v) => v.dailyNumber);
+      expect(new Set(viejos).size, `el corte ${c.id} tiene folios viejos repetidos`).toBe(viejos.length);
     }
   });
 });

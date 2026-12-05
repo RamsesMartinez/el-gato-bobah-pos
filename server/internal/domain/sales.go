@@ -2,6 +2,8 @@ package domain
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -165,6 +167,39 @@ func (f SalesFilter) Buscando() bool { return f.Folio != "" }
 // La pantalla también recorta, pero eso es UX: la barrera es esta, porque es la única que ve
 // cualquier otro cliente de la API.
 func (f SalesFilter) FolioBuscado() string { return strings.TrimSpace(f.Folio) }
+
+// SalesSearch dice qué se busca con el texto del buscador de Ventas (spec 104).
+type SalesSearch int
+
+const (
+	SearchByPlatformRef SalesSearch = iota
+	SearchByReference
+	SearchByReferenceSuffix
+	SearchByLegacyNumber
+)
+
+var legacyNumber = regexp.MustCompile(`^#?([0-9]{1,5})$`)
+
+// SearchKind decide por la forma del texto: la referencia completa, los 6 del final (lo que muestra
+// el tablero), el «#N» de un pedido anterior o, si no es nada de eso, el folio de plataforma. El
+// número va antes que el sufijo y solo con 1 a 5 dígitos: el número por turno nunca llegó a 6, y
+// así un sufijo de puros dígitos se busca como sufijo.
+func (f SalesFilter) SearchKind() (SalesSearch, string, int32) {
+	if ref, err := ParseOrderReference(f.Folio); err == nil {
+		return SearchByReference, ref, 0
+	}
+	if m := legacyNumber.FindStringSubmatch(strings.TrimSpace(f.Folio)); m != nil {
+		// ParseInt con 32 bits y no Atoi: el regex ya acota a 5 dígitos, pero así la conversión no
+		// depende de él.
+		if n, err := strconv.ParseInt(m[1], 10, 32); err == nil {
+			return SearchByLegacyNumber, "", int32(n)
+		}
+	}
+	if suffix, err := ParseReferenceSuffix(f.Folio); err == nil {
+		return SearchByReferenceSuffix, suffix, 0
+	}
+	return SearchByPlatformRef, f.FolioBuscado(), 0
+}
 
 // Validate rechaza lo que no se puede atender. Cada regla existe por un fallo concreto: un estado
 // inventado devolvería cero filas en silencio, un `sort` desconocido ordenaría por otra cosa, y una

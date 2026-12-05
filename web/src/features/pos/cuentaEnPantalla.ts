@@ -4,6 +4,7 @@ import type {
   DraftDiscount, DraftModifierView, DraftView, OrderView, ServiceType, TicketModifier,
 } from '../../types/pos';
 import { round2 } from '../../domain/numeros';
+import { orderRef } from '../../utils/orderRef';
 
 // Lo que el ticket pinta de la cuenta abierta, armado con lo que dijo el servidor.
 //
@@ -51,7 +52,8 @@ export interface VistaCuenta {
   borradorId: string | null;
   pedidoId: number | null;
   nombre: string;
-  numero: number | null;
+  // La referencia del pedido (spec 104), o «#N» de uno anterior; vacía mientras es captura.
+  referencia: string;
   // Cuándo se abrió: la del pedido, o la de la cuenta en captura.
   abiertaEn: string | null;
   customerName: string;
@@ -164,7 +166,7 @@ export function armarVista(args: {
     borradorId: draft?.id ?? null,
     pedidoId: order?.id ?? null,
     nombre: order?.folioName || draft?.folioName || '',
-    numero: order?.number ?? null,
+    referencia: order ? orderRef(order) : '',
     abiertaEn: order?.openedAt || draft?.createdAt || null,
     ...head,
     deliveryFee: draft?.deliveryFee ?? order?.deliveryFee ?? '0.00',

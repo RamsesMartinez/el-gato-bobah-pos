@@ -665,9 +665,10 @@ func valor(d *decimal.Decimal) decimal.Decimal {
 
 // PedidoAceptado es lo que la tableta necesita para imprimir sin volver a pedir nada.
 type PedidoAceptado struct {
-	ID          int64  `json:"id"`
-	Number      int    `json:"number"`
-	PlatformRef string `json:"platformRef"`
+	ID          int64   `json:"id"`
+	Number      int     `json:"number"`
+	Reference   *string `json:"reference"`
+	PlatformRef string  `json:"platformRef"`
 }
 
 // Aceptar confirma el pedido a la plataforma y lo mete al POS ya pagado.
@@ -735,19 +736,15 @@ func (s *PedidosDePlataformaService) Aceptar(ctx context.Context, entranteID, us
 
 	var creado PedidoAceptado
 	err = s.store.WithTx(ctx, func(q *db.Queries) error {
-		// `daily_number` = 0 MIENTRAS NO HAY TURNO, y no es un valor inventado al azar: el único
-		// `orders_folio_turno_key` es por (empresa, turno, número), y con el turno en NULL Postgres
-		// trata cada fila como distinta. El folio real se lo da el turno al reclamarlo. Hasta
-		// entonces, la identidad del pedido es su folio en la plataforma, que además es el que el
-		// cliente dice por teléfono.
-		sesion, numero, err := s.turnoYFolio(ctx, q, sucursal)
+		// La referencia nace aquí, con la sucursal de la tienda y la fecha de la aceptación, haya
+		// turno o no (spec 104); reclamarlo después le da turno y no la cambia.
+		sesion, err := s.turnoDeLaTienda(ctx, q, sucursal)
 		if err != nil {
 			return err
 		}
-		ord, err := q.CreateOrder(ctx, db.CreateOrderParams{
+		ord, err := insertOrderWithReference(ctx, q, db.CreateOrderParams{
 			ClientUuid:         uuid.New(),
 			BusinessDate:       fecha,
-			DailyNumber:        numero,
 			ServiceType:        ent.ServiceType,
 			DeliveryPlatformID: &plataformaID,
 			CustomerName:       ent.CustomerName,
@@ -797,7 +794,7 @@ func (s *PedidosDePlataformaService) Aceptar(ctx context.Context, entranteID, us
 			// Otra tableta ganó entre la lectura y este update. La transacción se deshace entera.
 			return domain.ErrPedidoYaDecidido
 		}
-		creado = PedidoAceptado{ID: ord.ID, Number: int(ord.DailyNumber), PlatformRef: ent.ExternalOrderID}
+		creado = PedidoAceptado{ID: ord.ID, Number: int(ord.DailyNumber), Reference: ord.Reference, PlatformRef: ent.ExternalOrderID}
 		// El autor es la plataforma, no la persona de la tableta: el pedido y su cobro los hizo el
 		// cliente en la aplicación.
 		for _, ev := range []domain.AuditEvent{
@@ -881,17 +878,17 @@ func (s *PedidosDePlataformaService) Rechazar(ctx context.Context, entranteID, u
 	return nil
 }
 
-// turnoYFolio devuelve el turno abierto de la sucursal de la tienda y el folio que le toca, o
-// (nil, 0) si no hay turno. Es el turno de ESA sucursal y no «el» de la empresa: con dos, un pedido
-// de la tienda de una no puede caer en el corte de la otra.
+// turnoDeLaTienda devuelve el turno abierto de la sucursal de la tienda, o nil si no hay turno. Es el
+// turno de ESA sucursal y no «el» de la empresa: con dos, un pedido de la tienda de una no puede caer
+// en el corte de la otra.
 //
 // Aceptar NO exige turno abierto: la cocina no puede esperar a que alguien abra caja. Es la
 // decisión del dueño del 2026-09-16, y lo que la paga es que al ABRIR turno se vea de un vistazo
 // qué pedidos quedan considerados en esa apertura.
-func (s *PedidosDePlataformaService) turnoYFolio(ctx context.Context, q *db.Queries, sucursal int64) (*int64, int32, error) {
+func (s *PedidosDePlataformaService) turnoDeLaTienda(ctx context.Context, q *db.Queries, sucursal int64) (*int64, error) {
 	sess, err := q.GetOpenPrimarySessionOfBranch(ctx, sucursal)
 	if err != nil {
-		return nil, 0, nil //nolint:nilerr // sin turno abierto NO es un error: es el camino normal de madrugada
+		return nil, nil //nolint:nilerr // sin turno abierto NO es un error: es el camino normal de madrugada
 	}
 	// Con candado compartido, como un cobro: sin él un cierre podía firmar su esperado entre esta
 	// lectura y el pago, y el pago quedaba en un turno cerrado sin entrar a ningún corte (spec 031,
@@ -899,36 +896,23 @@ func (s *PedidosDePlataformaService) turnoYFolio(ctx context.Context, q *db.Quer
 	// siguiente, como de madrugada.
 	if _, err := q.LockOpenSessionForShare(ctx, sess.ID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, 0, nil
+			return nil, nil
 		}
-		return nil, 0, err
+		return nil, err
 	}
-	num, err := q.NextFolioNumber(ctx, sess.ID)
-	if err != nil {
-		return nil, 0, err
-	}
-	return &sess.ID, num, nil
+	return &sess.ID, nil
 }
 
-// ReclamarHuerfanos le da turno y folio real a los pedidos que se aceptaron sin turno abierto.
-//
-// UNO POR UNO Y RENUMERANDO, no un update en bloque, y ésa es la parte que no era obvia. Mientras
-// el pedido no tiene turno su `daily_number` es 0 y no choca con nada porque el único
-// `orders_folio_turno_key` es por (empresa, turno, número) y los NULL son distintos entre sí. En el
-// momento de asignarle el turno, ese 0 compite con los folios reales de ese turno — y dos pedidos
-// huérfanos chocan entre ellos.
+// ReclamarPedidosDePlataformaHuerfanos le da turno a los pedidos que se aceptaron sin turno abierto. Ya no reciben
+// número (spec 104): su referencia nació al aceptarlos y no cambia.
 func ReclamarPedidosDePlataformaHuerfanos(ctx context.Context, q *db.Queries, sesionID int64, fecha pgtype.Date) error {
 	ids, err := q.ListOrphanPlatformOrders(ctx, db.ListOrphanPlatformOrdersParams{BusinessDate: fecha, SessionID: sesionID})
 	if err != nil {
 		return fmt.Errorf("buscar pedidos de plataforma sin turno: %w", err)
 	}
 	for _, id := range ids {
-		num, err := q.NextFolioNumber(ctx, sesionID)
-		if err != nil {
-			return err
-		}
 		if err := q.ClaimPlatformOrder(ctx, db.ClaimPlatformOrderParams{
-			ID: id, RegisterSessionID: &sesionID, DailyNumber: num,
+			ID: id, RegisterSessionID: &sesionID,
 		}); err != nil {
 			return fmt.Errorf("darle turno al pedido %d: %w", id, err)
 		}

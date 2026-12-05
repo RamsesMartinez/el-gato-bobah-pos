@@ -47,7 +47,7 @@ func TestWasteDoesNotGuessTheBranch(t *testing.T) {
 	ing := pieceIngredient(t, st, "Insumo de dos sucursales")
 	adjust(t, st, "ingrediente", ing, "10")
 	caduco := reasonNamed(t, st, defaultCompanyID, "Caducó")
-	addBranch(t, st, defaultCompanyID, "SEGUNDA")
+	addBranch(t, st, defaultCompanyID, "SEGUND")
 	svc, ctx := asWaste(t, defaultCompanyID)
 	_, err := svc.RecordWaste(ctx, app.RecordWasteCmd{ReasonID: caduco, IngredientID: &ing, Qty: qty("1"), Actor: cajero})
 	if !errors.Is(err, domain.ErrBranchAmbiguous) {

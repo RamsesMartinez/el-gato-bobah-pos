@@ -33,6 +33,7 @@ import { tituloDeEntregadas, vacioDeEntregadas } from './ventanaDeEntregadas';
 import { ColumnaPorAceptar } from '../../shared/entrantes/ColumnaPorAceptar';
 import { useEntrantes } from '../../shared/entrantes/useEntrantes';
 import { usePestanaDePedidos, type PestanaDePedidos } from '../../shared/entrantes/estado';
+import { orderRef, orderRefShort } from '../../utils/orderRef';
 
 // para_llevar ya no se ofrece al cobrar, pero hay pedidos históricos con ese tipo y sin su etiqueta
 // la tarjeta los mostraría como "para_llevar", con guion bajo.
@@ -45,6 +46,14 @@ const SERVICE_META: Record<string, { label: string; icon: IconType }> = {
 // Alto mínimo de todo lo que se toca. Por debajo el dedo falla, y aquí fallar significa dar por
 // entregado o por cobrado lo que no fue.
 const TAP = '44px';
+
+// Los 6 caracteres del final de la referencia en el renglón gris (spec 104, maqueta «Tablero» C):
+// lo que distingue al pedido del día sin gastar ancho; la completa va en el cobro, el ticket y Ventas.
+// Solo cuando el título es el nombre: sin nombre, el título ya es la referencia completa.
+function RefCorta({ o }: { o: BoardOrder }) {
+  if (!o.folioName || !orderRef(o)) return null;
+  return <><span title={orderRef(o)} aria-label={`Referencia ${orderRef(o)}`}>{orderRefShort(o)}</span>{' · '}</>;
+}
 
 export function OrdersBoardPage() {
   const horaNegocio = useHoraDelNegocio();
@@ -426,12 +435,12 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
           {/* El nombre manda: es con lo que se canta el pedido. El número queda en el renglón de
               abajo, junto a lo demás que solo se consulta. */}
           <Text fontWeight="800" fontSize="lg" lineHeight="1.2" lineClamp={1}>
-            {o.folioName || `#${o.number}`}
+            {o.folioName || orderRef(o)}
           </Text>
           <HStack fontSize="xs" color="fg.muted" gap={1}>
             {Svc && <Svc size={12} />}
             <Text as="span" lineClamp={1}>
-              #{o.number} · {SERVICE_META[o.serviceType]?.label ?? o.serviceType}
+              <RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
               {o.customerName ? ` · ${o.customerName}` : ''}
               {renglonesDe(o).length > 1 ? ` · ${entregados(o)}/${renglonesDe(o).length}` : ''}
               {` · ${diaCortoYHora(o.openedAt, acciones.zona)}`}
@@ -657,9 +666,9 @@ function Entregadas({ orders, corteDeVista, zona, onRefund, onTicket, onAbrirCue
                 borderColor={debe ? 'orange.300' : 'border'} borderRadius="lg"
                 px={3} py={1.5} justify="space-between" align="center" gap={2}>
                 <Box minW={0}>
-                  <Text fontWeight="700" lineHeight="1.2" lineClamp={1}>{o.folioName || `#${o.number}`}</Text>
+                  <Text fontWeight="700" lineHeight="1.2" lineClamp={1}>{o.folioName || orderRef(o)}</Text>
                   <Text fontSize="xs" color="fg.muted" lineClamp={1}>
-                    #{o.number} · {SERVICE_META[o.serviceType]?.label ?? o.serviceType}
+                    <RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
                     {o.customerName ? ` · ${o.customerName}` : ''}
                     {` · ${diaCortoYHora(o.openedAt, zona)}`}
                   </Text>

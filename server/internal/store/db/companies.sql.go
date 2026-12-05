@@ -26,7 +26,8 @@ with company as (
   insert into companies (slug, name) values ($1, $2) returning id, slug, name, is_active, created_at, updated_at
 ), headquarters as (
   insert into branches (company_id, branch_number, code, name, is_headquarters)
-  select id, 1, headquarters_code(slug), left(name, 60), true from company
+  -- El código sale del nombre con la misma regla que la 0137 dio a las sucursales existentes (spec 104).
+  select id, 1, branch_code_from_name(id, left(name, 60), null), left(name, 60), true from company
   returning company_id, id
 ), sales_warehouse as (
   -- Y su almacén de venta (spec 094): sin él, el primer movimiento de existencias truena (EGB03).

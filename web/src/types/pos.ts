@@ -131,6 +131,8 @@ export interface OrderView {
   agregados?: number[];
   id: number;
   number: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   // Nombre con el que se canta el pedido en cocina ("Tigre"). Vacío en los pedidos anteriores a
   // que existiera: a esos no se les inventa uno.
   folioName: string;
@@ -233,6 +235,8 @@ export interface Quote {
 export interface PedidoParaCobrar {
   id: number;
   number: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   folioName: string;
   total: string;
   outstanding: string;
@@ -304,6 +308,8 @@ export interface BoardOrder {
   renglones: number;
   id: number;
   number: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   folioName: string;
   status: string;
   serviceType: string;
@@ -501,6 +507,8 @@ export interface AccountItem {
   draftVersion?: number | null;
   orderId?: number | null;
   number: number | null;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   folioName: string | null;
   state: AccountState;
   group: AccountGroup;

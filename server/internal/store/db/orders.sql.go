@@ -221,7 +221,7 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
                     discount_total, discount_set_by, discount_set_at, branch_id,
-                    platform_portal_total, discount_absorbed_by)
+                    platform_portal_total, discount_absorbed_by, reference)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         $14, case when $14::order_status = 'entregada' then now() end,
         $15, $16, $17,
@@ -231,8 +231,14 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         -- el pedido de plataforma, cuya sucursal es la de su tienda.
         $20,
         -- Spec 100: lo que dijo el portal y quién pagó la promoción, desde la cuenta.
-        $21, $22)
-returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by
+        $21, $22,
+        -- Spec 104: la referencia la arma ` + "`" + `domain.NewOrderReference` + "`" + `. Si el sufijo choca con otra
+        -- referencia de la empresa no se inserta nada (sin fila de vuelta) y el servicio reintenta con
+        -- otro; el árbitro es SOLO ese único, así que un reenvío con el mismo ` + "`" + `client_uuid` + "`" + ` sigue
+        -- tronando como siempre y no se confunde con un choque de referencia.
+        $23)
+on conflict on constraint orders_reference_key do nothing
+returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by, reference
 `
 
 type CreateOrderParams struct {
@@ -258,6 +264,7 @@ type CreateOrderParams struct {
 	BranchID            *int64             `json:"branch_id"`
 	PlatformPortalTotal *decimal.Decimal   `json:"platform_portal_total"`
 	DiscountAbsorbedBy  *string            `json:"discount_absorbed_by"`
+	Reference           *string            `json:"reference"`
 }
 
 // status y completed_at los decide quien llama: un pedido que se cobra y se entrega en el mismo
@@ -297,6 +304,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		arg.BranchID,
 		arg.PlatformPortalTotal,
 		arg.DiscountAbsorbedBy,
+		arg.Reference,
 	)
 	var i Order
 	err := row.Scan(
@@ -342,6 +350,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.WrittenOffBusinessDate,
 		&i.PlatformPortalTotal,
 		&i.DiscountAbsorbedBy,
+		&i.Reference,
 	)
 	return i, err
 }
@@ -621,7 +630,7 @@ func (q *Queries) DeliverOrderLine(ctx context.Context, arg DeliverOrderLinePara
 }
 
 const findOrderByPlatformRef = `-- name: FindOrderByPlatformRef :one
-select o.id, o.daily_number, o.folio_name, o.business_date, dp.name as platform
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, dp.name as platform
 from orders o
 left join delivery_platforms dp on dp.id = o.delivery_platform_id
 where o.delivery_platform_id = $1 and o.platform_order_ref = $2
@@ -635,6 +644,7 @@ type FindOrderByPlatformRefParams struct {
 type FindOrderByPlatformRefRow struct {
 	ID           int64       `json:"id"`
 	DailyNumber  int32       `json:"daily_number"`
+	Reference    *string     `json:"reference"`
 	FolioName    *string     `json:"folio_name"`
 	BusinessDate pgtype.Date `json:"business_date"`
 	Platform     *string     `json:"platform"`
@@ -652,6 +662,7 @@ func (q *Queries) FindOrderByPlatformRef(ctx context.Context, arg FindOrderByPla
 	err := row.Scan(
 		&i.ID,
 		&i.DailyNumber,
+		&i.Reference,
 		&i.FolioName,
 		&i.BusinessDate,
 		&i.Platform,
@@ -666,13 +677,8 @@ where register_session_id = $1 and folio_name is not null
 
 // Los nombres ya repartidos EN ESTE TURNO, para no repetir uno cuando la pantalla propone el suyo.
 //
-// Mismo alcance que el número, y por la misma razón: si el número se cuenta por turno y el nombre
-// por fecha, los dos caminos quedan a medio separar y el que se cante depende de cuál de las dos
-// cosas cambió primero.
-//
-// Se lee dentro de la MISMA transacción que toma NextFolioNumber, y eso es lo que la hace segura:
-// ese insert bloquea la fila del contador del turno hasta el commit, así que dos ventas del mismo
-// turno no pueden estar aquí a la vez. Sin ese lock haría falta uno propio.
+// Se lee después de `LockSessionFolioNames`, en la misma transacción: dos ventas del mismo turno no
+// pueden estar aquí a la vez.
 //
 // Un turno muy largo puede repartir más pedidos que nombres tiene la lista. No es un problema
 // nuevo ni rompe nada: `DisponiblesDeLaBolsa` ya devuelve los repetidos antes que dejar un pedido
@@ -727,7 +733,7 @@ func (q *Queries) GetLoteDeRenglones(ctx context.Context, clientUuid uuid.UUID) 
 }
 
 const getOrder = `-- name: GetOrder :one
-select id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by from orders where id = $1
+select id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by, reference from orders where id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id int64) (Order, error) {
@@ -776,6 +782,7 @@ func (q *Queries) GetOrder(ctx context.Context, id int64) (Order, error) {
 		&i.WrittenOffBusinessDate,
 		&i.PlatformPortalTotal,
 		&i.DiscountAbsorbedBy,
+		&i.Reference,
 	)
 	return i, err
 }
@@ -943,9 +950,11 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id int64) (GetOrderForU
 }
 
 const getOrderIDByClientUUID = `-- name: GetOrderIDByClientUUID :one
+
 select id from orders where client_uuid = $1
 `
 
+// Creación
 func (q *Queries) GetOrderIDByClientUUID(ctx context.Context, clientUuid uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, getOrderIDByClientUUID, clientUuid)
 	var id int64
@@ -1243,7 +1252,7 @@ func (q *Queries) GetOrderPaymentShapeByClientUUID(ctx context.Context, clientUu
 }
 
 const getOrdersForAccounts = `-- name: GetOrdersForAccounts :many
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.opened_at, o.updated_at, o.business_date, o.written_off_amount,
        coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
@@ -1255,6 +1264,7 @@ order by o.opened_at
 type GetOrdersForAccountsRow struct {
 	ID                 int64           `json:"id"`
 	DailyNumber        int32           `json:"daily_number"`
+	Reference          *string         `json:"reference"`
 	FolioName          *string         `json:"folio_name"`
 	Status             OrderStatus     `json:"status"`
 	ServiceType        ServiceType     `json:"service_type"`
@@ -1283,6 +1293,7 @@ func (q *Queries) GetOrdersForAccounts(ctx context.Context, ids []int64) ([]GetO
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.Status,
 			&i.ServiceType,
@@ -1611,7 +1622,7 @@ func (q *Queries) LineOptionNetMovements(ctx context.Context, lineID int64) ([]L
 
 const listActiveOrders = `-- name: ListActiveOrders :many
 
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
@@ -1627,6 +1638,7 @@ order by o.opened_at
 type ListActiveOrdersRow struct {
 	ID                 int64              `json:"id"`
 	DailyNumber        int32              `json:"daily_number"`
+	Reference          *string            `json:"reference"`
 	FolioName          *string            `json:"folio_name"`
 	Status             OrderStatus        `json:"status"`
 	ServiceType        ServiceType        `json:"service_type"`
@@ -1656,6 +1668,7 @@ func (q *Queries) ListActiveOrders(ctx context.Context) ([]ListActiveOrdersRow, 
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.Status,
 			&i.ServiceType,
@@ -1713,7 +1726,7 @@ func (q *Queries) ListChargedSplitParts(ctx context.Context, arg ListChargedSpli
 }
 
 const listDeliveredToday = `-- name: ListDeliveredToday :many
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
@@ -1729,6 +1742,7 @@ order by o.completed_at desc nulls last, o.id desc
 type ListDeliveredTodayRow struct {
 	ID                 int64              `json:"id"`
 	DailyNumber        int32              `json:"daily_number"`
+	Reference          *string            `json:"reference"`
 	FolioName          *string            `json:"folio_name"`
 	Status             OrderStatus        `json:"status"`
 	ServiceType        ServiceType        `json:"service_type"`
@@ -1769,6 +1783,7 @@ func (q *Queries) ListDeliveredToday(ctx context.Context, completedAt pgtype.Tim
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.Status,
 			&i.ServiceType,
@@ -2218,7 +2233,7 @@ func (q *Queries) ListLinesToSplit(ctx context.Context, orderID int64) ([]ListLi
 }
 
 const listLiveOrders = `-- name: ListLiveOrders :many
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.opened_at, o.updated_at, o.business_date, o.written_off_amount,
        pagos.paid::numeric(10,2) as paid,
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
@@ -2246,6 +2261,7 @@ order by o.opened_at
 type ListLiveOrdersRow struct {
 	ID                 int64           `json:"id"`
 	DailyNumber        int32           `json:"daily_number"`
+	Reference          *string         `json:"reference"`
 	FolioName          *string         `json:"folio_name"`
 	Status             OrderStatus     `json:"status"`
 	ServiceType        ServiceType     `json:"service_type"`
@@ -2288,6 +2304,7 @@ func (q *Queries) ListLiveOrders(ctx context.Context, since pgtype.Date) ([]List
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.Status,
 			&i.ServiceType,
@@ -2944,6 +2961,19 @@ func (q *Queries) LockOrderForChargeCorrection(ctx context.Context, id int64) (L
 	return i, err
 }
 
+const lockSessionFolioNames = `-- name: LockSessionFolioNames :exec
+select pg_advisory_xact_lock(hashtextextended('folio:' || $1::bigint, 0))
+`
+
+// Serializa la elección del nombre del pedido dentro de un turno (spec 104). Antes la serializaba el
+// candado de fila de `folio_counters`, que la versión nueva ya no escribe. Candado de transacción y
+// no `for update` sobre el turno: crear un pedido ya toma esa fila `for share`, y subirla a `update`
+// en dos transacciones a la vez es un deadlock. Se toma SIEMPRE después del `for share`.
+func (q *Queries) LockSessionFolioNames(ctx context.Context, sessionID int64) error {
+	_, err := q.db.Exec(ctx, lockSessionFolioNames, sessionID)
+	return err
+}
+
 const lockSessionMethodTotal = `-- name: LockSessionMethodTotal :one
 select expected, declared, affects_cash_drawer
 from register_session_totals
@@ -3100,33 +3130,30 @@ func (q *Queries) MoveSessionMethodTotal(ctx context.Context, arg MoveSessionMet
 	return result.RowsAffected(), nil
 }
 
-const nextFolioNumber = `-- name: NextFolioNumber :one
-
-insert into folio_counters (register_session_id, last_number)
-values ($1, 1)
-on conflict on constraint folio_counters_pkey do update set last_number = folio_counters.last_number + 1
-returning last_number
+const orderBranchCode = `-- name: OrderBranchCode :one
+select b.code::text
+from branches b
+where b.id = coalesce(
+  $1::bigint,
+  (select r.branch_id from register_sessions s join cash_registers r on r.id = s.register_id
+    where s.id = $2::bigint),
+  current_branch_id())
 `
 
-// Creación
-// El folio consecutivo DENTRO DEL TURNO, no dentro del día.
-//
-// La fecha de una venta y su folio son dos caminos independientes: la fecha la da el reloj y el
-// folio lo da el turno. Colgar el contador de la fecha era lo que los acoplaba, y obligaba a que la
-// venta heredara la fecha del turno para que un turno nocturno no se partiera en dos #1 — herencia
-// que además no tenía techo y archivaba días enteros de ventas bajo la fecha de un turno olvidado.
-//
-// company_id lo auto-sella el default (GUC del tenant). Se arbitra por NOMBRE de la PK compuesta
-// (company_id, register_session_id) por consistencia con el resto del archivo.
-//
-// El `on conflict do update` bloquea la fila del contador hasta el commit, y ESO es lo que serializa
-// la numeración: dos cobros simultáneos del mismo turno no pueden estar aquí a la vez. No es un
-// detalle de estilo — quitarlo reparte el mismo número dos veces.
-func (q *Queries) NextFolioNumber(ctx context.Context, registerSessionID int64) (int32, error) {
-	row := q.db.QueryRow(ctx, nextFolioNumber, registerSessionID)
-	var last_number int32
-	err := row.Scan(&last_number)
-	return last_number, err
+type OrderBranchCodeParams struct {
+	BranchID  *int64 `json:"branch_id"`
+	SessionID *int64 `json:"session_id"`
+}
+
+// El código de la sucursal con la que va a nacer el pedido, para armar su referencia ANTES del
+// insert. Misma regla que el trigger `fill_order_branch_id` (0076): la sucursal explícita (pedido de
+// plataforma, la de su tienda), si no la de la caja del turno, si no la única de la empresa. Sin
+// filtro de empresa: RLS lo pone, y una sucursal o turno ajenos no devuelven fila.
+func (q *Queries) OrderBranchCode(ctx context.Context, arg OrderBranchCodeParams) (string, error) {
+	row := q.db.QueryRow(ctx, orderBranchCode, arg.BranchID, arg.SessionID)
+	var b_code string
+	err := row.Scan(&b_code)
+	return b_code, err
 }
 
 const orderPaymentsVersion = `-- name: OrderPaymentsVersion :one

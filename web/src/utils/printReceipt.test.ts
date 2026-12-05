@@ -16,7 +16,8 @@ const baseBusiness: TicketBusinessInfo = {
 const baseOrder: ReceiptOrder = {
   folioName: 'Tigre',
   id: 1,
-  number: 42,
+  number: 0,
+  reference: 'CEN000261205K7M3PX',
   status: 'abierta',
   serviceType: 'mostrador',
   customerName: null,
@@ -65,7 +66,27 @@ describe('buildReceiptHtml', () => {
     const html = buildReceiptHtml(order, baseBusiness);
     expect(html).toContain('María');
     expect(html).toContain('Boba fresa');
-    expect(html).toContain('Pedido #42');
+    expect(html).toContain('CEN000261205K7M3PX');
+  });
+});
+
+// LA REFERENCIA VA EN SU PROPIO RENGLÓN (spec 104, maqueta «Ticket» B): es lo que el cliente usa para
+// reclamar o facturar, y en su renglón cabe en una línea a 58 mm. Ningún «#N» en el papel.
+describe('buildReceiptHtml — referencia del pedido', () => {
+  it('imprime la referencia en un renglón propio y el nombre aparte, sin número', () => {
+    const html = buildReceiptHtml(baseOrder, baseBusiness);
+    expect(html).toMatch(/<div class="center ref">CEN000261205K7M3PX<\/div>/);
+    expect(html).toContain('<title>Ticket CEN000261205K7M3PX</title>');
+    expect(html.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/#\d/);
+  });
+  it('un pedido anterior sin referencia imprime su número', () => {
+    const html = buildReceiptHtml({ ...baseOrder, reference: null, number: 42 }, baseBusiness);
+    expect(html).toContain('#42');
+  });
+  it('la pre-cuenta no lleva referencia: todavía no es pedido', () => {
+    const html = buildReceiptHtml({ ...baseOrder, reference: null, number: 0 }, baseBusiness, { preCuenta: true });
+    expect(html).not.toContain('class="center ref"');
+    expect(html.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/#\d/);
   });
 });
 

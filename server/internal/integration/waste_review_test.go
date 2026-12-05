@@ -178,7 +178,7 @@ func TestWasteOfAnotherBranchCannotBeResolved(t *testing.T) {
 		t.Fatal(err)
 	}
 	// La sesión pasa a resolver a otra sucursal: alta de la segunda y la matriz queda inactiva.
-	addBranch(t, st, company, "SEGUNDA")
+	addBranch(t, st, company, "SEGUND")
 	if _, err := st.Pool.Exec(context.Background(),
 		`update branches set is_active = false where company_id = $1 and is_headquarters`, company); err != nil {
 		t.Fatal(err)

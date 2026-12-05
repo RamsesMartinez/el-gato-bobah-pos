@@ -34,6 +34,7 @@ import { TerminalDelCobro } from './TerminalDelCobro';
 import { terminalEfectiva } from './terminalEfectiva';
 import { billetesUtiles, presetsDePropina, validarCobro, round2 } from '../domain/cobro';
 import type { MotivoInvalido } from '../domain/cobro';
+import { orderRef } from '../utils/orderRef';
 
 interface Props {
   // SIEMPRE un pedido que ya existe (spec 030, research R-5): «Enviar y cobrar» manda primero lo
@@ -139,7 +140,7 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
   //
   // Se guarda aquí y no se recalcula: al dividir la cuenta, el primer cobro crea el pedido y los
   // siguientes tienen que ir CONTRA ESE MISMO. También es a donde salta la hoja tras pasar productos
-  // a un pedido nuevo y tocar «Cobrar #N».
+  // a un pedido nuevo y tocar «Cobrar» en el aviso.
   const [pedidoCreado, setPedidoCreado] = useState<PedidoParaCobrar | null>(null);
   const [viendoPapel, setViendoPapel] = useState<false | { paymentId?: number }>(false);
   const [mode, setMode] = useState<SplitMode>('none');
@@ -170,7 +171,7 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
   useEffect(() => { setVisible(true); }, []);
 
   const idPedido = pedidoCreado?.id ?? order?.id ?? null;
-  const numero = pedidoCreado?.number ?? order?.number ?? null;
+  const referencia = orderRef(pedidoCreado ?? order ?? {});
   const folio = pedidoCreado?.folioName ?? order?.folioName ?? '';
   const plataforma = pedidoCreado?.deliveryPlatformId ?? order?.deliveryPlatformId ?? null;
 
@@ -389,12 +390,12 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
         onClose();
         return;
       }
-      toaster.create({ title: `Pasado a ${target === NEW_ORDER ? `#${res.to.number}` : label}`, type: 'success' });
+      toaster.create({ title: `Pasado a ${target === NEW_ORDER ? (res.to.folioName || orderRef(res.to)) : label}`, type: 'success' });
       nextPiece();
       setView('charge');
       if (target === NEW_ORDER) {
         setMovedTo({
-          id: res.to.id, number: res.to.number, folioName: res.to.folioName, total: res.to.total,
+          id: res.to.id, number: res.to.number, reference: res.to.reference, folioName: res.to.folioName, total: res.to.total,
           outstanding: res.to.outstanding, currency: res.to.currency, deliveryPlatformId: res.to.deliveryPlatformId,
         });
       }
@@ -509,9 +510,10 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
           <HStack justify="space-between" align="start">
             <Box minW={0}>
               <Text fontWeight="800" fontSize="lg" lineClamp={1}>
-                {folio || (numero !== null ? `#${numero}` : 'Cuenta')}
+                {folio || referencia || 'Cuenta'}
               </Text>
-              {numero !== null && <Text fontSize="sm" color="fg.muted">#{numero}</Text>}
+              {/* La referencia completa (spec 104) bajo el nombre; sin nombre ya es el título. */}
+              {folio && referencia && <Text fontSize="sm" color="fg.muted">{referencia}</Text>}
             </Box>
             {idPedido !== null && (
               <Button size="sm" minH="44px" variant="outline" colorPalette="gray" flexShrink={0}
@@ -567,10 +569,10 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
           <VStack align="stretch" gap={3} hidden={view !== 'charge'}>
             {movedTo && (
               <HStack justify="space-between" px={3} py={2} borderRadius="md" bg="bg.muted">
-                <Text fontSize="sm">Se abrió {movedTo.folioName || `#${movedTo.number}`} con lo que se pasó.</Text>
+                <Text fontSize="sm">Se abrió {movedTo.folioName || orderRef(movedTo)} con lo que se pasó.</Text>
                 <Button size="sm" minH="44px" colorPalette="brand"
                   onClick={() => { setPedidoCreado(movedTo); setMovedTo(null); setMode('none'); nextPiece(); }}>
-                  Cobrar #{movedTo.number}
+                  Cobrar
                 </Button>
               </HStack>
             )}

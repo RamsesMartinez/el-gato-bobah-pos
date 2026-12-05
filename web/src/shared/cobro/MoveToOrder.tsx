@@ -6,6 +6,7 @@ import { posApi } from '../../api/pos';
 import { ListRow } from '../../components/ListRow';
 import type { BoardOrder, Currency } from '../../types/pos';
 import { money } from '../../utils/format';
+import { matchesOrderRef, orderRef } from '../../utils/orderRef';
 
 // NEW_ORDER es el destino «pedido nuevo» en el estado de la vista.
 export const NEW_ORDER = 'new' as const;
@@ -41,9 +42,9 @@ export function MoveToOrder({ fromOrderId, count, names, currency, everything, m
     return (data?.items ?? [])
       .filter((o: BoardOrder) => o.id !== fromOrderId && o.deliveryPlatformId === null
         && (o.status === 'abierta' || o.status === 'lista'))
-      .filter((o) => q === '' || o.folioName.toLowerCase().includes(q) || String(o.number) === q.replace('#', ''));
+      .filter((o) => q === '' || o.folioName.toLowerCase().includes(q) || matchesOrderRef(o, q));
   }, [data, fromOrderId, query]);
-  const label = (o: BoardOrder) => o.folioName || `#${o.number}`;
+  const label = (o: BoardOrder) => o.folioName || orderRef(o);
 
   return (
     <VStack align="stretch" gap={2}>
@@ -73,7 +74,7 @@ export function MoveToOrder({ fromOrderId, count, names, currency, everything, m
         {candidates.map((o) => (
           <ListRow key={o.id} minH={56} selected={target?.id === o.id}
             label={label(o)}
-            hint={`#${o.number} · ${SERVICE[o.serviceType] ?? o.serviceType} · ${o.renglones} producto${o.renglones === 1 ? '' : 's'} · ${money(o.total, currency)}`}
+            hint={`${o.folioName && orderRef(o) ? `${orderRef(o)} · ` : ''}${SERVICE[o.serviceType] ?? o.serviceType} · ${o.renglones} producto${o.renglones === 1 ? '' : 's'} · ${money(o.total, currency)}`}
             onClick={() => setTarget({ id: o.id, label: label(o) })} />
         ))}
         {candidates.length === 0 && (

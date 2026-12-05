@@ -68,8 +68,9 @@ func TestANewCompanyIsBornWithItsHeadquarters(t *testing.T) {
 		company).Scan(&n, &number, &code); err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 || number != 1 || code != "NUEVASUCUR" {
-		t.Fatalf("la empresa nueva debe nacer con una matriz número 1 y código NUEVASUCUR; tiene %d matriz(ces), número %d, código %q", n, number, code)
+	// El código sale del nombre de la empresa («Test nueva-sucursal»), de 3 a 6 (spec 104).
+	if n != 1 || number != 1 || code != "TESTNU" {
+		t.Fatalf("la empresa nueva debe nacer con una matriz número 1 y código TESTNU; tiene %d matriz(ces), número %d, código %q", n, number, code)
 	}
 }
 
@@ -79,8 +80,14 @@ func TestBranchRulesHoldForTheAppRole(t *testing.T) {
 	hq := headquartersOf(t, owner, defaultCompanyID)
 	appConn := conexionDeEmpresa(t, appRoleStore(t), defaultCompanyID)
 
-	if _, err := appConn.Exec(context.Background(), `update branches set code = 'OTRO' where id = $1`, hq); pgCode(err) != "23514" {
-		t.Fatalf("el código de una sucursal no debe poder cambiar (va impreso en tickets), fue: %v", err)
+	// Desde la spec 104 el código sí cambia (lo impreso es la referencia, guardada en el pedido), en
+	// mayúsculas y con su forma de 3 a 6.
+	var code string
+	if err := appConn.QueryRow(context.Background(), `update branches set code = 'otro' where id = $1 returning code::text`, hq).Scan(&code); err != nil || code != "OTRO" {
+		t.Fatalf("cambiar el código dio %q, %v; quiere OTRO", code, err)
+	}
+	if _, err := appConn.Exec(context.Background(), `update branches set code = 'DEMASIADO' where id = $1`, hq); pgCode(err) != "23514" {
+		t.Fatalf("un código de 9 debe rechazarse (la referencia no se armaría), fue: %v", err)
 	}
 	if _, err := appConn.Exec(context.Background(), `update branches set is_active = false where id = $1`, hq); pgCode(err) != "23514" {
 		t.Fatalf("no se debe poder desactivar la única sucursal activa, fue: %v", err)

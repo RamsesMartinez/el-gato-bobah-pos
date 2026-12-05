@@ -69,8 +69,8 @@ func TestLaCajaNoCierraConPedidosSinTerminar(t *testing.T) {
 	// muestra animales, justo cuando se está cerrando y con prisa.
 	_, err = backoffice.CloseSession(ctx, principal, cajero, cierreDelCajonAMano(t, st, declarado))
 	msg := err.Error()
-	if !contiene(msg, "#") {
-		t.Fatalf("el error debe nombrar los folios pendientes, dijo: %s", msg)
+	if pedido.Reference == nil || !contiene(msg, *pedido.Reference) {
+		t.Fatalf("el error debe nombrar la referencia del pedido pendiente, dijo: %s", msg)
 	}
 	if pedido.FolioName == "" {
 		t.Fatal("el pedido nació sin nombre de folio")

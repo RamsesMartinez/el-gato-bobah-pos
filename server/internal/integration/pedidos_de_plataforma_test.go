@@ -635,13 +635,11 @@ func TestAceptarDejaElPedidoEnElPOSYaPagado(t *testing.T) {
 	}
 }
 
-// AL ABRIR TURNO, LOS PEDIDOS HUÉRFANOS SE RENUMERAN.
+// AL ABRIR TURNO, LOS PEDIDOS HUÉRFANOS SE RECLAMAN Y CONSERVAN SU REFERENCIA.
 //
-// `orders_folio_turno_key` es único por (company_id, register_session_id, daily_number). Mientras el
-// pedido no tiene turno su número es 0 y no choca con nada, porque Postgres trata los NULL como
-// distintos. Al asignarle el turno, ese 0 entra a competir con los folios reales — y DOS huérfanos
-// chocan entre ellos. Un update en bloque habría reventado.
-func TestAlAbrirTurnoLosPedidosHuerfanosSeRenumeran(t *testing.T) {
+// Dos pedidos aceptados sin turno entran al turno que se abre. Ya no reciben número (spec 104): su
+// referencia nació al aceptarlos, con la sucursal de la tienda, y reclamarlos no la cambia.
+func TestAlAbrirTurnoLosPedidosHuerfanosSeReclamanConSuReferencia(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	ctx := context.Background()
@@ -678,6 +676,21 @@ func TestAlAbrirTurnoLosPedidosHuerfanosSeRenumeran(t *testing.T) {
 		}
 	}
 
+	antes := map[int64]string{}
+	refs, err := st.Pool.Query(ctx, `select id, reference from orders where delivery_platform_id is not null and company_id = $1`, empresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for refs.Next() {
+		var id int64
+		var ref string
+		if err := refs.Scan(&id, &ref); err != nil {
+			t.Fatalf("un pedido aceptado sin turno quedó sin referencia: %v", err)
+		}
+		antes[id] = ref
+	}
+	refs.Close()
+
 	// SE ABRE EL TURNO POR EL CAMINO REAL, no insertando la fila: lo que este caso prueba es que
 	// `OpenSession` reclama los huérfanos, y un insert directo se saltaría justo eso.
 	//
@@ -697,30 +710,34 @@ func TestAlAbrirTurnoLosPedidosHuerfanosSeRenumeran(t *testing.T) {
 	sesion := vista.ID
 
 	filas, err := st.Pool.Query(ctx, `
-		select daily_number, register_session_id from orders
+		select id, daily_number, register_session_id, reference from orders
 		 where delivery_platform_id is not null and company_id = $1 order by id`, empresa)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer filas.Close()
-	numeros := map[int32]bool{}
+	reclamados := 0
 	for filas.Next() {
+		var id int64
 		var num int32
 		var ses *int64
-		if err := filas.Scan(&num, &ses); err != nil {
+		var ref string
+		if err := filas.Scan(&id, &num, &ses, &ref); err != nil {
 			t.Fatal(err)
 		}
 		if ses == nil || *ses != sesion {
 			t.Fatalf("un pedido quedó sin reclamar por el turno: sesión = %v", ses)
 		}
-		if numeros[num] {
-			t.Fatalf("DOS PEDIDOS CON EL MISMO FOLIO %d en el mismo turno: el único "+
-				"orders_folio_turno_key no lo habría permitido, y un update en bloque revienta aquí", num)
+		if num != 0 {
+			t.Fatalf("reclamar le dio el número %d: el número por turno ya no se reparte", num)
 		}
-		numeros[num] = true
+		if ref != antes[id] {
+			t.Fatalf("reclamar cambió la referencia %q → %q: el cliente ya la tiene", antes[id], ref)
+		}
+		reclamados++
 	}
-	if len(numeros) != 2 {
-		t.Fatalf("se reclamaron %d pedidos y deberían ser 2", len(numeros))
+	if reclamados != 2 {
+		t.Fatalf("se reclamaron %d pedidos y deberían ser 2", reclamados)
 	}
 }
 

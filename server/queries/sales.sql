@@ -34,7 +34,7 @@
 -- cliente porque la lista está paginada: ordenar solo las 20 filas visibles daría un orden falso.
 -- El desempate fijo (opened_at desc, id desc) evita que dos ventas del mismo total bailen entre
 -- páginas.
-select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
        o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
        o.written_off_amount,
        o.platform_order_ref,
@@ -65,8 +65,8 @@ where o.business_date between @desde and @hasta
 order by
   case when @sort::text = 'total'  and @dir::text = 'asc'  then o.total end asc  nulls last,
   case when @sort::text = 'total'  and @dir::text <> 'asc' then o.total end desc nulls last,
-  case when @sort::text = 'folio'  and @dir::text = 'asc'  then o.daily_number end asc  nulls last,
-  case when @sort::text = 'folio'  and @dir::text <> 'asc' then o.daily_number end desc nulls last,
+  case when @sort::text = 'folio'  and @dir::text = 'asc'  then o.opened_at end asc  nulls last,
+  case when @sort::text = 'folio'  and @dir::text <> 'asc' then o.opened_at end desc nulls last,
   case when @sort::text = 'estado' and @dir::text = 'asc'  then o.status::text end asc  nulls last,
   case when @sort::text = 'estado' and @dir::text <> 'asc' then o.status::text end desc nulls last,
   case when @sort::text = 'tipo'   and @dir::text = 'asc'  then o.service_type::text end asc  nulls last,
@@ -78,7 +78,7 @@ limit sqlc.arg('lim') offset sqlc.arg('off');
 -- name: ListSalesSinFolio :many
 -- Gemela de ListSales con el predicado de pendientes LITERAL. Ver la cabecera del archivo: esa
 -- línea es lo único que las distingue, y se editan juntas.
-select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
        o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
        o.written_off_amount,
        o.platform_order_ref,
@@ -110,8 +110,8 @@ where o.delivery_platform_id is not null and o.platform_order_ref is null
 order by
   case when @sort::text = 'total'  and @dir::text = 'asc'  then o.total end asc  nulls last,
   case when @sort::text = 'total'  and @dir::text <> 'asc' then o.total end desc nulls last,
-  case when @sort::text = 'folio'  and @dir::text = 'asc'  then o.daily_number end asc  nulls last,
-  case when @sort::text = 'folio'  and @dir::text <> 'asc' then o.daily_number end desc nulls last,
+  case when @sort::text = 'folio'  and @dir::text = 'asc'  then o.opened_at end asc  nulls last,
+  case when @sort::text = 'folio'  and @dir::text <> 'asc' then o.opened_at end desc nulls last,
   case when @sort::text = 'estado' and @dir::text = 'asc'  then o.status::text end asc  nulls last,
   case when @sort::text = 'estado' and @dir::text <> 'asc' then o.status::text end desc nulls last,
   case when @sort::text = 'tipo'   and @dir::text = 'asc'  then o.service_type::text end asc  nulls last,
@@ -419,7 +419,7 @@ where o.delivery_platform_id is not null and o.platform_order_ref is null
 -- renglón del documento todavía no se registró— y no un 404.
 --
 -- Sin filtro de empresa: RLS lo agrega.
-select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
        o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
        o.written_off_amount,
        o.platform_order_ref,
@@ -445,3 +445,96 @@ left join users u on u.id = o.opened_by
 left join users du on du.id = o.discount_set_by
 where o.platform_order_ref = @folio
   and o.business_date between @desde and @hasta;
+
+-- name: FindSaleByReference :many
+-- Buscar un pedido por su referencia (spec 104), normalizada por domain.ParseOrderReference. SIN
+-- rango de fechas: la referencia es única por empresa y ya trae su fecha; acotarla al periodo
+-- elegido escondería el pedido del ticket que el cliente trae en la mano. Usa `orders_reference_key`
+-- (RLS pone el `company_id`). Sin filtro de empresa: RLS lo agrega.
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+       o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
+       o.written_off_amount,
+       o.platform_order_ref,
+       dp.name as platform,
+       u.name as opened_by_name,
+       -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
+       -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
+       coalesce(du.name, '') as discount_by_name,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
+       (select string_agg(distinct pm.name, ' + ' order by pm.name)
+          from order_payments op join payment_methods pm on pm.id = op.payment_method_id
+         where op.order_id = o.id) as methods,
+       -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
+       -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
+       -- propósito: con `::timestamptz` sqlc la tipa no nula y un pedido sin devoluciones revienta
+       -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
+       -- la convierte; nula = sin devoluciones.
+       (select max(r.created_at) from order_refunds r where r.order_id = o.id) as last_refund_at
+from orders o
+left join delivery_platforms dp on dp.id = o.delivery_platform_id
+left join users u on u.id = o.opened_by
+left join users du on du.id = o.discount_set_by
+where o.reference = @reference;
+
+-- name: FindSalesByReferenceSuffix :many
+-- Los 6 caracteres del final, que son lo que muestra el tablero (spec 104), dentro del periodo:
+-- sin rango, un sufijo de 6 podría repetirse entre días y sucursales.
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+       o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
+       o.written_off_amount,
+       o.platform_order_ref,
+       dp.name as platform,
+       u.name as opened_by_name,
+       -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
+       -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
+       coalesce(du.name, '') as discount_by_name,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
+       (select string_agg(distinct pm.name, ' + ' order by pm.name)
+          from order_payments op join payment_methods pm on pm.id = op.payment_method_id
+         where op.order_id = o.id) as methods,
+       -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
+       -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
+       -- propósito: con `::timestamptz` sqlc la tipa no nula y un pedido sin devoluciones revienta
+       -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
+       -- la convierte; nula = sin devoluciones.
+       (select max(r.created_at) from order_refunds r where r.order_id = o.id) as last_refund_at
+from orders o
+left join delivery_platforms dp on dp.id = o.delivery_platform_id
+left join users u on u.id = o.opened_by
+left join users du on du.id = o.discount_set_by
+where right(o.reference, 6) = @suffix::text
+  and o.business_date between @desde and @hasta
+order by o.opened_at desc, o.id desc;
+
+-- name: FindSalesByLegacyNumber :many
+-- El «#N» de un pedido anterior a la referencia, dentro del periodo (el número se repetía por turno).
+-- Solo pedidos sin referencia: los nuevos guardan 0 y no tienen número.
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+       o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
+       o.written_off_amount,
+       o.platform_order_ref,
+       dp.name as platform,
+       u.name as opened_by_name,
+       -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
+       -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
+       coalesce(du.name, '') as discount_by_name,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
+       (select string_agg(distinct pm.name, ' + ' order by pm.name)
+          from order_payments op join payment_methods pm on pm.id = op.payment_method_id
+         where op.order_id = o.id) as methods,
+       -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
+       -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
+       -- propósito: con `::timestamptz` sqlc la tipa no nula y un pedido sin devoluciones revienta
+       -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
+       -- la convierte; nula = sin devoluciones.
+       (select max(r.created_at) from order_refunds r where r.order_id = o.id) as last_refund_at
+from orders o
+left join delivery_platforms dp on dp.id = o.delivery_platform_id
+left join users u on u.id = o.opened_by
+left join users du on du.id = o.discount_set_by
+where o.reference is null and o.daily_number = @number::int
+  and o.business_date between @desde and @hasta
+order by o.opened_at desc, o.id desc;

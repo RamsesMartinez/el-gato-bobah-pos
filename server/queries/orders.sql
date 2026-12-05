@@ -24,25 +24,6 @@ select product_id, group_id from product_modifier_groups where product_id = any(
 
 -- Creación
 
--- name: NextFolioNumber :one
--- El folio consecutivo DENTRO DEL TURNO, no dentro del día.
---
--- La fecha de una venta y su folio son dos caminos independientes: la fecha la da el reloj y el
--- folio lo da el turno. Colgar el contador de la fecha era lo que los acoplaba, y obligaba a que la
--- venta heredara la fecha del turno para que un turno nocturno no se partiera en dos #1 — herencia
--- que además no tenía techo y archivaba días enteros de ventas bajo la fecha de un turno olvidado.
---
--- company_id lo auto-sella el default (GUC del tenant). Se arbitra por NOMBRE de la PK compuesta
--- (company_id, register_session_id) por consistencia con el resto del archivo.
---
--- El `on conflict do update` bloquea la fila del contador hasta el commit, y ESO es lo que serializa
--- la numeración: dos cobros simultáneos del mismo turno no pueden estar aquí a la vez. No es un
--- detalle de estilo — quitarlo reparte el mismo número dos veces.
-insert into folio_counters (register_session_id, last_number)
-values ($1, 1)
-on conflict on constraint folio_counters_pkey do update set last_number = folio_counters.last_number + 1
-returning last_number;
-
 -- name: GetOrderIDByClientUUID :one
 select id from orders where client_uuid = $1;
 
@@ -65,7 +46,7 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
                     discount_total, discount_set_by, discount_set_at, branch_id,
-                    platform_portal_total, discount_absorbed_by)
+                    platform_portal_total, discount_absorbed_by, reference)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         @status, case when @status::order_status = 'entregada' then now() end,
         sqlc.narg('platform_order_ref'), sqlc.narg('platform_ref_set_by'), sqlc.narg('platform_ref_set_at'),
@@ -75,8 +56,34 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         -- el pedido de plataforma, cuya sucursal es la de su tienda.
         sqlc.narg('branch_id'),
         -- Spec 100: lo que dijo el portal y quién pagó la promoción, desde la cuenta.
-        sqlc.narg('platform_portal_total'), sqlc.narg('discount_absorbed_by'))
+        sqlc.narg('platform_portal_total'), sqlc.narg('discount_absorbed_by'),
+        -- Spec 104: la referencia la arma `domain.NewOrderReference`. Si el sufijo choca con otra
+        -- referencia de la empresa no se inserta nada (sin fila de vuelta) y el servicio reintenta con
+        -- otro; el árbitro es SOLO ese único, así que un reenvío con el mismo `client_uuid` sigue
+        -- tronando como siempre y no se confunde con un choque de referencia.
+        @reference)
+on conflict on constraint orders_reference_key do nothing
 returning *;
+
+-- name: OrderBranchCode :one
+-- El código de la sucursal con la que va a nacer el pedido, para armar su referencia ANTES del
+-- insert. Misma regla que el trigger `fill_order_branch_id` (0076): la sucursal explícita (pedido de
+-- plataforma, la de su tienda), si no la de la caja del turno, si no la única de la empresa. Sin
+-- filtro de empresa: RLS lo pone, y una sucursal o turno ajenos no devuelven fila.
+select b.code::text
+from branches b
+where b.id = coalesce(
+  sqlc.narg('branch_id')::bigint,
+  (select r.branch_id from register_sessions s join cash_registers r on r.id = s.register_id
+    where s.id = sqlc.narg('session_id')::bigint),
+  current_branch_id());
+
+-- name: LockSessionFolioNames :exec
+-- Serializa la elección del nombre del pedido dentro de un turno (spec 104). Antes la serializaba el
+-- candado de fila de `folio_counters`, que la versión nueva ya no escribe. Candado de transacción y
+-- no `for update` sobre el turno: crear un pedido ya toma esa fila `for share`, y subirla a `update`
+-- en dos transacciones a la vez es un deadlock. Se toma SIEMPRE después del `for share`.
+select pg_advisory_xact_lock(hashtextextended('folio:' || sqlc.arg(session_id)::bigint, 0));
 
 -- name: FindOrderByPlatformRef :one
 -- ¿Qué pedido tiene ya ese folio? Es lo que convierte un "conflicto" genérico en un mensaje que
@@ -85,7 +92,7 @@ returning *;
 --
 -- Sin filtro de empresa: RLS lo agrega, y el índice único que respalda esto va por
 -- (company_id, delivery_platform_id, platform_order_ref).
-select o.id, o.daily_number, o.folio_name, o.business_date, dp.name as platform
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, dp.name as platform
 from orders o
 left join delivery_platforms dp on dp.id = o.delivery_platform_id
 where o.delivery_platform_id = $1 and o.platform_order_ref = $2;
@@ -140,7 +147,7 @@ from order_payments where client_uuid = $1;
 -- Board / detalle
 
 -- name: ListActiveOrders :many
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
@@ -189,7 +196,7 @@ where id = $1;
 -- name: ListDeliveredToday :many
 -- Órdenes entregadas del día (para la sección de reembolsos del tablero). Acotada a la
 -- fecha de negocio para no arrastrar todo el histórico.
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
@@ -356,13 +363,8 @@ where order_id = $1 and cancelled_at is null and delivered_qty < quantity;
 -- name: FolioNamesUsedInSession :many
 -- Los nombres ya repartidos EN ESTE TURNO, para no repetir uno cuando la pantalla propone el suyo.
 --
--- Mismo alcance que el número, y por la misma razón: si el número se cuenta por turno y el nombre
--- por fecha, los dos caminos quedan a medio separar y el que se cante depende de cuál de las dos
--- cosas cambió primero.
---
--- Se lee dentro de la MISMA transacción que toma NextFolioNumber, y eso es lo que la hace segura:
--- ese insert bloquea la fila del contador del turno hasta el commit, así que dos ventas del mismo
--- turno no pueden estar aquí a la vez. Sin ese lock haría falta uno propio.
+-- Se lee después de `LockSessionFolioNames`, en la misma transacción: dos ventas del mismo turno no
+-- pueden estar aquí a la vez.
 --
 -- Un turno muy largo puede repartir más pedidos que nombres tiene la lista. No es un problema
 -- nuevo ni rompe nada: `DisponiblesDeLaBolsa` ya devuelve los repetidos antes que dejar un pedido
@@ -424,7 +426,7 @@ from order_payments where order_id = $1 and bounced_at is null;
 -- order_payments y orders.total, con índice parcial; se rellena desde order_payments al mismo costo
 -- que hoy. Partirla en UNION ALL de las dos ramas se midió y fue más lenta (~22 ms): la rama de
 -- cocina no puede acotar por fecha y Postgres la lee por el índice de empresa de todos modos.
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.opened_at, o.updated_at, o.business_date, o.written_off_amount,
        pagos.paid::numeric(10,2) as paid,
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
@@ -451,7 +453,7 @@ order by o.opened_at;
 -- name: GetOrdersForAccounts :many
 -- Los pedidos que la fila tiene que mostrar aunque ya no estén vivos: los cerrados que conservan una
 -- «Nuevo» viva (research R-9). Sin esto lo capturado quedaría en una cuenta que nadie ve.
-select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
+select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.opened_at, o.updated_at, o.business_date, o.written_off_amount,
        coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones

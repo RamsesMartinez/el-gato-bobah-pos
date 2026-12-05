@@ -39,6 +39,8 @@ export interface PedidoEntrante {
 export interface PedidoAceptado {
   id: number;
   number: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   platformRef: string;
 }
 

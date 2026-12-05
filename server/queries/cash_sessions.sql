@@ -173,11 +173,11 @@ order by s.closed_at desc limit 1;
 --
 -- El id viaja para que el cierre ofrezca «Abrir» esa cuenta en el POS (spec 030), y el total para
 -- que diga de cuánto es cada uno sin tener que abrirlo.
-select o.id, o.daily_number, o.folio_name, o.total
+select o.id, o.daily_number, o.reference, o.folio_name, o.total
 from orders o
 where o.register_session_id = $1
   and o.status in ('abierta', 'lista')
-order by o.daily_number;
+order by o.opened_at, o.id;
 
 -- name: OwingDeliveredOrders :many
 -- Pedidos de mostrador ENTREGADOS que todavía deben, de cualquier día y cualquier turno. Bloquean el
@@ -186,7 +186,7 @@ order by o.daily_number;
 --
 -- Los de plataforma no entran: los paga la plataforma, no el cliente en la caja. Lo cobrado se
 -- pre-agrega en un lateral (orders tiene dos hijas 1:N); el dominio decide con PorCobrar si debe.
-select o.id, o.daily_number, o.folio_name, o.total, coalesce(p.pagado, 0)::numeric(12,2) as paid,
+select o.id, o.daily_number, o.reference, o.folio_name, o.total, coalesce(p.pagado, 0)::numeric(12,2) as paid,
        o.written_off_amount
 from orders o
 left join lateral (
@@ -196,7 +196,7 @@ where o.status = 'entregada'
   and o.delivery_platform_id is null
   and o.merged_into_order_id is null
   and o.total - o.written_off_amount > coalesce(p.pagado, 0)
-order by o.business_date, o.daily_number;
+order by o.business_date, o.opened_at, o.id;
 
 -- Totales esperados por método, del TURNO indicado.
 -- name: ExpectedByMethodForSession :many

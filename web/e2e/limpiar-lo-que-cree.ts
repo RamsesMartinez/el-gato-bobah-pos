@@ -96,14 +96,14 @@ export default async function limpiarLoQueCree() {
     // Un pedido de plataforma solo acepta el método DE SU plataforma; con el efectivo del mostrador
     // el servidor lo rechaza con PAYMENT_METHOD_PLATFORM.
     const metodo = activos.find((m) => m.isActive !== false && m.deliveryPlatformId === o.deliveryPlatformId);
-    if (!metodo) { quedaron.push(`#${o.number} (sin método para su plataforma)`); continue; }
+    if (!metodo) { quedaron.push(`${o.reference ?? o.number} (sin método para su plataforma)`); continue; }
     const r = await fetch(`${API}/orders/${o.id}/pay`, {
       method: 'POST',
       headers: cab,
       body: JSON.stringify({ methodId: metodo.id, amount: falta, tip: 0, clientUuid: randomUUID() }),
     });
     if (r.ok) cerrados++;
-    else quedaron.push(`#${o.number} (${r.status})`);
+    else quedaron.push(`${o.reference ?? o.number} (${r.status})`);
   }
   console.log(`[e2e] ${cerrados} pedidos de prueba cobrados y cerrados; ${descartadas} cuentas en captura descartadas.`);
   // Se GRITA lo que no se pudo cerrar: una limpieza que falla en silencio es peor que no tenerla,

@@ -118,18 +118,18 @@ describe('ColumnaPorAceptar (M-PorAceptar, B2)', () => {
   });
 
   it('aceptar manda a cocina e imprime la comanda en esta tableta', async () => {
-    vi.mocked(api.aceptarEntrante).mockResolvedValue({ id: 900, number: 14, platformRef: 'F1' });
+    vi.mocked(api.aceptarEntrante).mockResolvedValue({ id: 900, number: 0, reference: 'CEN000261205K7M3PX', platformRef: 'F1' });
     montar([pedido(1)]);
     await userEvent.click(screen.getByRole('button', { name: 'Aceptar' }));
     expect(api.aceptarEntrante).toHaveBeenCalledWith(expect.objectContaining({ source: 'platform', id: 1 }));
-    expect(await screen.findByText('Pedido #14 aceptado')).toBeInTheDocument();
+    expect(await screen.findByText('Pedido CEN000261205K7M3PX aceptado')).toBeInTheDocument();
     await waitFor(() => expect(comanda).toHaveBeenLastCalledWith(expect.objectContaining({ id: 900 })));
   });
 
   // Aceptar el ÚLTIMO pendiente vacía la columna. Si la comanda se volviera a montar en otro lugar
   // del árbol, olvidaría que ya salió y se imprimiría dos veces en la plancha.
   it('aceptar el último imprime una sola comanda aunque la columna se vacíe', async () => {
-    vi.mocked(api.aceptarEntrante).mockResolvedValue({ id: 901, number: 15, platformRef: 'F1' });
+    vi.mocked(api.aceptarEntrante).mockResolvedValue({ id: 901, number: 0, reference: 'CEN000261205R4WQ9D', platformRef: 'F1' });
     const r = montar([pedido(1)]);
     await userEvent.click(screen.getByRole('button', { name: 'Aceptar' }));
     await waitFor(() => expect(comanda).toHaveBeenLastCalledWith(expect.objectContaining({ id: 901 })));
@@ -138,8 +138,8 @@ describe('ColumnaPorAceptar (M-PorAceptar, B2)', () => {
     expect(montajes).toHaveBeenCalledTimes(1);
   });
 
-  // SIN CAJA ABIERTA EL FOLIO TODAVÍA NO EXISTE (lo pone el turno al abrir): «Pedido #0 aceptado» no
-  // le dice nada a nadie. Se nombra al cliente.
+  // SIN REFERENCIA EN LA RESPUESTA (una API anterior durante la subida): «Pedido #0 aceptado» no le
+  // dice nada a nadie. Se nombra al cliente.
   it('aceptado sin folio todavía, nombra al cliente', async () => {
     vi.mocked(api.aceptarEntrante).mockResolvedValue({ id: 902, number: 0, platformRef: 'F1' });
     montar([pedido(1)]);

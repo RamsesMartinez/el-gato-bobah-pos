@@ -49,8 +49,8 @@ export function cuentaImpresa(v: VistaCuenta, ahora: Date): { order: ReceiptOrde
     lines: [...enviados, ...nuevos] as ReceiptLine[],
   };
   if (v.pedido) {
-    return { order: { ...base, number: v.pedido.number, paid: v.falta <= 0 }, preCuenta: false };
+    return { order: { ...base, number: v.pedido.number, reference: v.pedido.reference, paid: v.falta <= 0 }, preCuenta: false };
   }
-  // El número no existe todavía: se manda en cero y la pre-cuenta no lo pinta.
+  // La referencia no existe todavía: la pre-cuenta no la pinta.
   return { order: { ...base, number: 0, paid: false }, preCuenta: true };
 }

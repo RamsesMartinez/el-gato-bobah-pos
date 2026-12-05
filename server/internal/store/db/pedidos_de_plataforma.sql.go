@@ -120,19 +120,19 @@ func (q *Queries) CandidatasDelAviso(ctx context.Context, arg CandidatasDelAviso
 
 const claimPlatformOrder = `-- name: ClaimPlatformOrder :exec
 update orders
-   set register_session_id = $2, daily_number = $3
+   set register_session_id = $2
  where id = $1 and register_session_id is null
 `
 
 type ClaimPlatformOrderParams struct {
 	ID                int64  `json:"id"`
 	RegisterSessionID *int64 `json:"register_session_id"`
-	DailyNumber       int32  `json:"daily_number"`
 }
 
-// Le da turno y folio real a UN pedido huérfano. Va dentro de la transacción que abre el turno.
+// Le da turno a UN pedido huérfano. Va dentro de la transacción que abre el turno. Sin número
+// (spec 104): la referencia nació al aceptarlo.
 func (q *Queries) ClaimPlatformOrder(ctx context.Context, arg ClaimPlatformOrderParams) error {
-	_, err := q.db.Exec(ctx, claimPlatformOrder, arg.ID, arg.RegisterSessionID, arg.DailyNumber)
+	_, err := q.db.Exec(ctx, claimPlatformOrder, arg.ID, arg.RegisterSessionID)
 	return err
 }
 
@@ -594,12 +594,7 @@ type ListOrphanPlatformOrdersParams struct {
 //
 // Solo los del MISMO día de operación: un pedido de hace tres días aparecería como ingreso de hoy.
 //
-// SE LISTAN PARA RENUMERARLOS, no para un update en bloque, y ésa es la parte que no era obvia:
-// `orders_folio_turno_key` es único por (company_id, register_session_id, daily_number). Mientras
-// el pedido no tiene turno, su `daily_number` es 0 y no choca con nada porque Postgres trata los
-// NULL de `register_session_id` como distintos entre sí. En el momento en que se le asigna el
-// turno, ese 0 entra a competir con los folios reales de ese turno — y si hay dos pedidos
-// huérfanos, chocan entre ellos. Por eso cada uno toma su número del contador del turno.
+// Se listan para reclamarlos uno por uno con su pago (ReclamarPedidosDePlataformaHuerfanos).
 func (q *Queries) ListOrphanPlatformOrders(ctx context.Context, arg ListOrphanPlatformOrdersParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listOrphanPlatformOrders, arg.BusinessDate, arg.SessionID)
 	if err != nil {

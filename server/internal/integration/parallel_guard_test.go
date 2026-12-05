@@ -15,6 +15,9 @@ import (
 // serialByDesign son las pruebas que corren solas aunque no toquen migraciones. Cada una dice por
 // qué: una entrada sin razón es una prueba lenta que nadie se atrevió a revisar.
 var serialByDesign = map[string]string{
+	// Cambia domain.ReferenceRandom para forzar dos sufijos iguales; en paralelo, otra prueba crearía
+	// pedidos con esa fuente fija y chocarían sus referencias.
+	"TestAReferenceCollisionIsRetriedWithAnotherSuffix": "cambia la fuente de azar de las referencias",
 	// Mide una consulta contra un techo de 30 ms; con otras pruebas peleando por el mismo Postgres
 	// el techo se rompe por ruido y no por la consulta.
 	"TestLiveAccountsStaysFast": "mide tiempo contra un techo",

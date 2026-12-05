@@ -121,7 +121,7 @@ export function Ticket(props: Props) {
   const cambiaTipo = enCaptura && vista.platformId === null;
   const tipo = props.canal ?? (vista.serviceType === 'domicilio' ? 'Domicilio' : 'Mostrador');
   const subtitulo = [
-    vista.numero !== null ? `#${vista.numero}` : null, tipo, props.hora || null, vista.customerName || null,
+    vista.referencia || null, tipo, props.hora || null, vista.customerName || null,
   ].filter(Boolean).join(' · ');
 
   const conMenu = enCaptura || puedeCancelar || vista.tipo === 'pedido';

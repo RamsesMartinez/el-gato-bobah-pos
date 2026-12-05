@@ -130,7 +130,7 @@ export async function mandarPorApi(jwt: string, draftId: string) {
     body: '{}',
   });
   if (!r.ok) throw new Error(`mandar a cocina: ${r.status}`);
-  return (await r.json()) as { order: { id: number; number: number; folioName: string; total: string } };
+  return (await r.json()) as { order: { id: number; number: number; reference: string; folioName: string; total: string } };
 }
 
 // alto mide un control en píxeles reales: jsdom no resuelve las clases de Chakra.

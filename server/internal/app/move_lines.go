@@ -355,19 +355,15 @@ func moveOne(ctx context.Context, q *db.Queries, p movePiece, fromID, toID int64
 }
 
 // newOrderLike abre el pedido destino con el turno, el día, el servicio, la sucursal y quien abrió
-// el origen, y un folio de ese turno. La llave del lote es la del pedido: un reenvío no abre otro.
+// el origen, con su propia referencia (spec 104). La llave del lote es la del pedido: un reenvío no abre otro.
 func newOrderLike(ctx context.Context, q *db.Queries, from db.GetOrderForMoveRow, key uuid.UUID) (int64, error) {
-	num, err := q.NextFolioNumber(ctx, *from.RegisterSessionID)
-	if err != nil {
-		return 0, err
-	}
 	name, err := resolverFolio(ctx, q, CreateOrderCmd{}, *from.RegisterSessionID)
 	if err != nil {
 		return 0, err
 	}
 	branch := from.BranchID
-	o, err := q.CreateOrder(ctx, db.CreateOrderParams{
-		ClientUuid: key, BusinessDate: from.BusinessDate, DailyNumber: num, ServiceType: from.ServiceType,
+	o, err := insertOrderWithReference(ctx, q, db.CreateOrderParams{
+		ClientUuid: key, BusinessDate: from.BusinessDate, ServiceType: from.ServiceType,
 		RegisterSessionID: from.RegisterSessionID, OpenedBy: from.OpenedBy,
 		Subtotal: decimal.Zero, Total: decimal.Zero, DeliveryFee: decimal.Zero,
 		FolioName: strPtr(name), Status: db.OrderStatusAbierta,

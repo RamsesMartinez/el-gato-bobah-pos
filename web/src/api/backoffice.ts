@@ -372,6 +372,8 @@ export interface CashierTotal {
 // distintas, y lo que impide cerrar es la comida que no ha salido, no el dinero.
 export interface PendingOrder {
   number: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   name: string;
   // El pedido, para «Abrir» su cuenta desde el cierre. Opcional: un servidor que todavía no lo
   // manda deja el renglón sin el botón, no roto.
@@ -383,6 +385,8 @@ export interface PendingOrder {
 export interface OwingOrder {
   id: number;
   number: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   name: string;
   total: string;
   paid: string;
@@ -480,6 +484,8 @@ export interface CashSessionDetail {
 export interface CorteSale {
   id: number;
   dailyNumber: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   folioName: string | null;
   openedAt: string;
   status: string;
@@ -1117,6 +1123,14 @@ export interface HealthQuery {
 // whQuery arma ?warehouseId= solo cuando se pidió un almacén: ausente es el de venta (spec 094).
 const whQuery = (warehouseId?: number) => (warehouseId === undefined ? '' : `?warehouseId=${warehouseId}`);
 
+export interface BranchCode {
+  id: number;
+  name: string;
+  code: string;
+  isHeadquarters: boolean;
+  isActive: boolean;
+}
+
 export const backofficeApi = {
   // Cajas (catálogo). `cashRegisters` = activas + estado de sesión; `allCashRegisters` = gestión.
   cashRegisters: () => api.get<{ items: CashRegister[] }>('/cash-registers'),
@@ -1193,6 +1207,9 @@ export const backofficeApi = {
   updateCashConcept: (id: number, body: { name: string; categoryId: number | null; supplierId: number | null } | { archived: true }) =>
     api.patch<CashConcept | null>(`/cash-concepts/${id}`, body),
   mergeCashConcept: (id: number, intoId: number) => api.post<null>(`/cash-concepts/${id}/merge`, { intoId }),
+  // Código de cada sucursal (spec 104): con él empieza la referencia de los pedidos nuevos.
+  branchCodes: () => api.get<{ items: BranchCode[] }>('/branches'),
+  setBranchCode: (id: number, code: string) => api.patch<{ id: number; code: string }>(`/branches/${id}/code`, { code }),
   summaryEmails: () => api.get<{ emails: string[] }>('/settings/daily-summary-emails'),
   setSummaryEmails: (emails: string[]) => api.put<{ emails: string[] }>('/settings/daily-summary-emails', { emails }),
   cardTerminals: () => api.get<{ items: CardTerminal[] }>('/card-terminals'),
