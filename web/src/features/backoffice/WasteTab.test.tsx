@@ -47,7 +47,7 @@ describe('pestaña «Se echó a perder» (spec 039, maqueta B)', () => {
     cleanup();
     useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'gerente', permissions: [] } as never });
     montar();
-    await screen.findByRole('button', { name: 'Esta semana' });
+    await screen.findByRole('button', { name: '7 días' });
     expect(screen.queryByRole('button', { name: 'Registrar' })).toBeNull();
   });
 
@@ -69,16 +69,30 @@ describe('pestaña «Se echó a perder» (spec 039, maqueta B)', () => {
     await waitFor(() => expect(waste.list).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), null));
   });
 
-  test('el rango tiene atajos y no usa el calendario nativo', async () => {
-    // Un miércoles a media mitad del mes: el día en que la semana empieza el 1, «esta semana» y «este
-    // mes» son el mismo rango y no hay segunda consulta que esperar (falló así el 2026-11-07).
+  test('arranca en el mes en curso, tiene atajos y no usa el calendario nativo', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-18T18:00:00Z'));
     montar();
-    expect(await screen.findByRole('button', { name: 'Esta semana', pressed: true })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Este mes' }));
-    await waitFor(() => expect(waste.byReason).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(waste.byReason).toHaveBeenCalledWith('2026-11-01', '2026-11-18'));
+    expect(screen.getByRole('button', { name: 'Noviembre 2026', pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '7 días' }));
+    await waitFor(() => expect(waste.byReason).toHaveBeenLastCalledWith('2026-11-12', '2026-11-18'));
     expect(document.querySelector('input[type="date"]')).toBeNull();
+  });
+
+  // «Hoy» es el del NEGOCIO, no el del navegador: el 30 de noviembre a las 21:00 en la Ciudad de
+  // México ya es 1 de diciembre en UTC, y el reloj de la tableta abría en un mes vacío.
+  test('el mes en curso es el del negocio, no el del reloj de la tableta', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T03:00:00Z'));
+    const tz = process.env.TZ;
+    process.env.TZ = 'UTC';
+    try {
+      montar();
+      await waitFor(() => expect(waste.byReason).toHaveBeenLastCalledWith('2026-11-01', '2026-11-30'));
+    } finally {
+      process.env.TZ = tz;
+    }
   });
 
   // Con Local y Bodega, «Leche entera · 2 L» no decía de dónde se restó (cierre del #65).

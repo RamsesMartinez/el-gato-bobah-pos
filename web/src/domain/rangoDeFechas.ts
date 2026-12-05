@@ -71,3 +71,59 @@ export function mensajeDeRango(motivo: MotivoRangoInvalido): string {
       return 'Ese día todavía no llega.';
   }
 }
+
+// ---- El mes (spec 103) ----
+//
+// El mes elegido viaja al servidor como rango (`from`/`to`): ningún servidor entiende «mes X de Y».
+// `mes` va de 1 a 12, como en la fecha escrita. `hoy` es el día del NEGOCIO, por la misma razón que
+// en `validarRango`.
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre',
+  'Octubre', 'Noviembre', 'Diciembre'];
+
+export function inicioDeMes(hoy: string): string {
+  return `${hoy.slice(0, 8)}01`;
+}
+
+// rangoDelMes va del 1 al último día; el mes en curso termina hoy, porque el servidor rechaza el futuro.
+export function rangoDelMes(anio: number, mes: number, hoy: string): { desde: string; hasta: string } {
+  const ultimo = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+  const desde = `${anio}-${pad2(mes)}-01`;
+  const fin = `${anio}-${pad2(mes)}-${pad2(ultimo)}`;
+  return { desde, hasta: fin > hoy && desde <= hoy ? hoy : fin };
+}
+
+export function mesBloqueado(anio: number, mes: number, hoy: string): boolean {
+  return `${anio}-${pad2(mes)}` > hoy.slice(0, 7);
+}
+
+export function mesAnterior(anio: number, mes: number): { anio: number; mes: number } {
+  return mes === 1 ? { anio: anio - 1, mes: 12 } : { anio, mes: mes - 1 };
+}
+
+export function mesSiguiente(anio: number, mes: number): { anio: number; mes: number } {
+  return mes === 12 ? { anio: anio + 1, mes: 1 } : { anio, mes: mes + 1 };
+}
+
+export function nombreDelMes(anio: number, mes: number): string {
+  return `${MESES[mes - 1]} ${anio}`;
+}
+
+export function nombreCortoDelMes(mes: number): string {
+  return MESES_CORTOS[mes - 1];
+}
+
+// textoDelPeriodo es el ÚNICO formato del periodo en pantalla («1 al 5 dic 2026»): cada pantalla
+// con el suyo hacía que el mismo periodo se leyera distinto de una a otra. Lo que se repite en los dos
+// extremos (el mes, el año) se dice una vez.
+export function textoDelPeriodo(desde: string, hasta: string): string {
+  const parte = (v: string) => ({ d: Number(v.slice(8, 10)), m: MESES_CORTOS[Number(v.slice(5, 7)) - 1], a: v.slice(0, 4) });
+  const a = parte(desde);
+  const b = parte(hasta);
+  if (desde === hasta) return `${b.d} ${b.m} ${b.a}`;
+  if (a.a !== b.a) return `${a.d} ${a.m} ${a.a} al ${b.d} ${b.m} ${b.a}`;
+  if (a.m !== b.m) return `${a.d} ${a.m} al ${b.d} ${b.m} ${b.a}`;
+  return `${a.d} al ${b.d} ${b.m} ${b.a}`;
+}

@@ -214,16 +214,7 @@ func main() {
 	orders := app.NewOrdersService(st, nil)
 	// EL RESUMEN DIARIO DEL CIERRE (spec 032, punto 7), cada 15 minutos. Las empresas las lista la
 	// conexión de plataforma (la única que las ve todas); cada resumen se arma bajo RLS de su empresa.
-	resumen := app.NewDailySummaryService(st, nil, func(to []string, subject, body string) error {
-		if !mail.Enabled() {
-			return errors.New("correo no configurado")
-		}
-		var errs []error
-		for _, dest := range to {
-			errs = append(errs, mail.Send(dest, subject, body))
-		}
-		return errors.Join(errs...)
-	})
+	resumen := app.NewDailySummaryService(st, nil, app.MailSender(mail.Enabled, mail.Send), cfg.AppBaseURL)
 	// Los avisos de inventario por correo (spec 084): bloques de 5 minutos y resumen de la mañana.
 	avisosMail := app.NewNotificationMailer(st, nil, app.MailSender(mail.Enabled, mail.Send), cfg.AppBaseURL)
 	companies := app.NewCompanyService(st)
@@ -273,6 +264,7 @@ func main() {
 		Company:         companies,
 		Reset:           app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
 		Notifications:   app.NewNotificationsService(st, nil).WithMail(avisosMail),
+		ReportResend:    app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
 		Broker:          broker,
 		// nil cuando no hay ANTHROPIC_API_KEY: la extracción de tickets es opcional y el POS
 		// funciona capturando las líneas del gasto a mano (el handler responde 501).

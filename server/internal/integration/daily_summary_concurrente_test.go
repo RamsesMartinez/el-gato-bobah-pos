@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/app"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 // DOS COPIAS DE LA API A LA HORA DEL RESUMEN (spec 041). Durante una subida azul/verde corren dos
@@ -31,17 +33,17 @@ func TestTwoAPICopiesSendTheDailySummaryOnce(t *testing.T) {
 	}
 
 	var enviados atomic.Int32
-	enviar := func([]string, string, string) error {
+	enviar := func([]string, mailtpl.Message) error {
 		enviados.Add(1)
 		time.Sleep(100 * time.Millisecond)
 		return nil
 	}
 	// Dos procesos = dos pools del rol de app, que es como corre SendSummariesPeriodically.
 	copias := []*app.DailySummaryService{
-		app.NewDailySummaryService(appRoleStore(t), clock, enviar),
-		app.NewDailySummaryService(appRoleStore(t), clock, enviar),
+		app.NewDailySummaryService(appRoleStore(t), clock, enviar, "https://app.ejemplo.mx"),
+		app.NewDailySummaryService(appRoleStore(t), clock, enviar, "https://app.ejemplo.mx"),
 	}
-	if err := app.NewDailySummaryService(st, clock, enviar).SetEmails(ctx, []string{"dueno@ejemplo.com"}); err != nil {
+	if err := app.NewDailySummaryService(st, clock, enviar, "https://app.ejemplo.mx").SetEmails(ctx, []string{"dueno@ejemplo.com"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -83,14 +85,14 @@ func TestShutdownDuringASummaryPassLetsItFinish(t *testing.T) {
 	}
 
 	loopCtx, apagar := context.WithCancel(ctx)
-	enviar := func([]string, string, string) error {
+	enviar := func([]string, mailtpl.Message) error {
 		apagar() // llega la señal justo mientras se manda
 		return nil
 	}
-	if err := app.NewDailySummaryService(st, clock, enviar).SetEmails(ctx, []string{"dueno@ejemplo.com"}); err != nil {
+	if err := app.NewDailySummaryService(st, clock, enviar, "https://app.ejemplo.mx").SetEmails(ctx, []string{"dueno@ejemplo.com"}); err != nil {
 		t.Fatal(err)
 	}
-	svc := app.NewDailySummaryService(appRoleStore(t), clock, enviar)
+	svc := app.NewDailySummaryService(appRoleStore(t), clock, enviar, "https://app.ejemplo.mx")
 	termino := make(chan struct{})
 	go func() {
 		app.SendSummariesPeriodically(loopCtx, time.Hour, svc, func(context.Context) ([]int64, error) {

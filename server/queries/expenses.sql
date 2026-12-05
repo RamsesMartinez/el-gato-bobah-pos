@@ -84,6 +84,9 @@ where (sqlc.narg('status')::expense_status is null or e.status = sqlc.narg('stat
         e.received_at is null and e.status <> 'cancelada'
         and exists (select 1 from expense_items pi where pi.expense_id = e.id
                      and pi.item_type is not null and pi.voided_at is null and not pi.excluded)))
+  -- El periodo (spec 103): el MISMO predicado que CountExpenses, o el paginador cuenta otro conjunto.
+  and (sqlc.narg('from')::date is null or e.expense_date >= sqlc.narg('from'))
+  and (sqlc.narg('to')::date is null or e.expense_date <= sqlc.narg('to'))
 order by
   case when @sort::text = 'amount'      and @dir::text = 'asc'  then e.amount end asc  nulls last,
   case when @sort::text = 'amount'      and @dir::text <> 'asc' then e.amount end desc nulls last,
@@ -105,7 +108,9 @@ where (sqlc.narg('status')::expense_status is null or e.status = sqlc.narg('stat
   and (sqlc.narg('pending_receipt')::boolean is not true or (
         e.received_at is null and e.status <> 'cancelada'
         and exists (select 1 from expense_items pi where pi.expense_id = e.id
-                     and pi.item_type is not null and pi.voided_at is null and not pi.excluded)));
+                     and pi.item_type is not null and pi.voided_at is null and not pi.excluded)))
+  and (sqlc.narg('from')::date is null or e.expense_date >= sqlc.narg('from'))
+  and (sqlc.narg('to')::date is null or e.expense_date <= sqlc.narg('to'));
 
 -- name: CancelExpense :execrows
 -- Pendiente o pagada (#216: un gasto capturado por error se anula aunque esté pagado). El servicio

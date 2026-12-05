@@ -1322,8 +1322,9 @@ func lockPaymentRegisters(ctx context.Context, q *db.Queries, pays []db.ListExpe
 
 // ListExpenses devuelve una página de gastos + el total (para el paginador).
 // pendingReceipt filtra los que aún no llegan al almacén (la bandeja de "por recibir").
-// sort/dir ordenan por columna (ver ListExpenses en queries/expenses.sql).
-func (s *BackofficeService) ListExpenses(ctx context.Context, status string, pendingReceipt bool, sort, dir string, limit, offset int32) ([]ExpenseView, int64, error) {
+// sort/dir ordenan por columna (ver ListExpenses en queries/expenses.sql). period acota por
+// expense_date; nil son todos.
+func (s *BackofficeService) ListExpenses(ctx context.Context, status string, pendingReceipt bool, period *domain.Range, sort, dir string, limit, offset int32) ([]ExpenseView, int64, error) {
 	var st *db.ExpenseStatus
 	if domain.ValidExpenseStatus(status) {
 		v := db.ExpenseStatus(status)
@@ -1333,12 +1334,17 @@ func (s *BackofficeService) ListExpenses(ctx context.Context, status string, pen
 	if pendingReceipt {
 		pending = &pendingReceipt
 	}
-	total, err := s.store.QC(ctx).CountExpenses(ctx, db.CountExpensesParams{Status: st, PendingReceipt: pending})
+	var from, to pgtype.Date
+	if period != nil {
+		from = pgtype.Date{Time: period.From, Valid: true}
+		to = pgtype.Date{Time: period.To, Valid: true}
+	}
+	total, err := s.store.QC(ctx).CountExpenses(ctx, db.CountExpensesParams{Status: st, PendingReceipt: pending, From: from, To: to})
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.store.QC(ctx).ListExpenses(ctx, db.ListExpensesParams{
-		Status: st, PendingReceipt: pending, Sort: sort, Dir: dir, Lim: limit, Off: offset,
+		Status: st, PendingReceipt: pending, From: from, To: to, Sort: sort, Dir: dir, Lim: limit, Off: offset,
 	})
 	if err != nil {
 		return nil, 0, err

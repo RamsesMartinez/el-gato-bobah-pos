@@ -1,6 +1,9 @@
 import { ApiError } from '../../api/client';
 import { useState, Fragment, type ReactNode } from 'react';
-import { DatePickerButton } from '../../components/DatePickerButton';
+import { useSearchParams } from 'react-router';
+import { RangoDeFechas } from '../../components/RangoDeFechas';
+import { validarRango } from '../../domain/rangoDeFechas';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { Box, Heading, Text, Button, VStack, HStack, Table, Center, Spinner, Badge, SimpleGrid, Grid, useBreakpointValue, IconButton } from '@chakra-ui/react';
 import { ANCHO_PC, ANCHO_2K, desde } from '../../hooks/useAnchoMinimo';
 import { LuChevronDown, LuChevronUp, LuChevronLeft, LuChevronRight } from 'react-icons/lu';
@@ -22,6 +25,7 @@ import { TotalsTable } from './conciliacion';
 import { MovementsTable, ExpensesTable } from './movimientos';
 import { hhmm } from './piezasDeCaja';
 import { CorreccionesDelCorte } from './CorreccionesDelCorte';
+import { ReenviarDelCorte } from './ReenviarDelCorte';
 
 // Cuántas ventas trae cada "Ver más". El mismo tamaño de página que el resto de las listas: pedir
 // de 200 en 200 no cabe en la caja y pedir de 5 en 5 obliga a diez toques para ver un día.
@@ -384,12 +388,22 @@ const CORTES_POR_PAGINA = 20;
 
 export function HistoryTab({ corteId, onCorte }: { corteId: number | null; onCorte: (id: number | null) => void }) {
   const horaNegocio = useHoraDelNegocio();
+  const hoy = horaNegocio.diaDelNegocio(new Date());
   const [page, setPage] = useState(0);
-  const [rango, setRango] = useState({ desde: '', hasta: '' });
+  // La liga del correo del cierre trae `?desde&hasta` y abre en «Rango» con ese periodo; una fecha
+  // mal escrita se queda en «Rango» diciendo qué está mal, en vez de caer callada al mes.
+  const [liga] = useSearchParams();
+  const periodo = usePeriodo(hoy, liga.has('desde') || liga.has('hasta')
+    ? { preset: 'rango', desde: liga.get('desde') ?? '', hasta: liga.get('hasta') ?? '' }
+    : { preset: 'mes' });
+  const todos = periodo.preset === 'todos';
+  const rango = todos ? { desde: '', hasta: '' } : { desde: periodo.desde, hasta: periodo.hasta };
+  const puedeConsultar = periodo.preset !== 'rango' || validarRango(rango.desde, rango.hasta, hoy) === null;
   const { data, isLoading } = useQuery({
     queryKey: ['cash', 'history', page, rango.desde, rango.hasta],
     queryFn: () => backofficeApi.cashHistory({ page, pageSize: CORTES_POR_PAGINA, from: rango.desde, to: rango.hasta }),
     placeholderData: (prev) => prev,
+    enabled: puedeConsultar,
   });
   const detailId = corteId;
   const setDetailId = onCorte;
@@ -399,7 +413,7 @@ export function HistoryTab({ corteId, onCorte }: { corteId: number | null; onCor
 
   if (isLoading) return <Center h="40vh"><Spinner size="xl" /></Center>;
   const rows = data?.items ?? [];
-  const filtrando = rango.desde !== '' || rango.hasta !== '';
+  const filtrando = !todos;
   // Con la dirección de un corte, el corte se abre aunque la lista no lo traiga (otra página, otras
   // fechas): el enlace compartido no depende de lo que esta pantalla tenga cargado.
   if (rows.length === 0 && !filtrando && page === 0) {
@@ -409,13 +423,17 @@ export function HistoryTab({ corteId, onCorte }: { corteId: number | null; onCor
     </>);
   }
 
+  // El periodo arriba y la paginación abajo, junto a «N cortes», como en Ventas (spec 103).
   const controles = (
-    <ControlesDelHistorico page={page} total={data?.total ?? 0} pageSize={CORTES_POR_PAGINA}
-      desde={rango.desde} hasta={rango.hasta} hoy={horaNegocio.diaDelNegocio(new Date())}
-      onPage={setPage} onRango={(desde, hasta) => { setRango({ desde, hasta }); setPage(0); }} />
+    <RangoDeFechas presets={[]} preset={periodo.preset} onPreset={(id) => { periodo.setPreset(id); setPage(0); }}
+      desde={periodo.desde} hasta={periodo.hasta} onRango={(d, h) => { periodo.setRango(d, h); setPage(0); }}
+      hoy={hoy} conTodos />
+  );
+  const paginacion = (data?.total ?? 0) > 0 && (
+    <ControlesDelHistorico page={page} total={data?.total ?? 0} pageSize={CORTES_POR_PAGINA} onPage={setPage} />
   );
 
-  const list = rows.length === 0 ? (
+  const list = !puedeConsultar && !data ? null : rows.length === 0 ? (
     <Text color="fg.muted" py={4}>{filtrando ? 'No hay cortes en esas fechas.' : 'No hay más cortes.'}</Text>
   ) : (
     <Box bg="bg.panel" borderRadius="lg" borderWidth="1px" overflowX="auto">
@@ -477,10 +495,22 @@ export function HistoryTab({ corteId, onCorte }: { corteId: number | null; onCor
     return (
       <Grid templateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap={4} alignItems="start"
         css={{ [desde(ANCHO_PC)]: { gridTemplateColumns: 'minmax(520px, 2fr) minmax(0, 3fr)' } }}>
-        <VStack minW={0} align="stretch" gap={2}>{controles}{list}</VStack>
+        {/* Mismo alto que el detalle: la lista se desplaza dentro y la paginación queda a la vista
+            abajo, en 1280×854 (revisión de tableta de la 103). */}
+        <VStack minW={0} align="stretch" gap={2} maxH="calc(100dvh - 200px)">
+          {controles}
+          <Box flex="1" minH={0} overflowY="auto">{list}</Box>
+          {paginacion}
+        </VStack>
         <Box as="section" aria-label="Detalle del corte" minW={0} bg="bg.panel" borderRadius="lg" borderWidth="1px" p={4} maxH="calc(100dvh - 200px)" overflowY="auto">
           {detailId
-            ? <><Heading as="h3" size="md" mb={3}>Corte #{detailId}</Heading><CorteDetail id={detailId} onAbrirCorte={setDetailId} /></>
+            ? <>
+                <HStack justify="space-between" align="center" mb={3} gap={2} flexWrap="wrap">
+                  <Heading as="h3" size="md">Corte #{detailId}</Heading>
+                  <ReenviarDelCorte id={detailId} />
+                </HStack>
+                <CorteDetail id={detailId} onAbrirCorte={setDetailId} />
+              </>
             : <Center py={12}><Text color="fg.muted">Selecciona un corte para ver el detalle.</Text></Center>}
         </Box>
       </Grid>
@@ -490,6 +520,7 @@ export function HistoryTab({ corteId, onCorte }: { corteId: number | null; onCor
     <VStack align="stretch" gap={2}>
       {controles}
       {list}
+      {paginacion}
       <SessionDetailDialog id={detailId} onClose={() => setDetailId(null)} onAbrirCorte={setDetailId} />
     </VStack>
   );
@@ -501,33 +532,15 @@ function quienAbrioYCerro(abrio: string, cerro: string | null | undefined): stri
   return cerro && cerro !== abrio ? `${abrio} → ${cerro}` : abrio;
 }
 
-// Los controles del histórico: un rango opcional de días y la página. Van ARRIBA de la lista y en un
-// solo renglón: a 1024×600 abajo quedaban fuera de la pantalla, y cada renglón extra se le quita a
-// la lista que se vino a leer. Las fechas se eligen con `DatePickerButton`, como en Ventas: el
-// calendario del sistema tiene celdas de ~30 px y la constitución lo prohíbe en la tableta.
-export function ControlesDelHistorico({ page, total, pageSize, desde, hasta, hoy, onPage, onRango }: {
-  page: number; total: number; pageSize: number; desde: string; hasta: string; hoy: string;
-  onPage: (page: number) => void; onRango: (desde: string, hasta: string) => void;
+// La paginación del histórico va ABAJO, junto a «N cortes», como en Ventas (spec 103): el periodo
+// ocupa el renglón de arriba.
+export function ControlesDelHistorico({ page, total, pageSize, onPage }: {
+  page: number; total: number; pageSize: number; onPage: (page: number) => void;
 }) {
-  // Lo tecleado vive aquí hasta que es un rango válido: un rango al revés no se pide al servidor.
-  const [borrador, setBorrador] = useState({ desde, hasta });
-  const alReves = borrador.desde !== '' && borrador.hasta !== '' && borrador.desde > borrador.hasta;
-  const cambiar = (d: string, h: string) => {
-    setBorrador({ desde: d, hasta: h });
-    if (!(d !== '' && h !== '' && d > h)) onRango(d, h);
-  };
   const paginas = Math.max(1, Math.ceil(total / pageSize));
   return (
     <HStack gap={2} flexWrap="wrap" justify="space-between">
-      <HStack gap={2} flexWrap="wrap">
-        <DatePickerButton label="Desde" max={hoy} value={borrador.desde} onChange={(v) => cambiar(v, borrador.hasta)} />
-        <Text fontSize="sm" color="fg.muted">al</Text>
-        <DatePickerButton label="Hasta" max={hoy} value={borrador.hasta} onChange={(v) => cambiar(borrador.desde, v)} />
-        {(borrador.desde !== '' || borrador.hasta !== '' || desde !== '' || hasta !== '') && (
-          <Button size="sm" minH="44px" variant="ghost" onClick={() => cambiar('', '')}>Quitar fechas</Button>
-        )}
-        {alReves && <Text fontSize="sm" color="fg.error" role="status">La fecha de inicio va después de la final.</Text>}
-      </HStack>
+      <Text fontSize="sm" color="fg.muted">{total} {total === 1 ? 'corte' : 'cortes'}</Text>
       <HStack gap={1}>
         <IconButton size="sm" minH="44px" minW="44px" variant="outline" aria-label="Página anterior"
           disabled={page === 0} onClick={() => onPage(page - 1)}><LuChevronLeft /></IconButton>
@@ -561,7 +574,12 @@ function SessionDetailDialog({ id, onClose, onAbrirCorte }: { id: number | null;
     <DialogRoot open={id !== null} onOpenChange={(e) => { if (!e.open) onClose(); }} placement="center" size="lg" scrollBehavior="inside">
       <DialogBackdrop />
       <DialogContent>
-        <DialogHeader><DialogTitle>Corte #{id}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <HStack justify="space-between" align="center" gap={2} flexWrap="wrap" pe={10} w="100%">
+            <DialogTitle>Corte #{id}</DialogTitle>
+            {id !== null && <ReenviarDelCorte id={id} />}
+          </HStack>
+        </DialogHeader>
         <DialogCloseTrigger />
         <DialogBody pb={6}>
           {id !== null && <CorteDetail id={id} onAbrirCorte={onAbrirCorte} />}

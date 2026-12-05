@@ -13,6 +13,7 @@ import (
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/hibp"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/logging"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailer"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store/db"
 )
@@ -76,6 +77,9 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 		}); err != nil {
 			return err
 		}
+		// Solo los datos: la marca (dos consultas y el logo decodificado) y el armado del correo van en
+		// la goroutine. Aquí, en el camino del request y solo en la rama «existe y tiene correo», abrían
+		// un oráculo de temporización de decenas de milisegundos (auditoría de la 103).
 		toEmail, name = *u.RecoveryEmail, u.Name
 		link = fmt.Sprintf("%s/reset?token=%d.%s", s.baseURL, companyID, token)
 		logging.SecurityEvent(ctx, "password_reset_requested", "user_id", u.ID)
@@ -89,8 +93,11 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 		// (si usara su ctx, se cancelaría al responder el 204). Término garantizado: mailer.Send
 		// está acotado por dial-timeout + deadline de conexión.
 		go func() { //nolint:gosec // G118: Background intencional; el envío desacoplado del request
-			if err := s.mail.Send(toEmail, "Recupera tu contraseña · El Gato Bobah", resetEmailHTML(name, link)); err != nil {
-				logging.SecurityEvent(context.Background(), "password_reset_email_failed", "error", err.Error())
+			bg, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := s.sendReset(bg, companyID, toEmail, name, link); err != nil {
+				// Solo el tipo: el rechazo del servidor de correo trae la dirección, y esto es bitácora.
+				logging.SecurityEvent(bg, "password_reset_email_failed", "error_type", fmt.Sprintf("%T", err))
 			}
 		}()
 	}
@@ -147,11 +154,18 @@ func (s *ResetService) Confirm(ctx context.Context, companyID int64, token, newP
 	})
 }
 
-func resetEmailHTML(name, link string) string {
-	return fmt.Sprintf(`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto">
-<h2>Recupera tu contraseña</h2>
-<p>Hola %s, recibimos una solicitud para restablecer tu contraseña.</p>
-<p><a href="%s" style="display:inline-block;background:#E23B2E;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">Elegir nueva contraseña</a></p>
-<p style="color:#666;font-size:13px">El enlace caduca en 1 hora. Si no fuiste tú, ignora este correo: tu contraseña no cambia.</p>
-</div>`, name, link)
+// sendReset arma el correo con la marca de la empresa y lo manda, fuera del request.
+func (s *ResetService) sendReset(ctx context.Context, companyID int64, to, name, link string) error {
+	var brand mailtpl.Brand
+	if err := s.store.WithTenant(ctx, companyID, func(q *db.Queries) error {
+		brand = MailBrand(ctx, q)
+		return nil
+	}); err != nil {
+		return err
+	}
+	msg, err := mailtpl.RenderPasswordReset(mailtpl.PasswordReset{Brand: brand, PersonName: name, Link: link})
+	if err != nil {
+		return err
+	}
+	return s.mail.Send(to, msg)
 }

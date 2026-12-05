@@ -700,6 +700,34 @@ func (q *Queries) MorningSendExists(ctx context.Context, periodKey string) (bool
 	return column_1, err
 }
 
+const morningSentAt = `-- name: MorningSentAt :many
+select sent_at::timestamptz from notification_email_sends
+ where kind = 'morning' and period_key = $1 and status = 'sent' and sent_at is not null
+`
+
+// Cuándo salió de verdad el resumen de la mañana de ese día. Solo un envío `sent` tiene la hora real
+// (`FinishNotificationSend` llena sent_at solo ahí); sin fila, quien llama usa la hora configurada. A
+// lo más una fila: la llave única es (company_id, kind, period_key).
+func (q *Queries) MorningSentAt(ctx context.Context, periodKey string) ([]time.Time, error) {
+	rows, err := q.db.Query(ctx, morningSentAt, periodKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []time.Time{}
+	for rows.Next() {
+		var sent_at time.Time
+		if err := rows.Scan(&sent_at); err != nil {
+			return nil, err
+		}
+		items = append(items, sent_at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveLowStockOnUnitChange = `-- name: MoveLowStockOnUnitChange :exec
 update branch_stock_minimums
    set ingredient_id = $1, min_stock = round(min_stock * $2::numeric, 4), updated_at = now()
@@ -717,6 +745,147 @@ type MoveLowStockOnUnitChangeParams struct {
 func (q *Queries) MoveLowStockOnUnitChange(ctx context.Context, arg MoveLowStockOnUnitChangeParams) error {
 	_, err := q.db.Exec(ctx, moveLowStockOnUnitChange, arg.NewID, arg.Factor, arg.OldID)
 	return err
+}
+
+const notificationsOpenAt = `-- name: NotificationsOpenAt :many
+
+select n.id, n.kind, n.warehouse_id, coalesce(n.item_key, 0)::bigint as item_key, coalesce(n.item_name, '')::text as item_name,
+       coalesce(n.unit_code, '')::text as unit_code, coalesce(n.query_text, '')::text as query_text, n.opened_at,
+       coalesce(u.name, '')::text as opened_by_name, coalesce(n.on_hand_seen, 0)::numeric as on_hand_seen,
+       coalesce(n.min_seen, 0)::numeric as min_seen, n.needs_count,
+       case when (select count(*) from warehouses w2 where w2.branch_id = n.branch_id and w2.is_active) >= 2
+            then coalesce(w.name, '') else '' end::text as warehouse_label
+  from notifications n left join users u on u.id = n.opened_by
+  left join warehouses w on w.id = n.warehouse_id
+ where n.opened_at <= $1 and (n.resolved_at is null or n.resolved_at > $1)
+   and n.kind <> 'expired_left'
+ order by n.kind, n.opened_at
+`
+
+type NotificationsOpenAtRow struct {
+	ID             int64           `json:"id"`
+	Kind           string          `json:"kind"`
+	WarehouseID    int64           `json:"warehouse_id"`
+	ItemKey        int64           `json:"item_key"`
+	ItemName       string          `json:"item_name"`
+	UnitCode       string          `json:"unit_code"`
+	QueryText      string          `json:"query_text"`
+	OpenedAt       time.Time       `json:"opened_at"`
+	OpenedByName   string          `json:"opened_by_name"`
+	OnHandSeen     decimal.Decimal `json:"on_hand_seen"`
+	MinSeen        decimal.Decimal `json:"min_seen"`
+	NeedsCount     bool            `json:"needs_count"`
+	WarehouseLabel string          `json:"warehouse_label"`
+}
+
+// ---- Reenvío de reportes (spec 103) ----
+// Los avisos se reconstruyen con lo que se guardó al abrirlos (nombre, unidad, lo que había y el
+// mínimo): un reenvío de un día pasado dice lo que se vio entonces, no lo de hoy. Por empresa, como el
+// correo automático: no filtran por sucursal. Sin índice propio: cientos de avisos al mes por empresa
+// (cota en data-model.md).
+// Los que estaban abiertos en `at`: abiertos antes y sin cerrar, o cerrados después.
+func (q *Queries) NotificationsOpenAt(ctx context.Context, at time.Time) ([]NotificationsOpenAtRow, error) {
+	rows, err := q.db.Query(ctx, notificationsOpenAt, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NotificationsOpenAtRow{}
+	for rows.Next() {
+		var i NotificationsOpenAtRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.WarehouseID,
+			&i.ItemKey,
+			&i.ItemName,
+			&i.UnitCode,
+			&i.QueryText,
+			&i.OpenedAt,
+			&i.OpenedByName,
+			&i.OnHandSeen,
+			&i.MinSeen,
+			&i.NeedsCount,
+			&i.WarehouseLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const notificationsOpenedBetween = `-- name: NotificationsOpenedBetween :many
+select n.id, n.kind, n.warehouse_id, coalesce(n.item_key, 0)::bigint as item_key, coalesce(n.item_name, '')::text as item_name,
+       coalesce(n.unit_code, '')::text as unit_code, coalesce(n.query_text, '')::text as query_text, n.opened_at,
+       coalesce(u.name, '')::text as opened_by_name, coalesce(n.on_hand_seen, 0)::numeric as on_hand_seen,
+       coalesce(n.min_seen, 0)::numeric as min_seen, n.needs_count,
+       case when (select count(*) from warehouses w2 where w2.branch_id = n.branch_id and w2.is_active) >= 2
+            then coalesce(w.name, '') else '' end::text as warehouse_label
+  from notifications n left join users u on u.id = n.opened_by
+  left join warehouses w on w.id = n.warehouse_id
+ where n.opened_at >= $1 and n.opened_at < $2
+   and n.kind <> 'expired_left'
+ order by n.kind, n.opened_at
+`
+
+type NotificationsOpenedBetweenParams struct {
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+}
+
+type NotificationsOpenedBetweenRow struct {
+	ID             int64           `json:"id"`
+	Kind           string          `json:"kind"`
+	WarehouseID    int64           `json:"warehouse_id"`
+	ItemKey        int64           `json:"item_key"`
+	ItemName       string          `json:"item_name"`
+	UnitCode       string          `json:"unit_code"`
+	QueryText      string          `json:"query_text"`
+	OpenedAt       time.Time       `json:"opened_at"`
+	OpenedByName   string          `json:"opened_by_name"`
+	OnHandSeen     decimal.Decimal `json:"on_hand_seen"`
+	MinSeen        decimal.Decimal `json:"min_seen"`
+	NeedsCount     bool            `json:"needs_count"`
+	WarehouseLabel string          `json:"warehouse_label"`
+}
+
+// Los que se abrieron en [from, to): el día de negocio ya convertido a instantes por quien llama.
+func (q *Queries) NotificationsOpenedBetween(ctx context.Context, arg NotificationsOpenedBetweenParams) ([]NotificationsOpenedBetweenRow, error) {
+	rows, err := q.db.Query(ctx, notificationsOpenedBetween, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NotificationsOpenedBetweenRow{}
+	for rows.Next() {
+		var i NotificationsOpenedBetweenRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.WarehouseID,
+			&i.ItemKey,
+			&i.ItemName,
+			&i.UnitCode,
+			&i.QueryText,
+			&i.OpenedAt,
+			&i.OpenedByName,
+			&i.OnHandSeen,
+			&i.MinSeen,
+			&i.NeedsCount,
+			&i.WarehouseLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const notifyNotificationsChanged = `-- name: NotifyNotificationsChanged :exec

@@ -1,0 +1,35 @@
+<mjml lang="es-MX">
+  <mj-head>
+    <mj-title>{{.Subject}}</mj-title>
+    <mj-preview>{{.Message}}</mj-preview>
+    <mj-attributes>
+      <mj-all font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" />
+      <mj-text font-size="14px" line-height="20px" color="#1F1F1F" padding="0" />
+      <mj-section padding="0" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="#FFFFFF" width="600px" css-class="egb-dev-base">
+    <mj-section padding="24px 24px 0">
+      <mj-column>
+        <mj-text color="#5C5C5C" font-size="13px">Aviso del servidor · {{.Environment}}</mj-text>
+        <mj-text padding="8px 0 0" font-size="20px" line-height="26px" font-weight="600" color="#101010">{{.What}}</mj-text>
+        <mj-text padding="4px 0 0" font-size="15px" line-height="22px"><span style="word-break:break-word;overflow-wrap:anywhere">{{.Message}}</span></mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section padding="20px 24px 0">
+      <mj-column>
+        <mj-text>
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
+            {{range .Rows}}<tr><th scope="row" align="left" valign="top" width="130" style="padding:4px 12px 4px 0;font-size:13px;line-height:18px;font-weight:600;color:#5C5C5C">{{index . 0}}</th><td style="padding:4px 0"><span style="display:inline-block;background:#F4F5F6;border-radius:3px;padding:3px 8px;font-size:13px;line-height:18px;color:#1F1F1F;word-break:break-word;overflow-wrap:anywhere">{{index . 1}}</span></td></tr>{{end}}
+          </table>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section padding="20px 24px 32px">
+      <mj-column background-color="#F4F5F6" border-radius="4px" padding="15px">
+        <mj-text font-size="12px" line-height="18px" font-family="Menlo, Consolas, monospace"><div style="white-space:pre-wrap;word-break:break-all">{{range .Frames}}{{.}}
+{{else}}(sin marcos del proyecto){{end}}</div></mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

@@ -1,0 +1,12 @@
+Aviso del servidor · pruebas
+
+Error 500
+pq: <relation> no existe
+
+Etiquetas
+* Petición = GET /api/v1/ejemplo
+* Usuario = #7 Ana
+
+Traza
+internal/app/ejemplo.go:42 app.(*Servicio).Hacer
+

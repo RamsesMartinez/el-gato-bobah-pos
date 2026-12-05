@@ -690,3 +690,16 @@ deshacer del que el servidor acepta, o que hay avisos sin leer que ya se leyeron
 
 **Lo que N no cubre:** la red real entre tabletas (SSE detrás de Caddy) solo se ve desplegado; el
 correo real sale por Zoho y aquí se probó contra mailpit.
+
+## M. El periodo abre en el mes en curso (spec 103)
+
+| Caso | Qué podía mentir | Test | Medido |
+|---|---|---|---|
+| Las ocho pantallas con periodo abren del día 1 del mes del negocio a hoy | Una pantalla abría en «hoy», otra en «30 días», otra en «todos»: la misma pregunta con tres respuestas | Pruebas de cada pantalla (`SalesPage`, `ReportsPage`, `AuditLogTab`, `ReportTab`, `WasteTab`, `InventoryHealthTab`, `ExpensesPage`, `CashPage`) | vitest |
+| El mes en curso termina en hoy; meses futuros apagados; febrero, bisiesto y cambio de año | Un mes completo del futuro pedido al servidor, o «1 al 31 feb» | `rangoDeFechas.test.ts`, `SelectorDeMes.test.tsx` | vitest |
+| «Hoy» es el del negocio, no el del navegador (Merma lo tomaba del navegador; Salud, de la primera respuesta) | El mes de una tableta con la hora corrida | `WasteTab.test.tsx`, `InventoryHealthTab.test.tsx` | vitest |
+| Gastos: «Pendientes» con el mes elegido escondía lo del mes pasado | Parece que no hay deuda el día 1 | `ExpensesPage.test.tsx` | vitest |
+| Un solo formato del periodo («1 al 5 dic 2026») | Dos pantallas hermanas con dos formatos | `rangoDeFechas.test.ts` | vitest |
+
+**No cubierto**: la e2e del recorrido completo del chip «Mes» en las ocho pantallas (las e2e que
+dependían del arranque viejo se ajustaron; no hay una nueva por pantalla).

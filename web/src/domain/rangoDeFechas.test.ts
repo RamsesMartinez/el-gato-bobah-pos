@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
-  MAX_DIAS_RANGO, diaValido, diasDelRango, mensajeDeRango, validarRango,
+  MAX_DIAS_RANGO, diaValido, diasDelRango, inicioDeMes, mensajeDeRango, mesAnterior, mesBloqueado,
+  mesSiguiente, nombreDelMes, rangoDelMes, textoDelPeriodo, validarRango,
 } from './rangoDeFechas';
 
 // El día del negocio para los casos que no hablan del futuro: bien posterior a todas sus fechas.
@@ -118,4 +119,64 @@ describe('mensajeDeRango', () => {
       }
     },
   );
+});
+
+// EL MES (spec 103). Viaja como rango: ningún servidor entiende «mes X de Y».
+describe('inicioDeMes', () => {
+  test('el día 1 del mes de hoy', () => {
+    expect(inicioDeMes('2026-12-05')).toBe('2026-12-01');
+    expect(inicioDeMes('2026-01-01')).toBe('2026-01-01');
+  });
+});
+
+describe('rangoDelMes', () => {
+  test.each([
+    [2026, 4, { desde: '2026-04-01', hasta: '2026-04-30' }, '30 días'],
+    [2026, 1, { desde: '2026-01-01', hasta: '2026-01-31' }, '31 días'],
+    [2025, 2, { desde: '2025-02-01', hasta: '2025-02-28' }, 'febrero común'],
+    [2028, 2, { desde: '2028-02-01', hasta: '2028-02-29' }, 'febrero bisiesto 2028'],
+  ])('%i-%i completo (%s)', (anio, mes, esperado) => {
+    expect(rangoDelMes(anio, mes, HOY.replace('2027', '2029'))).toEqual(esperado);
+  });
+
+  // El mes en curso termina HOY: pedir hasta el 31 es pedir días que el servidor rechaza.
+  test('el mes en curso se topa en hoy', () => {
+    expect(rangoDelMes(2026, 12, '2026-12-05')).toEqual({ desde: '2026-12-01', hasta: '2026-12-05' });
+  });
+});
+
+describe('mesBloqueado', () => {
+  test('los meses futuros no se pueden elegir', () => {
+    expect(mesBloqueado(2027, 1, '2026-12-05')).toBe(true);
+    expect(mesBloqueado(2026, 12, '2026-12-05')).toBe(false);
+    expect(mesBloqueado(2026, 11, '2026-12-05')).toBe(false);
+  });
+});
+
+describe('mesAnterior y mesSiguiente', () => {
+  test('cruzan el año', () => {
+    expect(mesAnterior(2026, 1)).toEqual({ anio: 2025, mes: 12 });
+    expect(mesSiguiente(2025, 12)).toEqual({ anio: 2026, mes: 1 });
+    expect(mesAnterior(2026, 12)).toEqual({ anio: 2026, mes: 11 });
+    expect(mesSiguiente(2026, 3)).toEqual({ anio: 2026, mes: 4 });
+  });
+});
+
+describe('textoDelPeriodo', () => {
+  test.each([
+    ['2026-12-01', '2026-12-05', '1 al 5 dic 2026'],
+    ['2025-02-01', '2025-02-28', '1 al 28 feb 2025'],
+    ['2026-12-05', '2026-12-05', '5 dic 2026'],
+    ['2026-11-28', '2026-12-05', '28 nov al 5 dic 2026'],
+    ['2025-12-28', '2026-01-04', '28 dic 2025 al 4 ene 2026'],
+  ])('%s → %s', (desde, hasta, esperado) => {
+    expect(textoDelPeriodo(desde, hasta)).toBe(esperado);
+  });
+});
+
+describe('nombreDelMes', () => {
+  test('el chip dice el mes completo', () => {
+    expect(nombreDelMes(2026, 12)).toBe('Diciembre 2026');
+    expect(nombreDelMes(2025, 2)).toBe('Febrero 2025');
+  });
 });

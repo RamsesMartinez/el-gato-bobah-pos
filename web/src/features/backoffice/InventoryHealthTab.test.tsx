@@ -34,6 +34,7 @@ const back = vi.hoisted(() => ({ inventoryHealth: vi.fn(), exportInventoryHealth
 vi.mock('../../api/backoffice', async (orig) => ({ ...(await orig<object>()), backofficeApi: back }));
 const uso = vi.hoisted(() => ({ medirAccion: vi.fn() }));
 vi.mock('../../api/uso', async (orig) => ({ ...(await orig<object>()), medirAccion: uso.medirAccion }));
+vi.mock('../../hooks/useHoraDelNegocio', () => ({ useHoraDelNegocio: () => ({ diaDelNegocio: () => '2026-10-13' }) }));
 
 function Destino() {
   const loc = useLocation();
@@ -154,21 +155,36 @@ describe('Almacén › Salud', () => {
     montar();
     await screen.findByRole('button', { name: /Shot Expreso/ });
     back.inventoryHealth.mockImplementation(() => Promise.reject(new ApiError(400, 'VALIDATION', 'el periodo termina antes de empezar', 'req-1')));
-    fireEvent.click(screen.getByRole('button', { name: /Periodo/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Hoy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hoy' }));
     expect(await screen.findByText(/el periodo termina antes de empezar/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Shot Expreso/ })).toBeInTheDocument();
   });
 
-  it('el periodo se elige en una hoja, nunca en un calendario del sistema', async () => {
+  // Abre en el mes en curso del NEGOCIO (spec 103): antes sacaba «hoy» de la primera respuesta, y sin
+  // ella el mes habría salido como `from='01'`.
+  it('arranca en el mes en curso del negocio', async () => {
+    montar();
+    await waitFor(() => expect(back.inventoryHealth).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-13' }));
+    expect(await screen.findByRole('button', { name: 'Octubre 2026' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('el periodo se elige con el selector común, nunca en un calendario del sistema', async () => {
     const { container } = montar();
-    fireEvent.click(await screen.findByRole('button', { name: /Periodo/ }));
-    for (const p of ['Hoy', 'Últimos 7 días', 'Últimos 30 días', 'Este mes', 'Elegir fechas…']) {
+    for (const p of ['Hoy', '7 días', '30 días', 'Rango']) {
       expect(await screen.findByRole('button', { name: p })).toBeInTheDocument();
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Últimos 7 días' }));
+    fireEvent.click(screen.getByRole('button', { name: '7 días' }));
     await waitFor(() => expect(back.inventoryHealth).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-10-07', to: '2026-10-13' })));
     expect(container.querySelector('input[type="date"], select')).toBeNull();
+  });
+
+  // «30 días» se queda a un toque: los primeros días del mes traen poca venta. Va sin fechas: es el
+  // periodo por omisión del servidor.
+  it('«30 días» pide el periodo por omisión del servidor', async () => {
+    montar();
+    await screen.findByRole('button', { name: /Shot Expreso/ });
+    fireEvent.click(screen.getByRole('button', { name: '30 días' }));
+    await waitFor(() => expect(back.inventoryHealth).toHaveBeenLastCalledWith({}));
   });
 
   it('no trae su propio Page: va dentro de Almacén, que ya lo tiene', async () => {
@@ -185,8 +201,7 @@ describe('Almacén › Salud', () => {
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
     montar();
-    fireEvent.click(await screen.findByRole('button', { name: /Periodo/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Últimos 7 días' }));
+    fireEvent.click(await screen.findByRole('button', { name: '7 días' }));
     await waitFor(() => expect(back.inventoryHealth).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-10-07' })));
     const exportar = screen.getByRole('button', { name: 'Exportar' });
     fireEvent.click(exportar);
@@ -200,7 +215,7 @@ describe('Almacén › Salud', () => {
   // Visto en las capturas a 1024×600 (13-oct): el periodo salía como «Del 2026-09-14 al 2026-10-13».
   it('el periodo se lee como fechas, no como formato técnico', async () => {
     montar();
-    expect(await screen.findByText(/Del 14 sep 2026 al 13 oct 2026 · 40 ventas/)).toBeInTheDocument();
+    expect(await screen.findByText(/14 sep al 13 oct 2026 · 40 ventas/)).toBeInTheDocument();
     expect(screen.queryByText(/2026-09-14/)).not.toBeInTheDocument();
   });
 
@@ -210,8 +225,7 @@ describe('Almacén › Salud', () => {
     montar();
     await screen.findByRole('button', { name: /Shot Expreso/ });
     back.inventoryHealth.mockImplementation(() => new Promise(() => {}));
-    fireEvent.click(screen.getByRole('button', { name: /Periodo/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Últimos 7 días' }));
+    fireEvent.click(screen.getByRole('button', { name: '7 días' }));
     expect(await screen.findByText('Actualizando…')).toBeInTheDocument();
     expect(screen.getByTestId('lista-salud')).toHaveAttribute('aria-busy', 'true');
   });

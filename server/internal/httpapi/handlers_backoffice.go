@@ -563,7 +563,12 @@ func (h *Handlers) ListExpenses(w http.ResponseWriter, r *http.Request) {
 	if dir != "desc" {
 		dir = "asc"
 	}
-	items, total, err := h.backoffice.ListExpenses(r.Context(), r.URL.Query().Get("status"), pending, sort, dir, pageSize, offset)
+	period, err := expenseDateRange(r.URL.Query(), h.backoffice.Now(), h.backoffice.Location(r.Context()))
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	items, total, err := h.backoffice.ListExpenses(r.Context(), r.URL.Query().Get("status"), pending, period, sort, dir, pageSize, offset)
 	if err != nil {
 		Error(w, err)
 		return
@@ -1015,6 +1020,28 @@ func (h *Handlers) rangoDeReporte(r *http.Request) (domain.Range, error) {
 	}
 	preset := valorODefault(q.Get("preset"), "30d")
 	return domain.ResolveRange(preset, desde, hasta, h.backoffice.Now(), h.backoffice.Location(r.Context()))
+}
+
+// expenseDateRange lee el periodo de Gastos (spec 103) con las MISMAS reglas que el rango libre de
+// Ventas: malformado, invertido, futuro o de más de 366 días se rechaza, nunca cae a «todos». Sin
+// fechas son todos los gastos (nil); con una sola, ResolveRange la rechaza.
+func expenseDateRange(q url.Values, now time.Time, loc *time.Location) (*domain.Range, error) {
+	from, err := parseDate(q.Get("from"), time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	to, err := parseDate(q.Get("to"), time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	if from.IsZero() && to.IsZero() {
+		return nil, nil
+	}
+	r, err := domain.ResolveRange("rango", from, to, now, loc)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
 }
 
 // rangoJSON pone el periodo REALMENTE consultado en la respuesta. La pantalla lo imprime: una cifra

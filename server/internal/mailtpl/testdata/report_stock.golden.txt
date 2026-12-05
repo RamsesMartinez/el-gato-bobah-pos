@@ -1,0 +1,31 @@
+Fonda La Esquina
+
+3 avisos nuevos
+Jueves 3 de diciembre de 2026, de 13:05 a 13:10
+
+Avisos                                                         3
+Se acabó: 1 · Bajo el mínimo: 1 · No lo encuentran: 1
+
+Ver la lista de compra:
+https://pos.ejemplo.mx/almacen?tab=compra
+
+Se acabó
+========
+Tortilla de maíz                             4 × Paquete de 5 kg
+Lo reportó Ana a las 13:02
+Se compra en Tortillería del Centro
+se usan ~8 kg al día
+
+Bajo el mínimo
+==============
+Aceite vegetal
+Hay 1.5 L · mínimo 5 L
+
+No lo encuentran
+================
+«servitoallas»
+Lo buscó Luis a las 13:04
+
+--
+Te llega porque recibes los avisos de inventario.
+

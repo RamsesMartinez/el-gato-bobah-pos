@@ -54,7 +54,7 @@ describe('pantalla de Reportes', () => {
   // equivocado al lado es peor: se audita mal.
   it('muestra el periodo que devolvió el servidor', async () => {
     montar();
-    expect(await screen.findByText('2026-08-05 al 2026-09-03')).toBeInTheDocument();
+    expect(await screen.findByText('5 ago al 3 sep 2026')).toBeInTheDocument();
     expect(screen.queryByText(/últimos 30 días/i)).toBeNull();
   });
 
@@ -107,16 +107,27 @@ describe('pantalla de Reportes', () => {
     await waitFor(() => expect(api.reportSales).not.toHaveBeenCalled());
     // Lo que importa: NO se vació.
     expect(screen.getByText('$750')).toBeInTheDocument();
-    expect(screen.getByText('2026-08-05 al 2026-09-03')).toBeInTheDocument();
+    expect(screen.getByText('5 ago al 3 sep 2026')).toBeInTheDocument();
   });
 
-  // Con un preset, las fechas NO viajan: el servidor las rechaza porque un `from` que el preset no
-  // va a usar significa que la pantalla y la respuesta hablan de periodos distintos.
-  it('el preset por default no manda fechas', async () => {
+  // Arranca en el mes en curso (spec 103), mandado como rango.
+  it('arranca en el mes en curso del negocio', async () => {
     montar();
     await waitFor(() => expect(api.reportSales).toHaveBeenCalled());
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    expect(api.reportSales.mock.calls.at(-1)?.[0]).toMatchObject({ preset: 'rango', from: `${hoy.slice(0, 8)}01`, to: hoy });
+  });
+
+  // «30 días» se queda a un toque: los primeros días del mes traen poca venta. Con un preset, las
+  // fechas NO viajan: el servidor las rechaza porque un `from` que el preset no va a usar significa
+  // que la pantalla y la respuesta hablan de periodos distintos.
+  it('«30 días» sigue a un toque y no manda fechas', async () => {
+    const u = userEvent.setup();
+    montar();
+    await waitFor(() => expect(api.reportSales).toHaveBeenCalled());
+    await u.click(screen.getByRole('button', { name: '30 días' }));
+    await waitFor(() => expect(api.reportSales.mock.calls.at(-1)?.[0]).toMatchObject({ preset: '30d' }));
     const q = api.reportSales.mock.calls.at(-1)?.[0];
-    expect(q).toMatchObject({ preset: '30d' });
     expect(q).not.toHaveProperty('from');
     expect(q).not.toHaveProperty('to');
   });

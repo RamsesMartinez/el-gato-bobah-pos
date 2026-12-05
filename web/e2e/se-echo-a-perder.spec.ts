@@ -151,7 +151,7 @@ test('la franja sale en administración y no en /pos, /pedidos ni /merma', async
 test('pestaña de Almacén: pestañas desplazables y fichas en una fila', async ({ page }) => {
   await entrar(page);
   await page.goto('/almacen?tab=merma');
-  await expect(page.getByRole('button', { name: 'Esta semana' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: '7 días' })).toBeVisible({ timeout: 30_000 });
   await page.waitForLoadState('networkidle');
   await page.screenshot({ path: `${CAPTURAS}/almacen-pestana.png` });
   const ancho = await page.evaluate(() => document.documentElement.scrollWidth);

@@ -424,6 +424,8 @@ export interface CashSessionDetail {
   openingCash: string;
   currency: string;
   openedAt: string;
+  // Día de negocio del turno (AAAA-MM-DD). Opcional: una API anterior no lo manda.
+  businessDate?: string;
   closedAt: string | null;
   openedByName: string;
   closedByName: string | null;
@@ -1243,9 +1245,13 @@ export const backofficeApi = {
     status?: ExpenseStatus; page?: number; pageSize?: number; sort?: ExpenseSort; dir?: 'asc' | 'desc';
     // Solo compras con algo que no ha llegado (spec 038).
     pending?: boolean;
+    // Periodo por fecha del gasto (spec 103), las dos o ninguna; sin ellas son todos.
+    from?: string; to?: string;
   }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
     if (params?.pending) q.set('pending', 'true');
     if (params?.page != null) q.set('page', String(params.page));
     if (params?.pageSize != null) q.set('pageSize', String(params.pageSize));

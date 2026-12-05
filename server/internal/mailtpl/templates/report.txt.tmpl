@@ -1,0 +1,15 @@
+{{template "head" .}}
+{{row .Hero.Label .Hero.Value}}
+{{if .Hero.Note}}{{.Hero.Note}}
+{{end}}{{if .Hero.Label2}}{{row .Hero.Label2 .Hero.Text2}}
+{{end}}{{if .Hero.Note2}}{{.Hero.Note2}}
+{{end}}{{template "button" .}}{{range .Sections}}
+{{.Title}}
+{{underline .Title}}
+{{if .Lead}}{{wrap .Lead}}
+{{end}}{{range .Rows}}{{if .Group}}{{.Label}}
+{{else}}{{row (indent .Indent .Label) .Value}}
+{{range .Sub}}{{wrap (indent true .)}}
+{{end}}{{end}}{{else}}{{.Empty}}
+{{end}}{{if .Note}}{{wrap .Note}}
+{{end}}{{end}}{{template "foot" .}}

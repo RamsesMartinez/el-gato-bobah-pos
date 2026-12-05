@@ -9,6 +9,7 @@ import { moduleOf, PRIMARY_MODULES, type MenuModule, type ModuleId } from './nav
 // Ancho del riel angosto: el panel se abre pegado a él.
 export const RAIL_WIDTH = '96px';
 export const RAIL_WIDTH_WIDE = '260px';
+
 const PANEL_WIDTH = 240;
 const ROW_H = parseInt(TAP_LG, 10);
 

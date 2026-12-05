@@ -1,7 +1,7 @@
 import { TemaRapido } from './TemaRapido';
 import {
   Box, Flex, HStack, VStack, Text, Button, Image } from '@chakra-ui/react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LuChevronDown } from 'react-icons/lu';
 import { Outlet, useLocation, useNavigate } from 'react-router';
@@ -17,6 +17,7 @@ import { UpdateRailButton } from './UpdateRailButton';
 import { useAppUpdate } from '../stores/appUpdate';
 import { visibleModules } from './nav';
 import { MenuRail, RAIL_WIDTH, RAIL_WIDTH_WIDE } from './MenuRail';
+import { useWideMenu } from '../hooks/useWideMenu';
 import { PendingWasteBar } from '../features/waste/PendingWasteBar';
 import { Campana } from '../features/notificaciones/Campana';
 import { FranjaDeAgotado } from '../features/notificaciones/FranjaDeAgotado';
@@ -27,16 +28,6 @@ import { railScrollFor } from './railScroll';
 // 1920×1080, los 16 destinos del admin a 44 px piden 1167 px en una lista de 863 y desplazaba; a
 // 2560×1440 caben. Debajo de 1300 px de alto queda el riel con panel, que sí cabe. Con `matchMedia`
 // y no leyendo el ancho una vez: la ventana se redimensiona y el menú la sigue.
-const WIDE_QUERY = '(min-width: 1920px) and (min-height: 1300px)';
-function subscribeWide(cb: () => void) {
-  const mq = window.matchMedia(WIDE_QUERY);
-  mq.addEventListener('change', cb);
-  return () => mq.removeEventListener('change', cb);
-}
-function useWideMenu() {
-  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches);
-}
-
 export function AppShell() {
   const user = useSessionStore((s) => s.user);
   const clear = useSessionStore((s) => s.clear);

@@ -1,7 +1,8 @@
 import { DatePickerButton } from './DatePickerButton';
 import { Box, Button, HStack, Text, Wrap } from '@chakra-ui/react';
 
-import { mensajeDeRango, validarRango } from '../domain/rangoDeFechas';
+import { diaValido, mensajeDeRango, validarRango } from '../domain/rangoDeFechas';
+import { SelectorDeMes } from './SelectorDeMes';
 
 export interface PresetOpcion {
   id: string;
@@ -18,11 +19,15 @@ interface Props {
   // hoy: el día del NEGOCIO, no el del navegador. Topa los dos campos Y decide el rechazo: el
   // calendario no impide teclear la fecha, así que el `max` solo por sí mismo no es una barrera.
   hoy: string;
+  // conTodos agrega «Todos» al final: el periodo sin fechas, para las listas que lo permiten (Caja ›
+  // Histórico, Gastos).
+  conTodos?: boolean;
 }
 
-// El selector de periodo de Ventas y de Reportes.
+// El selector de periodo de todas las pantallas que miran un periodo (Ventas, Reportes, Bitácora,
+// Asistencia, Merma, Salud del inventario, Caja › Histórico y Gastos).
 //
-// Es UN componente para las dos pantallas a propósito. Cada una tenía su propio encabezado de
+// Es UN componente para todas a propósito. Ventas y Reportes tenían cada una su propio encabezado de
 // periodo —una con chips, la otra con la frase fija "últimos 30 días" que seguía diciéndolo pasara
 // lo que pasara— y las reglas de qué rango se puede pedir viven en `domain/rangoDeFechas`, no aquí:
 // esto solo las pinta.
@@ -31,14 +36,23 @@ interface Props {
 // campo lo pinta el sistema, con celdas de ~30 px en una tableta de 7", que es lo que la
 // constitución prohíbe para cualquier control cuyo desplegable pinte el sistema (decisión del dueño,
 // 2026-10-11). Los días posteriores a `hoy` no se pueden tocar.
-export function RangoDeFechas({ presets, preset, onPreset, desde, hasta, onRango, hoy }: Props) {
+//
+// El ‹ mes › va después de los atajos de la pantalla y antes de «Rango» (spec 103, maqueta «Selector
+// de mes», opción B): con preset 'mes', `desde` dice qué mes es; con cualquier otro, el chip ofrece el
+// mes en curso.
+export function RangoDeFechas({ presets, preset, onPreset, desde, hasta, onRango, hoy, conTodos }: Props) {
   const esRango = preset === 'rango';
   const motivo = esRango ? validarRango(desde, hasta, hoy) : null;
+  const esMes = preset === 'mes' && diaValido(desde);
+  const delChip = esMes ? desde : hoy;
 
   return (
     <Box>
       <Wrap gap={2}>
-        {[...presets, { id: 'rango', label: 'Rango' }].map((p) => (
+        {[...presets, { id: 'mes', label: '' }, { id: 'rango', label: 'Rango' }, ...(conTodos ? [{ id: 'todos', label: 'Todos' }] : [])].map((p) => p.id === 'mes' ? (
+          <SelectorDeMes key="mes" anio={Number(delChip.slice(0, 4))} mes={Number(delChip.slice(5, 7))} activo={preset === 'mes'}
+            hoy={hoy} onMes={(d, h) => { onRango(d, h); onPreset('mes'); }} />
+        ) : (
           <Button
             key={p.id}
             size="sm"

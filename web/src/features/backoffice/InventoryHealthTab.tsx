@@ -7,37 +7,34 @@ import { ApiError } from '../../api/client';
 import { backofficeApi, type HealthMalformed, type HealthQuery, type HealthUnsoldItem, type InventoryHealth } from '../../api/backoffice';
 import { medirAccion } from '../../api/uso';
 import { DatePickerButton } from '../../components/DatePickerButton';
-import { ListRow } from '../../components/ListRow';
-import { DrawerBackdrop, DrawerCloseTrigger, DrawerContent, DrawerRoot } from '../../components/ui/drawer';
+import { RangoDeFechas } from '../../components/RangoDeFechas';
+import { textoDelPeriodo, validarRango } from '../../domain/rangoDeFechas';
+import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { money } from '../../utils/format';
-import { formatDay } from '../../utils/calendar';
 
 // Almacén › Salud (spec 037, maqueta A «Secciones que se abren»): lo que hace que las existencias
 // no cuadren, en cinco secciones que se abren con un toque. Va DENTRO de la pestaña de Almacén: no
 // trae su propio Page (anidarlo duplica el relleno y recorta el ancho dos veces).
 
 const PAGE = 25;
-type Preset = 'hoy' | '7d' | '30d' | 'mes' | 'fechas';
-const PRESETS: { p: Preset; label: string }[] = [
-  { p: 'hoy', label: 'Hoy' }, { p: '7d', label: 'Últimos 7 días' }, { p: '30d', label: 'Últimos 30 días' },
-  { p: 'mes', label: 'Este mes' }, { p: 'fechas', label: 'Elegir fechas…' },
-];
+const PRESETS = [{ id: 'hoy', label: 'Hoy' }, { id: '7d', label: '7 días' }, { id: '30d', label: '30 días' }];
 type SectionKey = 'unsold' | 'negative' | 'noPurchases' | 'malformed' | 'pending';
 
-// Las fechas se cuentan desde el «hoy» que contestó el servidor (en la zona del negocio), no desde
-// el reloj de la tableta: a las 19:00 de México el navegador en UTC ya vive en mañana.
+// Las fechas se cuentan desde el «hoy» del negocio, no desde el reloj de la tableta: a las 19:00 de
+// México el navegador en UTC ya vive en mañana.
 function shift(day: string, days: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
-function rangeOf(p: Preset, today: string, from: string, to: string): Pick<HealthQuery, 'from' | 'to'> {
+// '30d' va sin fechas: es el periodo por omisión del servidor.
+function rangeOf(p: string, today: string, from: string, to: string): Pick<HealthQuery, 'from' | 'to'> {
   switch (p) {
     case 'hoy': return { from: today, to: today };
     case '7d': return { from: shift(today, -6), to: today };
-    case 'mes': return { from: `${today.slice(0, 8)}01`, to: today };
-    case 'fechas': return { from: from || undefined, to: to || undefined };
+    case 'mes': case 'rango': return { from: from || undefined, to: to || undefined };
     default: return {};
   }
 }
@@ -58,12 +55,10 @@ function statusLabel(it: HealthUnsoldItem): string | null {
 export function InventoryHealthTab() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [preset, setPreset] = useState<Preset>('30d');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const today = useHoraDelNegocio().diaDelNegocio(new Date());
+  const periodo = usePeriodo(today);
   // El rango que se veía antes del último cambio: si el nuevo se rechaza, se sigue mostrando ese.
   const [prevRange, setPrevRange] = useState<Pick<HealthQuery, 'from' | 'to'>>({});
-  const [periodOpen, setPeriodOpen] = useState(false);
   const [open, setOpen] = useState<Record<SectionKey, boolean>>({ unsold: true, negative: false, noPurchases: false, malformed: false, pending: false });
   const [showNegatives, setShowNegatives] = useState(false);
   const [showNoPurchases, setShowNoPurchases] = useState(false);
@@ -72,14 +67,12 @@ export function InventoryHealthTab() {
 
   useEffect(() => { medirAccion('inventario', 'ver-salud'); }, []);
 
-  // «Hoy» es el fin del periodo por omisión que contestó el servidor, en la zona del negocio.
-  const today = qc.getQueryData<InventoryHealth>(['stock', 'health', {}])?.to ?? '';
-  const range = rangeOf(preset, today, from, to);
+  const range = rangeOf(periodo.preset, today, periodo.desde, periodo.hasta);
   const report = useQuery({
     queryKey: ['stock', 'health', range],
     queryFn: () => backofficeApi.inventoryHealth(range),
     placeholderData: keepPreviousData,
-    enabled: preset !== 'fechas' || (from !== '' && to !== ''),
+    enabled: periodo.preset !== 'rango' || validarRango(periodo.desde, periodo.hasta, today) === null,
   });
   const moreUnsold = useExtraPage(range, 'unsold_deduction', more.unsold);
   const moreNegative = useExtraPage(range, 'negative_stock', more.negative);
@@ -113,14 +106,12 @@ export function InventoryHealthTab() {
   });
   const go = (fixAt: string, name?: string) => { if (fixAt) navigate(fixAt, { state: { name } }); };
   const toggle = (k: SectionKey) => setOpen((o) => ({ ...o, [k]: !o[k] }));
-  const pickPreset = (p: Preset) => { setPrevRange(range); setPreset(p); setPeriodOpen(false); setMore({ unsold: 0, negative: 0, malformed: 0 }); };
-  const pickFrom = (v: string) => { setPrevRange(range); setFrom(v); };
-  const pickTo = (v: string) => { setPrevRange(range); setTo(v); };
+  const pickPreset = (p: string) => { setPrevRange(range); periodo.setPreset(p); setMore({ unsold: 0, negative: 0, malformed: 0 }); };
+  const pickRange = (d: string, h: string) => { setPrevRange(range); periodo.setRango(d, h); setMore({ unsold: 0, negative: 0, malformed: 0 }); };
 
   // Lo que se ve es de otro periodo: el que se pidió todavía no llega.
   const updating = report.isFetching && (report.isPlaceholderData || !report.data);
   const error = report.error instanceof ApiError ? report.error.message : report.error ? 'No hay conexión con el servidor. Intenta de nuevo.' : '';
-  const presetLabel = PRESETS.find((x) => x.p === preset)?.label ?? '';
 
   if (!data) {
     return <Text color="fg.muted" py={6}>{error || 'Cargando…'}</Text>;
@@ -135,19 +126,12 @@ export function InventoryHealthTab() {
   return (
     <VStack align="stretch" gap={2} flex="1" minH={0}>
       <HStack gap={2} wrap="wrap">
-        <Button aria-label={`Periodo: ${presetLabel}`} variant="outline" colorPalette="gray" minH="44px" onClick={() => setPeriodOpen(true)}>
-          {presetLabel} <LuChevronDown />
-        </Button>
-        {preset === 'fechas' && (
-          <>
-            <DatePickerButton label="Desde" value={from} onChange={pickFrom} max={to || today || undefined} />
-            <DatePickerButton label="Hasta" value={to} onChange={pickTo} max={today || undefined} />
-          </>
-        )}
+        <RangoDeFechas presets={PRESETS} preset={periodo.preset} onPreset={pickPreset}
+          desde={periodo.desde} hasta={periodo.hasta} onRango={pickRange} hoy={today} />
         <Text fontSize="sm" color="fg.muted" flex="1" minW="200px">
           {/* Mientras llega el periodo nuevo se dice: los números de abajo todavía son del anterior. */}
           {updating ? 'Actualizando…'
-            : `Del ${formatDay(data.from)} al ${formatDay(data.to)} · ${data.salesInPeriod} ${data.salesInPeriod === 1 ? 'venta' : 'ventas'}`}
+            : `${textoDelPeriodo(data.from, data.to)} · ${data.salesInPeriod} ${data.salesInPeriod === 1 ? 'venta' : 'ventas'}`}
         </Text>
         <Button minH="44px" variant="outline" loading={exporter.isPending} disabled={exporter.isPending} onClick={() => exporter.mutate()}>Exportar</Button>
       </HStack>
@@ -157,17 +141,6 @@ export function InventoryHealthTab() {
       {error && (
         <Text fontSize="sm" color="fg.error" bg="bg.error" borderWidth="1px" borderColor="border.error" borderRadius="md" px={3} py={2}>{error}</Text>
       )}
-
-      <DrawerRoot open={periodOpen} placement="bottom" onOpenChange={(e) => { if (!e.open) setPeriodOpen(false); }} size="md">
-        <DrawerBackdrop />
-        <DrawerContent borderTopRadius="2xl" maxH="80dvh" aria-label="Periodo">
-          <DrawerCloseTrigger />
-          <VStack align="stretch" gap={1} px={3} pt={4} pb={4}>
-            <Text fontWeight="700" fontSize="lg" px={1} pb={2}>Periodo</Text>
-            {PRESETS.map((x) => <ListRow key={x.p} label={x.label} selected={x.p === preset} onClick={() => pickPreset(x.p)} />)}
-          </VStack>
-        </DrawerContent>
-      </DrawerRoot>
 
       <Box flex="1" minH={0} overflowY="auto" borderWidth="1px" borderRadius="xl" data-testid="lista-salud"
         aria-busy={updating} opacity={updating ? 0.45 : 1} transition="opacity 0.15s">

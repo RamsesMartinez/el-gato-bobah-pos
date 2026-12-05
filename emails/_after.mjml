@@ -1,0 +1,5 @@
+<mj-section padding="0 24px">
+  <mj-column>
+    <mj-text css-class="tx" font-size="16px" line-height="24px">{{range .After}}<p style="margin:16px 0 0">{{.}}</p>{{end}}{{if .FallbackURL}}<p class="mu" style="margin:16px 0 0;font-size:13px;line-height:20px;color:#5C5C5C">Si el botón no abre, copia esta dirección en el navegador:<br><a href="{{.FallbackURL}}" style="color:#006AFF;word-break:break-all">{{.FallbackURL}}</a></p>{{end}}</mj-text>
+  </mj-column>
+</mj-section>

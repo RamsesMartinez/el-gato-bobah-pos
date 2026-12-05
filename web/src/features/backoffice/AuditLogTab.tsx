@@ -6,6 +6,7 @@ import { LoadError } from '../../shared/LoadError';
 import { Picker } from '../../components/Picker';
 import { RangoDeFechas } from '../../components/RangoDeFechas';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { soloHora, soloFecha } from '../../utils/horaDelNegocio';
 import { ACTION_LABELS, actionLabel, auditGroupOf, summarizeEvent, type ChangeContext } from '../../shared/audit/labels';
 import { adminApi } from '../../api/admin';
@@ -45,9 +46,8 @@ function deviceLabel(e: AuditEvent): string {
 export function AuditLogTab() {
   const { zona: zone, diaDelNegocio } = useHoraDelNegocio();
   const today = diaDelNegocio(new Date());
-  const [preset, setPreset] = useState('hoy');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const periodo = usePeriodo(today);
+  const { preset, desde: fromDate, hasta: toDate } = periodo;
   const [personFilter, setPersonFilter] = useState('');
   const [groupFilter, setGroupFilter] = useState<AuditGroup | undefined>();
   const [actionFilter, setActionFilter] = useState('');
@@ -103,8 +103,8 @@ export function AuditLogTab() {
     <Flex direction="column" gap={3} minH={0} h="100%">
       <Flex gap={2} align="flex-start" wrap="wrap">
         <Box flex="1" minW="320px">
-          <RangoDeFechas presets={PRESETS} preset={preset} onPreset={(id) => { setPreset(id); resetPage(); }}
-            desde={fromDate} hasta={toDate} onRango={(d, h) => { setFromDate(d); setToDate(h); resetPage(); }} hoy={today} />
+          <RangoDeFechas presets={PRESETS} preset={preset} onPreset={(id) => { periodo.setPreset(id); resetPage(); }}
+            desde={fromDate} hasta={toDate} onRango={(d, h) => { periodo.setRango(d, h); resetPage(); }} hoy={today} />
         </Box>
         <Box w="220px">
           <Picker title="Persona" placeholder="Todas las personas" clearable clearLabel="Todas las personas"

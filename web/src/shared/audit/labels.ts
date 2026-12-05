@@ -1,3 +1,4 @@
+import { textoDelPeriodo } from '../../domain/rangoDeFechas';
 import { money } from '../../utils/format';
 import { fechaYHora } from '../../utils/horaDelNegocio';
 
@@ -57,6 +58,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'stock.low_stock_configured': 'Cambió las alertas de stock bajo',
   'notification.recipients_changed': 'Cambió quién recibe los avisos',
   'notification.resolved': 'Cerró un aviso',
+  'report.resent': 'Reenvió un reporte por correo',
   'settings.waste_threshold': 'Cambió el tope de aprobación',
   'settings.count_limits_changed': 'Cambió los límites del conteo',
   'ingredient.created': 'Creó el artículo',
@@ -183,6 +185,7 @@ export function summarizeEvent(action: string, before: ChangeData, after: Change
   }
   if (action === 'product.sales_changed') return summarizeSales(before, after);
   if (action === 'cash.closed_with_opener_clocked_in') return summarizeWarnedClose(after, ctx.zona ?? 'America/Mexico_City');
+  if (action === 'report.resent') return summarizeResend(after);
   if (!action.startsWith('role.')) return summarizeChange(before, after);
   const parts: string[] = [];
   const name = (after?.name ?? before?.name) as string | undefined;
@@ -195,6 +198,19 @@ export function summarizeEvent(action: string, before: ChangeData, after: Change
   if (added.length) parts.push(`Agregó: ${permissionList(added, ctx)}`);
   if (removed.length) parts.push(`Quitó: ${permissionList(removed, ctx)}`);
   return parts.join(' · ');
+}
+
+const REPORTES: Record<string, string> = {
+  daily_close: 'Resumen del cierre', morning: 'Resumen de la mañana', stock_alerts: 'Avisos de inventario',
+};
+
+// summarizeResend (spec 103): qué reporte, de qué día y a quién se reenvió.
+function summarizeResend(after: ChangeData): string {
+  const que = REPORTES[String(after?.report)] ?? 'Reporte';
+  const dia = typeof after?.date === 'string' && after.date.length === 10 ? ` del ${textoDelPeriodo(after.date, after.date)}` : '';
+  const a = strings(after?.requestedTo);
+  const quien = a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} y ${a[a.length - 1]}`;
+  return quien ? `${que}${dia} · a ${quien}` : `${que}${dia}`;
 }
 
 // summarizeWarnedClose (spec 101): el cierre con aviso no es un cambio de ajuste. Lo que importa es
@@ -212,7 +228,7 @@ function summarizeWarnedClose(after: ChangeData, zona: string): string {
 export function auditGroupOf(action: string): 'money' | 'cancel' | 'price' | 'cash' | 'attendance' {
   if (['payment.voided', 'payment.bounced', 'payment.refunded', 'order.cancelled', 'order.line_removed', 'stock.written_off'].includes(action)) return 'cancel';
   if (action.startsWith('price.') || action.startsWith('product.')) return 'price';
-  if (action.startsWith('cash.') || action.startsWith('expense.') || action.startsWith('tip.')) return 'cash';
+  if (action.startsWith('cash.') || action.startsWith('expense.') || action.startsWith('tip.') || action.startsWith('report.')) return 'cash';
   if (action.startsWith('attendance.') || action.startsWith('user.') || action.startsWith('role.')) return 'attendance';
   return 'money';
 }

@@ -19,6 +19,9 @@ import { SortHead } from '../../components/SortHead';
 import { ExpenseDialog } from './ExpenseDialog';
 import { DrawerOutField, IncludeInCountCheckbox, OutsideCountSheet } from './ExpenseCountControls';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { usePeriodo } from '../../hooks/usePeriodo';
+import { RangoDeFechas } from '../../components/RangoDeFechas';
+import { validarRango } from '../../domain/rangoDeFechas';
 import { CANCEL_SHORTCUTS, activeRegisters, registerLabel, outsideAskOf, countsInDrawer, drawerExtraOf, withCountChoice, type CountChoice, type OutsideAsk } from '../../shared/cajaDelGasto';
 import { ExpenseDetailDialog } from './ExpenseDetailDialog';
 import { DeliveryForExpense } from './DeliverySheet';
@@ -65,13 +68,17 @@ function GastosTab() {
   const [sort, setSort] = useState<ExpenseSort>('date');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const pageSize = 20;
+  const hoy = useHoraDelNegocio().diaDelNegocio(new Date());
+  const periodo = usePeriodo(hoy);
+  const fechas = periodo.preset === 'todos' ? {} : { from: periodo.desde, to: periodo.hasta };
   const { data, isLoading } = useQuery({
-    queryKey: ['expenses', filter, page, sort, dir],
+    queryKey: ['expenses', filter, page, sort, dir, fechas],
     queryFn: () => backofficeApi.expenses({
       status: filter && filter !== 'por-llegar' ? filter : undefined, pending: filter === 'por-llegar' || undefined,
-      page, pageSize, sort, dir,
+      page, pageSize, sort, dir, ...fechas,
     }),
     placeholderData: (prev) => prev, // sin parpadeo al cambiar de página
+    enabled: periodo.preset !== 'rango' || validarRango(periodo.desde, periodo.hasta, hoy) === null,
   });
   const { data: methods } = useQuery({ queryKey: ['payment-methods'], queryFn: posApi.paymentMethods });
 
@@ -97,7 +104,12 @@ function GastosTab() {
     onError: (e) => toaster.create({ title: 'No se pudo anular', description: mensajeDeError(e), type: 'error' }),
   });
 
-  const setFilterReset = (f: ExpenseStatus | '' | 'por-llegar') => { setFilter(f); setPage(0); };
+  const setFilterReset = (f: ExpenseStatus | '' | 'por-llegar') => {
+    setFilter(f);
+    setPage(0);
+    // Lo que falta pagar o recibir no es de un mes: uno del mes pasado no aparecería el día 1.
+    if (f === 'pendiente' || f === 'por-llegar') periodo.setPreset('todos');
+  };
   // Orden por columna: 1er clic ordena (texto asc / fecha e importe desc); reclics alternan.
   const onSort = (col: ExpenseSort, numeric = false) => {
     if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -110,15 +122,18 @@ function GastosTab() {
 
   return (
     <VStack align="stretch" gap={4}>
-      {/* Cabecera: filtros por estado + acción principal (la tabla es la protagonista) */}
+      {/* Cabecera: periodo, filtros por estado + acción principal (la tabla es la protagonista) */}
+      <RangoDeFechas presets={[]} preset={periodo.preset} onPreset={(id) => { periodo.setPreset(id); setPage(0); }}
+        desde={periodo.desde} hasta={periodo.hasta} onRango={(d, h) => { periodo.setRango(d, h); setPage(0); }}
+        hoy={hoy} conTodos />
       <HStack justify="space-between" flexWrap="wrap" gap={3}>
         <HStack gap={2} flexWrap="wrap">
-          {([['', 'Todos'], ['pendiente', 'Pendientes'], ['pagada', 'Pagadas'], ['cancelada', 'Anuladas'], ['por-llegar', 'Con pendientes de llegar']] as const).map(([v, label]) => (
-            <Button key={v} size="sm" minH="44px" variant={filter === v ? 'solid' : 'outline'} colorPalette={filter === v ? undefined : 'gray'}
-              onClick={() => setFilterReset(v)}>{label}</Button>
+          {([['', 'Todos los estados'], ['pendiente', 'Pendientes'], ['pagada', 'Pagadas'], ['cancelada', 'Anuladas'], ['por-llegar', 'Con pendientes de llegar']] as const).map(([v, label]) => (
+            <Button key={v} size="sm" minH="44px" variant={filter === v ? 'solid' : 'outline'} colorPalette={filter === v ? 'brand' : 'gray'}
+              aria-pressed={filter === v} onClick={() => setFilterReset(v)}>{label}</Button>
           ))}
         </HStack>
-        <Button colorPalette="green" onClick={() => setNewOpen(true)}><LuPlus /> Nuevo gasto</Button>
+        <Button minH="44px" colorPalette="brand" onClick={() => setNewOpen(true)}><LuPlus /> Nuevo gasto</Button>
       </HStack>
 
       <Box bg="bg.panel" borderRadius="lg" borderWidth="1px" overflowX="auto" minH="220px">

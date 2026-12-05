@@ -8,7 +8,10 @@ import { Picker } from '../../components/Picker';
 import { ApiError } from '../../api/client';
 import { backofficeApi } from '../../api/backoffice';
 import { medirAccion } from '../../api/uso';
-import { notificationsApi, REASON_WORDS, type NotificationView, type ResolveAction } from '../../api/notifications';
+import { notificationsApi, recipientsApi, REASON_WORDS, type NotificationView, type ResolveAction } from '../../api/notifications';
+import { RAIL_WIDTH, RAIL_WIDTH_WIDE } from '../../app/MenuRail';
+import { useWideMenu } from '../../hooks/useWideMenu';
+import { ReenviarPorCorreo } from '../../shared/ReenviarPorCorreo';
 import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
@@ -66,17 +69,40 @@ export function Campana({ abierto, setAbierto }: { abierto: boolean; setAbierto:
 
 export function PanelDeAvisos({ abiertos, onClose }: { abiertos: NotificationView[]; onClose: () => void }) {
   const [tab, setTab] = useState<'abiertas' | 'cerradas'>('abiertas');
+  const user = useSessionStore((s) => s.user);
+  const horaNegocio = useHoraDelNegocio();
+  const [reenviar, setReenviar] = useState(false);
+  const anchoDelRiel = useWideMenu() ? RAIL_WIDTH_WIDE : RAIL_WIDTH;
+  // La lista de siempre la ve quien configura el almacén (sus destinatarios viven ahí). Son los de
+  // «se acabó» y los de «no lo encuentran»: a los dos les llega el reenvío a «los de siempre».
+  const verLista = can('inventory.configure', user);
+  const destinatarios = useQuery({ queryKey: ['destinatarios'], queryFn: recipientsApi.get, enabled: reenviar && verLista });
+  // Un correo puede estar en las dos listas (persona y extra): se muestra una vez.
+  const deSiempre = !verLista || !destinatarios.data ? null : [...new Set([
+    ...(destinatarios.data?.people ?? []).filter((p) => p.hasEmail && (p.stock || p.notFound)).map((p) => p.email),
+    ...(destinatarios.data?.extras ?? []).filter((e) => e.stock || e.notFound).map((e) => e.email),
+  ])];
   const cerradas = useQuery({ queryKey: ['avisos', 'closed'], queryFn: () => notificationsApi.list('closed'), enabled: tab === 'cerradas' });
   return (
     <DrawerRoot open placement="start" size="md" onOpenChange={(e) => { if (!e.open) onClose(); }}>
       <DrawerBackdrop />
-      <DrawerContent ml="76px" display="flex" flexDirection="column" data-testid="panel-de-avisos">
+      <DrawerContent ml={anchoDelRiel} display="flex" flexDirection="column" data-testid="panel-de-avisos">
         <DrawerHeader py={2}>
           <Flex w="100%" align="center" justify="space-between">
             <Text fontSize="lg" fontWeight="700">Avisos</Text>
-            <Button minH="44px" variant="ghost" onClick={onClose}>Cerrar</Button>
+            <HStack gap={1}>
+              {/* Spec 103, maqueta «Reenviar por correo» opción A: en el mismo renglón de «Cerrar». */}
+              {can('reports.resend', user) && (
+                <Button size="sm" minH="44px" px={4} variant="outline" onClick={() => setReenviar(true)}>Reenviar por correo</Button>
+              )}
+              <Button minH="44px" variant="ghost" onClick={onClose}>Cerrar</Button>
+            </HStack>
           </Flex>
         </DrawerHeader>
+        {reenviar && (
+          <ReenviarPorCorreo titulo="Reenviar por correo" hoy={horaNegocio.diaDelNegocio(new Date())} deSiempre={deSiempre}
+            onCerrar={() => setReenviar(false)} />
+        )}
         <DrawerBody flex="1" minH={0} overflowY="auto" pb={4}>
           <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value as 'abiertas' | 'cerradas')}>
             <Tabs.List mb={2}>

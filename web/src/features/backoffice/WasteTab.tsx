@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Box, Button, Flex, HStack, Text, VStack } from '@chakra-ui/react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
-import { DatePickerButton } from '../../components/DatePickerButton';
+import { RangoDeFechas } from '../../components/RangoDeFechas';
+import { validarRango } from '../../domain/rangoDeFechas';
+import { usePeriodo } from '../../hooks/usePeriodo';
 import { medirAccion } from '../../api/uso';
 import { WASTE_STATUS_WORDS as STATUS_WORDS, wasteApi } from '../../api/waste';
 import { moneyExact } from '../../utils/format';
@@ -17,16 +19,13 @@ import { useWarehousePick } from './warehouses/WarehousePicker';
 // filtra. La comida del personal sale aparte: no es una pérdida del negocio. Pesos al costo de
 // cuando se registró.
 
-type Preset = 'semana' | 'mes' | 'fechas';
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const money = (v: string) => moneyExact(v);
+const PRESETS = [{ id: '7d', label: '7 días' }];
 
-function presetRange(p: Preset): { from: string; to: string } {
-  const today = new Date();
-  if (p === 'mes') return { from: iso(new Date(today.getFullYear(), today.getMonth(), 1)), to: iso(today) };
-  const start = new Date(today);
-  start.setDate(today.getDate() - 6);
-  return { from: iso(start), to: iso(today) };
+function daysBefore(iso: string, n: number): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
 }
 
 export function WasteTab() {
@@ -36,34 +35,32 @@ export function WasteTab() {
   const canRecord = can('inventory.write_off', user);
   // Con dos o más almacenes cada registro dice de cuál salió; con uno sería ruido.
   const { multi } = useWarehousePick();
-  const [preset, setPreset] = useState<Preset>('semana');
-  const [range, setRange] = useState(() => presetRange('semana'));
+  // «Hoy» del negocio: con el reloj de la tableta, la noche del último día del mes abría en el mes siguiente.
+  const today = hora.diaDelNegocio(new Date());
+  const periodo = usePeriodo(today);
+  const range = periodo.preset === '7d' ? { from: daysBefore(today, 6), to: today } : { from: periodo.desde, to: periodo.hasta };
+  const ready = periodo.preset !== 'rango' || validarRango(range.from, range.to, today) === null;
   const [reasonId, setReasonId] = useState<number | null>(null);
   useEffect(() => { medirAccion('inventario', 'ver-merma'); }, []);
-  const choose = (p: Preset) => { setPreset(p); if (p !== 'fechas') setRange(presetRange(p)); };
 
   const { data: totals = [] } = useQuery({
     queryKey: ['merma', 'por-motivo', range.from, range.to], queryFn: () => wasteApi.byReason(range.from, range.to),
+    // Con el rango a medias se queda lo que se veía (como Ventas): sin esto la lista quedaba vacía y
+    // decía «no se registró nada» de un periodo que nunca se consultó.
+    enabled: ready, placeholderData: keepPreviousData,
   });
   const { data: rows = [] } = useQuery({
     queryKey: ['merma', 'registros', range.from, range.to, reasonId], queryFn: () => wasteApi.list(range.from, range.to, reasonId),
+    enabled: ready, placeholderData: keepPreviousData,
   });
 
   return (
     <VStack align="stretch" gap={2} flex="1" minH={0} py={2}>
-      <HStack gap={2} minH="44px" wrap="wrap">
-        {(['semana', 'mes', 'fechas'] as const).map((p) => (
-          <Button key={p} minH="44px" aria-pressed={preset === p} variant={preset === p ? 'solid' : 'outline'}
-            colorPalette={preset === p ? 'brand' : 'gray'} onClick={() => choose(p)}>
-            {p === 'semana' ? 'Esta semana' : p === 'mes' ? 'Este mes' : 'Elegir fechas'}
-          </Button>
-        ))}
-        {preset === 'fechas' && (
-          <>
-            <DatePickerButton label="Desde" value={range.from} max={range.to} onChange={(v) => setRange((r) => ({ ...r, from: v }))} />
-            <DatePickerButton label="Hasta" value={range.to} onChange={(v) => setRange((r) => ({ ...r, to: v }))} />
-          </>
-        )}
+      <HStack gap={2} minH="44px" align="flex-start">
+        <Box flex="1" minW={0}>
+          <RangoDeFechas presets={PRESETS} preset={periodo.preset} onPreset={periodo.setPreset}
+            desde={periodo.desde} hasta={periodo.hasta} onRango={periodo.setRango} hoy={today} />
+        </Box>
         {canRecord && (
           // Se llama igual que la captura, y quien buscaba dónde registrar llegaba aquí.
           <Button minH="44px" ms="auto" colorPalette="brand" onClick={() => navigate('/merma')}>Registrar</Button>
@@ -82,7 +79,7 @@ export function WasteTab() {
         })}
       </Flex>
       <Box flex="1" minH={0} overflowY="auto">
-        {rows.length === 0 && <Text color="fg.muted" py={3}>En este periodo no se registró nada.</Text>}
+        {ready && rows.length === 0 && <Text color="fg.muted" py={3}>En este periodo no se registró nada.</Text>}
         {rows.map((r) => (
           <Flex key={r.id} minH="52px" align="center" justify="space-between" gap={3} borderBottomWidth="1px">
             <Box minW={0}>
