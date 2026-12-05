@@ -1,0 +1,11 @@
+{{define "head"}}{{.Brand.Name}}
+
+{{.Title}}
+{{.Subtitle}}
+{{end}}{{define "button"}}{{if .ButtonURL}}
+{{.ButtonText}}:
+{{.ButtonURL}}
+{{end}}{{end}}{{define "foot"}}
+--
+{{wrap .Footer}}
+{{end}}

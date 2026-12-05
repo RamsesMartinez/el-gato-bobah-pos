@@ -10,6 +10,8 @@ import (
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/app"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 type correoEnviado struct {
@@ -31,11 +33,12 @@ func TestDailySummaryIsSentOncePerBusinessDay(t *testing.T) {
 	sinArqueoPorTerminal(t, st)
 
 	var enviados []correoEnviado
-	enviar := func(to []string, subject, body string) error {
+	enviar := func(to []string, m mailtpl.Message) error {
+		subject, body := m.Subject(), m.HTML()
 		enviados = append(enviados, correoEnviado{to, subject, body})
 		return nil
 	}
-	resumen := app.NewDailySummaryService(st, clock, enviar)
+	resumen := app.NewDailySummaryService(st, clock, enviar, "https://app.ejemplo.mx")
 	if err := resumen.SetEmails(ctx, []string{"Dueno@Ejemplo.com"}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +63,7 @@ func TestDailySummaryIsSentOncePerBusinessDay(t *testing.T) {
 	if len(c.to) != 1 || c.to[0] != "dueno@ejemplo.com" {
 		t.Fatalf("destinatarios = %v", c.to)
 	}
-	for _, debe := range []string{"Propinas por entregar", "Salidas sin concepto"} {
+	for _, debe := range []string{"Por entregar", "Salidas de efectivo", "Cajón"} {
 		if !strings.Contains(c.body, debe) {
 			t.Fatalf("el resumen no dice %q:\n%s", debe, c.body)
 		}
@@ -83,8 +86,8 @@ func TestDailySummaryFailureRetriesAndNoEmailsIsQuiet(t *testing.T) {
 	}
 
 	intentos := 0
-	enviar := func([]string, string, string) error { intentos++; return errors.New("smtp caído") }
-	resumen := app.NewDailySummaryService(st, clock, enviar)
+	enviar := func([]string, mailtpl.Message) error { intentos++; return errors.New("smtp caído") }
+	resumen := app.NewDailySummaryService(st, clock, enviar, "https://app.ejemplo.mx")
 	if err := resumen.SendPending(ctx, defaultCompanyID); err != nil {
 		t.Fatalf("sin correos configurados no es un error: %v", err)
 	}

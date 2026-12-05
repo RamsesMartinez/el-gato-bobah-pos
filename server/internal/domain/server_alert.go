@@ -4,7 +4,6 @@ import (
 	"crypto/sha1" // #nosec G505 -- solo acorta una llave de Redis; no protege nada
 	"encoding/hex"
 	"fmt"
-	"html"
 	"path"
 	"regexp"
 	"runtime"
@@ -134,9 +133,15 @@ func skipAlertFrame(fn string) bool {
 	return false
 }
 
-// AlertEmail renders the subject and HTML body of an alert. Todo valor va escapado y el asunto sin
-// saltos de línea: la ruta y el mensaje no los controla quien programa.
-func AlertEmail(a ServerAlert, s AlertSummary) (subject, body string) {
+// AlertContent es lo que dice el aviso de un error, sin formato: mailtpl lo pinta.
+type AlertContent struct {
+	Subject, What, Message string
+	Rows                   [][2]string
+	Frames                 []string
+}
+
+// AlertEmail arma el contenido del correo de un aviso (inmediato o resumen de repeticiones).
+func AlertEmail(a ServerAlert, s AlertSummary) AlertContent {
 	what := "Error 500"
 	if a.Panic {
 		what = "Panic"
@@ -144,7 +149,7 @@ func AlertEmail(a ServerAlert, s AlertSummary) (subject, body string) {
 	if s.Repeats > 0 {
 		what += fmt.Sprintf(" repetido %d veces", s.Repeats)
 	}
-	subject = oneLine(fmt.Sprintf("[POS %s] %s: %s %s", a.Environment, what, a.Method, a.Route))
+	subject := oneLine(fmt.Sprintf("[POS %s] %s: %s %s", a.Environment, what, a.Method, a.Route))
 
 	loc := LoadBusinessLocation(DefaultTimezone)
 	rows := [][2]string{
@@ -154,11 +159,9 @@ func AlertEmail(a ServerAlert, s AlertSummary) (subject, body string) {
 		{"Empresa", who(a.CompanyID, a.CompanyName)},
 		{"Id de request", a.RequestID},
 		{"Tipo", a.Kind},
-		{"Mensaje", a.Message},
 	}
 	if s.Repeats > 0 {
-		r := fmt.Sprintf("%d en los últimos %d min", s.Repeats, int(AlertWindow.Minutes()))
-		rows = append(rows, [2]string{"Repeticiones", r})
+		rows = append(rows, [2]string{"Repeticiones", fmt.Sprintf("%d en los últimos %d min", s.Repeats, int(AlertWindow.Minutes()))})
 	}
 	if s.Orphaned > 0 {
 		rows = append(rows, [2]string{"Sin reportar", fmt.Sprintf("%d anteriores sin reportar", s.Orphaned)})
@@ -166,22 +169,7 @@ func AlertEmail(a ServerAlert, s AlertSummary) (subject, body string) {
 	if s.Dropped > 0 {
 		rows = append(rows, [2]string{"Descartados", fmt.Sprintf("%d avisos descartados por ráfaga desde el último correo", s.Dropped)})
 	}
-
-	var b strings.Builder
-	b.WriteString(`<table cellpadding="4" style="font-family:sans-serif;font-size:14px;border-collapse:collapse">`)
-	for _, r := range rows {
-		fmt.Fprintf(&b, `<tr><th align="left" valign="top">%s</th><td>%s</td></tr>`, html.EscapeString(r[0]), html.EscapeString(r[1]))
-	}
-	b.WriteString(`</table><h4 style="font-family:sans-serif">Traza</h4><pre>`)
-	if len(a.Frames) == 0 {
-		b.WriteString("(sin marcos del proyecto)")
-	}
-	for _, f := range a.Frames {
-		b.WriteString(html.EscapeString(f))
-		b.WriteByte('\n')
-	}
-	b.WriteString("</pre>")
-	return subject, b.String()
+	return AlertContent{Subject: subject, What: what, Message: a.Message, Rows: rows, Frames: a.Frames}
 }
 
 func who(id int64, name string) string {

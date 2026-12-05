@@ -1,0 +1,12 @@
+Aviso del servidor · {{.Environment}}
+
+{{.What}}
+{{.Message}}
+
+Etiquetas
+{{range .Rows}}* {{index . 0}} = {{index . 1}}
+{{end}}
+Traza
+{{range .Frames}}{{.}}
+{{else}}(sin marcos del proyecto)
+{{end}}

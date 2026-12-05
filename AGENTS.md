@@ -286,6 +286,7 @@ en [server/queries/expenses.sql](server/queries/expenses.sql) y las cinco de
   | Personal, permisos y bitácora | roles y permisos por empresa, asistencia y bitácora de auditoría | [docs/mecanica/personal-y-permisos.md](docs/mecanica/personal-y-permisos.md) |
   | Menú público | el menú en línea, su Function del borde, nombres, QR y caché | [docs/menu-publico.md](docs/menu-publico.md) |
   | Medición de uso y mapa de toques | instrumentar pantallas para la consola de plataforma | [docs/mecanica/medicion-de-uso.md](docs/mecanica/medicion-de-uso.md) |
+  | Correos | cualquier correo del servidor, su plantilla MJML y el reenvío de reportes | [docs/mecanica/correos.md](docs/mecanica/correos.md) |
 - **`company_id = 1` NO es El Gato Bobah.** Es **«Bobah Pruebas»**, con su propio catálogo muy
   parecido al bueno; el negocio real es **`company_id = 2`, slug `gatobobah`**. Filtrar por el id
   «porque es el primero» devuelve un catálogo plausible y equivocado —172 productos en vez de 174,

@@ -43,6 +43,13 @@ test('los contadores dicen cuántas acciones hubo de cada tipo y la lista habla 
   expect(screen.queryByText('price.set')).toBeNull();
 });
 
+// Abre en el mes en curso del negocio (spec 103), del 1 a hoy.
+test('arranca en el mes en curso', async () => {
+  renderView();
+  await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-10-01', to: '2026-10-11' })));
+  expect(screen.getByRole('button', { name: 'Octubre 2026' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('tocar un contador filtra por ese tipo y volver a tocarlo lo quita', async () => {
   renderView();
   await screen.findByText('Precio cambiado');

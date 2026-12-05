@@ -87,7 +87,7 @@ test('«Pagar» y «Cancelar» miden 44 px', async () => {
 // compras por llegar se agregó igual.
 test('los filtros de la lista miden 44 px', async () => {
   montar();
-  for (const n of ['Todos', 'Pendientes', 'Con pendientes de llegar']) {
+  for (const n of ['Todos los estados', 'Pendientes', 'Con pendientes de llegar', 'Nuevo gasto']) {
     const b = await screen.findByRole('button', { name: n });
     expect(parseInt(getComputedStyle(b).minHeight || '0', 10)).toBeGreaterThanOrEqual(44);
   }
@@ -98,4 +98,30 @@ test('la lista llama «Anuladas» a los gastos anulados', async () => {
   montar();
   expect(await screen.findByRole('button', { name: 'Anuladas' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Canceladas' })).toBeNull();
+});
+
+// GASTOS POR PERIODO (spec 103): abre en el mes en curso del negocio, como las demás listas.
+describe('el periodo de Gastos', () => {
+  const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+  const ultima = () => (back.expenses.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0];
+
+  test('arranca en el mes en curso', async () => {
+    montar();
+    await waitFor(() => expect(ultima()).toMatchObject({ from: `${hoy().slice(0, 8)}01`, to: hoy() }));
+  });
+
+  test('«Todos» deja de mandar fechas', async () => {
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Todos' }));
+    await waitFor(() => expect(ultima()).not.toHaveProperty('from'));
+    expect(ultima()).not.toHaveProperty('to');
+  });
+
+  // Un gasto sin pagar del mes pasado no aparecería el día 1 si «Pendientes» respetara el mes.
+  test.each(['Pendientes', 'Con pendientes de llegar'])('«%s» pone el periodo en «Todos»', async (filtro) => {
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: filtro }));
+    await waitFor(() => expect(ultima()).not.toHaveProperty('from'));
+    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

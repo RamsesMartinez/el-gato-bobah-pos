@@ -1,0 +1,26 @@
+<mj-section padding="0 24px">
+  <mj-column>
+    <mj-text css-class="tx">
+      {{range .Sections}}
+      <h2 class="h" style="margin:36px 0 12px;font-size:20px;line-height:26px;font-weight:600;color:#101010">{{.Title}}</h2>
+      {{if .Lead}}<p class="mu" style="margin:0 0 8px;font-size:14px;line-height:20px;color:#5C5C5C">{{.Lead}}</p>{{end}}
+      {{if .Rows}}
+      <table class="ln" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
+        <tr>
+          <th scope="col" align="left" style="padding:10px 0 10px 8px;border-bottom:1px solid #E2E2E2;font-size:14px;line-height:18px;font-weight:600;color:#1F1F1F">{{.Head}}</th>
+          <th scope="col" align="right" style="padding:10px 8px 10px 16px;border-bottom:1px solid #E2E2E2;font-size:14px;line-height:18px;font-weight:600;color:#1F1F1F">{{.ValueHead}}</th>
+        </tr>
+        {{range .Rows}}
+        {{if .Group}}<tr><th scope="colgroup" colspan="2" align="left" style="padding:12px 8px;border-bottom:1px solid #E2E2E2;font-size:15px;line-height:20px;font-weight:600;color:#1F1F1F">{{.Label}}</th></tr>{{else}}
+        <tr>
+          <td valign="top" style="padding:12px 0 12px {{if .Indent}}28{{else}}8{{end}}px;border-bottom:1px solid #E2E2E2;font-size:15px;line-height:20px;color:#1F1F1F;word-break:break-word;overflow-wrap:anywhere">{{.Label}}{{range .Sub}}<div class="mu" style="font-size:13px;line-height:18px;color:#5C5C5C">{{.}}</div>{{end}}</td>
+          <td class="num" align="right" valign="top" style="padding:12px 8px 12px 16px;border-bottom:1px solid #E2E2E2;font-size:15px;line-height:20px;color:#1F1F1F;white-space:nowrap">{{.Value}}</td>
+        </tr>{{end}}
+        {{end}}
+      </table>
+      {{else}}<p class="tx" style="margin:0;font-size:15px;line-height:22px;color:#1F1F1F">{{.Empty}}</p>{{end}}
+      {{if .Note}}<p class="mu" style="margin:10px 0 0;font-size:13px;line-height:18px;color:#5C5C5C">{{.Note}}</p>{{end}}
+      {{end}}
+    </mj-text>
+  </mj-column>
+</mj-section>

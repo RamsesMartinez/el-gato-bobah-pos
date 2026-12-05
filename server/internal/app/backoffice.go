@@ -699,14 +699,17 @@ type SessionDetailView struct {
 	OpeningCash        decimal.Decimal     `json:"openingCash"`
 	Currency           domain.Currency     `json:"currency"`
 	OpenedAt           time.Time           `json:"openedAt"`
-	ClosedAt           *time.Time          `json:"closedAt"`
-	OpenedByName       string              `json:"openedByName"`
-	ClosedByName       *string             `json:"closedByName"`
-	Notes              *string             `json:"notes"`
-	Totals             []MethodTotal       `json:"totals"`
-	Movements          []CashMovementView  `json:"movements"`
-	Expenses           []CashExpenseView   `json:"expenses"`
-	Breakdown          CorteBreakdown      `json:"breakdown"`
+	// BusinessDate es el día de negocio del turno (AAAA-MM-DD): el resumen del cierre que se
+	// reenvía desde el corte es el de ese día, no el de la hora en que se abrió.
+	BusinessDate string             `json:"businessDate"`
+	ClosedAt     *time.Time         `json:"closedAt"`
+	OpenedByName string             `json:"openedByName"`
+	ClosedByName *string            `json:"closedByName"`
+	Notes        *string            `json:"notes"`
+	Totals       []MethodTotal      `json:"totals"`
+	Movements    []CashMovementView `json:"movements"`
+	Expenses     []CashExpenseView  `json:"expenses"`
+	Breakdown    CorteBreakdown     `json:"breakdown"`
 	// ArqueoHidden: ver SessionHistoryRow.ArqueoHidden. Con él en true, totales, arqueo, conteo de
 	// cierre e ingresos vienen vacíos porque se ocultaron, no porque no hubo.
 	ArqueoHidden bool `json:"arqueoHidden"`

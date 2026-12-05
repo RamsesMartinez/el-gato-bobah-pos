@@ -287,8 +287,8 @@ test.describe('Y · Ventas: buscar, filtrar y liquidar', () => {
 
 test.describe('Y18 · la hoja de la liquidación a 1024×600', () => {
   test('los nueve campos caben, y el botón de guardar sigue visible con el teclado abierto', async ({ page }) => {
+    // Ventas abre en el mes en curso (spec 103).
     await entrar(page, '/ventas');
-    await page.getByRole('button', { name: 'Mes', exact: true }).click();
     await page.waitForLoadState('networkidle');
 
     // Un renglón de plataforma: es el único que tiene liquidación. Si el mes no trae ninguno, no

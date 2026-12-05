@@ -91,3 +91,7 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     dejaría lo excluido por debajo de lo usado responde 400 `DRAWER_EXTRA_TOO_HIGH`.
   - **El corte la presenta en «No es del negocio», no en «Gastos»** (`ListCashMovements` trae
     `drawer_extra`). Sumarla a Gastos reportaría un gasto mayor que el registrado.
+- **Gastos por periodo** (spec 103): la lista abre en el mes en curso del negocio y filtra por
+  `expense_date` con el mismo predicado en `ListExpenses` y `CountExpenses`. «Pendientes» y «Con
+  pendientes de llegar» ponen el periodo en «Todos»: un gasto sin pagar del mes pasado no aparecería
+  el día 1. Un `from`/`to` malformado, invertido, futuro o de más de 366 días es 400.

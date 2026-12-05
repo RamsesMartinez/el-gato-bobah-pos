@@ -13,13 +13,14 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 )
 
 // Options configures a Notifier. Window y QueueSize existen para los tests; en producción van los
 // valores por omisión.
 type Options struct {
 	To          string
-	Send        func(to, subject, htmlBody string) error
+	Send        func(to string, m mailtpl.Message) error
 	CompanyName func(ctx context.Context, companyID int64) (string, error)
 	RedisURL    string        // vacío = agrupamiento solo en memoria
 	Window      time.Duration // 0 = domain.AlertWindow
@@ -245,8 +246,13 @@ func (n *Notifier) fillCompany(a *domain.ServerAlert) {
 
 func (n *Notifier) send(a domain.ServerAlert, s domain.AlertSummary) {
 	s.Dropped = n.dropped.Swap(0)
-	subject, body := domain.AlertEmail(a, s)
-	if err := n.o.Send(n.o.To, subject, body); err != nil {
+	c := domain.AlertEmail(a, s)
+	m, err := mailtpl.RenderServerAlert(mailtpl.ServerAlert{Subject: c.Subject, Environment: a.Environment,
+		What: c.What, Message: c.Message, Rows: c.Rows, Frames: c.Frames})
+	if err == nil {
+		err = n.o.Send(n.o.To, m)
+	}
+	if err != nil {
 		// Sin reintento: un SMTP caído no se arregla insistiendo, y la bitácora guarda 30 días.
 		// Solo la causa y la llave del error; el contenido del correo no va a la bitácora.
 		slog.Error("server_alert_send_failed", "error", err, "kind", a.Kind, "request_id", a.RequestID)

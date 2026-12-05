@@ -255,3 +255,7 @@ Decisión del dueño del 2026-12-03. Lo que no se ve:
 - **Rollback**: primero la API anterior, después el Down de la 0133, que se niega con rebotes. Con la
   API anterior y rebotes ya registrados, Ventas cuenta ese peso dos veces (cobrado en bruto y perdido):
   son reportes, no datos; se corrige subiendo de nuevo.
+- **Histórico por periodo y reenvío** (spec 103): abre en el mes en curso (chip «Todos» = sin
+  fechas) y lee `?desde=AAAA-MM-DD&hasta=AAAA-MM-DD`, que es a donde lleva el botón del correo del
+  cierre. El detalle del corte trae `businessDate`, y «Reenviar resumen del 3 dic» manda el resumen
+  de ESE día de negocio: con dos cajas, el mismo correo sale desde cualquiera de sus cortes.

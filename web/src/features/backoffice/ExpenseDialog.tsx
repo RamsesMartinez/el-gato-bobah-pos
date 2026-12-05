@@ -589,7 +589,9 @@ export function ExpenseDialog({ open, onClose, onSaved }: {
                     }} />
                 </Field>
                 <Field label="Fecha del ticket" w="150px">
-                  <DatePickerButton label="Fecha del ticket" value={expenseDate} onChange={setExpenseDate} />
+                  {/* Sin fechas futuras: Gastos abre en el mes en curso hasta hoy, y un gasto de mañana
+                      solo se vería en «Todos» (revisión de código de la 103). */}
+                  <DatePickerButton label="Fecha del ticket" value={expenseDate} max={hora.diaDelNegocio(new Date())} onChange={setExpenseDate} />
                 </Field>
                 <Field label="Total de la compra" w="140px">
                   <Input aria-label="Total de la compra" inputMode="decimal" placeholder="0.00" value={amount} minH="44px"

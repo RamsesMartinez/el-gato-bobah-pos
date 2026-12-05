@@ -437,7 +437,7 @@ func TestLinesOutsideTheStockTouchNothing(t *testing.T) {
 		t.Errorf("un renglón que no es de almacén dejó %d movimientos", n)
 	}
 	// La bandeja «Por recibir» no lo ofrece: no trae nada que recibir.
-	list, _, err := k.svc.ListExpenses(k.ctx, "", true, "date", "desc", 50, 0)
+	list, _, err := k.svc.ListExpenses(k.ctx, "", true, nil, "date", "desc", 50, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestReceivingEverythingLaterAddsOnce(t *testing.T) {
 		t.Fatalf("capturada sin llegar sumó %s g", got)
 	}
 	pending := func() bool {
-		list, _, err := k.svc.ListExpenses(k.ctx, "", true, "date", "desc", 50, 0)
+		list, _, err := k.svc.ListExpenses(k.ctx, "", true, nil, "date", "desc", 50, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

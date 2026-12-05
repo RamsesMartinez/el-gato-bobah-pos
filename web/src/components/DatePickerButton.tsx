@@ -1,3 +1,4 @@
+import { diaValido } from '../domain/rangoDeFechas';
 import { useState } from 'react';
 import { Box, Button, Flex, SimpleGrid, Text } from '@chakra-ui/react';
 import { DrawerBackdrop, DrawerCloseTrigger, DrawerContent, DrawerRoot } from './ui/drawer';
@@ -17,7 +18,9 @@ export function DatePickerButton({ value, onChange, label, max, clearable, w }: 
   w?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const base = value || max || new Date().toISOString().slice(0, 10);
+  // El mes que abre el calendario sale de una fecha válida: una que no lo es (una liga mal escrita)
+  // dejaba el año en NaN y el calendario tronaba al armar el mes.
+  const base = [value, max].find((v) => v && diaValido(v)) ?? new Date().toISOString().slice(0, 10);
   const [ym, setYm] = useState(() => ({ y: Number(base.slice(0, 4)), m: Number(base.slice(5, 7)) - 1 }));
   const move = (delta: number) => setYm(({ y, m }) => {
     const t = m + delta;

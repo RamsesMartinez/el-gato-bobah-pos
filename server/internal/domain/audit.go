@@ -167,6 +167,9 @@ var auditActions = []struct {
 	// Alta y edición de categorías del menú (spec 099): configuración del menú, con su familia.
 	{AuditCategoryCreated, AuditGroupPrice},
 	{AuditCategoryUpdated, AuditGroupPrice},
+	// Reenviar un reporte por correo (spec 103): datos del negocio que salen a un correo; va con caja,
+	// donde vive el reporte más reenviado (el resumen del cierre).
+	{AuditReportResent, AuditGroupCash},
 }
 
 const (
@@ -462,4 +465,6 @@ const (
 const (
 	AuditCategoryCreated AuditAction = "category.created"
 	AuditCategoryUpdated AuditAction = "category.updated"
+	// AuditReportResent: alguien reenvió por correo un reporte de un día (qué, de qué día, a quién).
+	AuditReportResent AuditAction = "report.resent"
 )
