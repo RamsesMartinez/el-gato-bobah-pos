@@ -135,11 +135,10 @@ func TestElFolioSigueAlTurnoAunqueCruceLaMedianoche(t *testing.T) {
 	primera := venta(antes)
 	segunda := venta(despues) // ya es otro día en México, pero el MISMO turno
 
-	if primera.Number == segunda.Number {
-		t.Fatalf("dos ventas del mismo turno con el folio %d: el contador se reinició a media noche", primera.Number)
-	}
-	if segunda.Number != primera.Number+1 {
-		t.Fatalf("los folios del turno deben ir corridos: %d y %d", primera.Number, segunda.Number)
+	// Desde la spec 104 no hay folio corrido: cada venta tiene su referencia, y la fecha de la
+	// referencia es la de su venta (la regla de abajo), no la del turno.
+	if *primera.Reference == *segunda.Reference {
+		t.Fatalf("dos ventas del mismo turno con la referencia %s", *primera.Reference)
 	}
 
 	// Y la otra mitad: la fecha SÍ cambia, porque la decide el reloj y ya es otro día en México.
@@ -158,6 +157,10 @@ func TestElFolioSigueAlTurnoAunqueCruceLaMedianoche(t *testing.T) {
 	if d1.Equal(d2) {
 		t.Errorf("las dos ventas quedaron el mismo día (%s): la fecha se sigue heredando del turno "+
 			"en vez de leerse del reloj", d1.Format("2006-01-02"))
+	}
+	if (*primera.Reference)[6:12] != d1.Format("060102") || (*segunda.Reference)[6:12] != d2.Format("060102") {
+		t.Errorf("las referencias %s y %s no llevan la fecha de su venta (%s y %s)",
+			*primera.Reference, *segunda.Reference, d1.Format("060102"), d2.Format("060102"))
 	}
 }
 

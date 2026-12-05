@@ -250,13 +250,11 @@ func TestReabrirLaCajaElMismoDiaRenumeraSinColisionar(t *testing.T) {
 		t.Fatalf("venta del turno nuevo: %v", err)
 	}
 
-	if segunda.Number != 1 {
-		t.Errorf("el turno nuevo arrancó en el folio %d y debía arrancar en 1: el contador no es "+
-			"por turno", segunda.Number)
-	}
-	// Y los dos #1 del mismo día conviven en la base, que es lo que el índice viejo prohibía.
-	if primera.Number != segunda.Number {
-		t.Logf("folios %d y %d: el primer turno alcanzó a repartir más de uno", primera.Number, segunda.Number)
+	// Desde la spec 104 ningún turno reparte número: las dos ventas del día se distinguen por su
+	// referencia, y conviven en la base aunque las dos tengan número 0.
+	if segunda.Number != 0 || primera.Number != 0 || *segunda.Reference == *primera.Reference {
+		t.Errorf("números %d y %d, referencias %v y %v: quiere número 0 y referencias distintas",
+			primera.Number, segunda.Number, *primera.Reference, *segunda.Reference)
 	}
 	var vivos int
 	if err := st.Pool.QueryRow(ctx,
