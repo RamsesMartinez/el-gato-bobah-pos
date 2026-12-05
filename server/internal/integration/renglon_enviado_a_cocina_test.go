@@ -37,8 +37,9 @@ func TestLosRenglonesViejosNoQuedanMarcadosComoEnviados(t *testing.T) {
 	// un renglón cuyo producto sea de otra empresa. Es la protección que prueba fk_tenant_test.
 	prodOtra := productoDe(t, st, otra, "Té 0053")
 
-	deLaDefault := pedidoConRenglon(t, st, defaultCompanyID, cajero, sesion, prod, "Café 0053", 9101)
-	deLaOtra := pedidoConRenglon(t, st, otra, cajero, sesion, prodOtra, "Té 0053", 9102)
+	deLaDefault := pedidoConRenglon(t, st, defaultCompanyID, cajero, &sesion, prod, "Café 0053", 9101)
+	// Su cajero y sin turno: el de la default es de otra empresa y la llave lo rechaza (#344).
+	deLaOtra := pedidoConRenglon(t, st, otra, makeUserIn(t, st, otra, "cajero_otra_0053", "cajero"), nil, prodOtra, "Té 0053", 9102)
 
 	// La migración ya corrió al levantar el store; lo que se comprueba es su EFECTO sobre renglones
 	// que existen, y que el default de la columna sea el mismo para los nuevos.
@@ -63,7 +64,7 @@ func TestLosRenglonesViejosNoQuedanMarcadosComoEnviados(t *testing.T) {
 //
 // Va con SQL directo como owner y no por el servicio: el servicio siembra en la empresa del
 // contexto, y aquí hace falta sembrar en DOS empresas distintas dentro del mismo test.
-func pedidoConRenglon(t *testing.T, st *store.Store, companyID, cajero, sesion, producto int64, nombre string, numero int32) int64 {
+func pedidoConRenglon(t *testing.T, st *store.Store, companyID, cajero int64, sesion *int64, producto int64, nombre string, numero int32) int64 {
 	t.Helper()
 	ctx := context.Background()
 	var orderID int64

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/auth"
-	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store/db"
 )
 
 // LA MIGRACIÓN 0052, PROBADA SOBRE LO QUE HAY EN PRODUCCIÓN.
@@ -39,9 +38,10 @@ func TestLaMigracionCaducaLasSesionesDeTodasLasEmpresas(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewRefreshToken: %v", err)
 		}
-		if _, err := st.Q.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
-			UserID: u, TokenHash: hash, ExpiresAt: clock().Add(30 * 24 * time.Hour),
-		}); err != nil {
+		// Con la empresa del usuario, como el login (WithTenant): sin ella la fila toma la empresa por
+		// default y la llave (user_id, company_id) la rechaza para el de la otra (#344).
+		if _, err := st.Pool.Exec(ctx, `insert into refresh_tokens (company_id, user_id, token_hash, expires_at)
+			select company_id, id, $2, $3 from users where id = $1`, u, hash, clock().Add(30*24*time.Hour)); err != nil {
 			t.Fatalf("CreateRefreshToken: %v", err)
 		}
 		return token

@@ -424,10 +424,17 @@ func TestMCPCashAndInventory(t *testing.T) {
 func TestMCPCashHistoryCarriesTheOpeningReason(t *testing.T) {
 	t.Parallel()
 	w := newMCPWorld(t)
-	ctx := context.Background()
-	back := app.NewBackofficeService(w.owner, clock)
 	cajero := makeUser(t, w.owner, "cajero_mcp_motivo", "cajero")
-	fuerte := registerID(t, w.owner, "Caja fuerte")
+	// Como la API: rol de la app y la empresa en la sesión. Como owner sin empresa el cierre leía los
+	// métodos de pago de las dos empresas y la llave compuesta rechazaba los ajenos (#344).
+	ctx := tenantCtx(t, w.app, w.company, cajero)
+	back := app.NewBackofficeService(w.app, clock)
+	// La de la empresa del mundo: registerID busca por nombre en todas, y la caja fuerte de la otra
+	// empresa dejaba un turno con caja ajena que la llave (register_id, company_id) rechaza (#344).
+	var fuerte int64
+	if err := w.owner.Pool.QueryRow(ctx, `select id from cash_registers where name = 'Caja fuerte' and company_id = $1`, w.company).Scan(&fuerte); err != nil {
+		t.Fatal(err)
+	}
 	quinientos, cuatrocientos := dec("500"), dec("400")
 	if _, err := back.OpenSession(ctx, fuerte, aperturaAMano(quinientos), cajero); err != nil {
 		t.Fatal(err)
