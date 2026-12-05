@@ -114,6 +114,10 @@ con la empresa pegada (7fc1e5b). Ninguna prueba lo vio porque solo probaban «ot
 - **Toda tabla con `company_id` la vigila `TestEveryCompanyTableIsIsolated`**, que recorre
   el catálogo: RLS encendido, política con `nullif`, `select` para `gatobobah_app`, y los casos de
   otra empresa y conexión reciclada. Una tabla nueva sin eso truena sola; no depende de acordarse.
+- **Toda llave foránea entre dos tablas de empresa es compuesta con `company_id`** (#344): Postgres
+  revisa la integridad referencial saltándose RLS, y una de una sola columna acepta el id de otra
+  empresa. Lo vigila `TestEveryCompanyFKIncludesCompanyID`, que recorre el catálogo; una excepción se
+  anota con su porqué.
 - **Un secreto de empresa se descifra con la empresa de la SESIÓN, nunca con la de la fila**
   (`store.CompanyFrom`). Así el cifrado es de verdad una segunda barrera: aunque RLS deje pasar la
   fila de otra empresa, no descifra. Lo vigila `TestWithBrokenRLSCompanyBCannotDecryptCompanyAsCredential`.
@@ -451,4 +455,4 @@ sección, **PATCH** si es redacción o una cita de código. Al enmendar, verific
 citados existan y que los subagentes de `.claude/agents/` y `.codex/agents/` sigan apuntando al
 principio correcto.
 
-**Version**: 1.30.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-11-23
+**Version**: 1.31.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-05
