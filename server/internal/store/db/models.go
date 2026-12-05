@@ -1511,6 +1511,7 @@ type Order struct {
 	WrittenOffBusinessDate pgtype.Date        `json:"written_off_business_date"`
 	PlatformPortalTotal    *decimal.Decimal   `json:"platform_portal_total"`
 	DiscountAbsorbedBy     *string            `json:"discount_absorbed_by"`
+	Reference              *string            `json:"reference"`
 }
 
 type OrderCounter struct {

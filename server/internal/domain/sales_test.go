@@ -461,3 +461,33 @@ func TestBuscarUnFolioNoSeCombinaConLosDemasFiltros(t *testing.T) {
 		t.Fatalf("buscar un folio a secas se rechazó: %v", err)
 	}
 }
+
+// EL BUSCADOR DE VENTAS DECIDE POR LA FORMA (spec 104): referencia de 18, los 6 del final que
+// muestra el tablero, el «#N» de un pedido anterior (1 a 5 dígitos, para que un sufijo de 6 dígitos
+// no se lea como número) o, si no es nada de eso, el folio de plataforma como siempre.
+func TestSalesSearchKind(t *testing.T) {
+	cases := []struct {
+		in     string
+		kind   SalesSearch
+		value  string
+		number int32
+	}{
+		{"CEN000261205K7M3PX", SearchByReference, "CEN000261205K7M3PX", 0},
+		{" cen000261205k7m3px ", SearchByReference, "CEN000261205K7M3PX", 0},
+		{"k7m3px", SearchByReferenceSuffix, "K7M3PX", 0},
+		{"234567", SearchByReferenceSuffix, "234567", 0},
+		{"#12", SearchByLegacyNumber, "", 12},
+		{"12", SearchByLegacyNumber, "", 12},
+		{"99999", SearchByLegacyNumber, "", 99999},
+		{"4B2E9A10-77C3-4F1A-9C2B-1D2E3F4A5B6C", SearchByPlatformRef, "4B2E9A10-77C3-4F1A-9C2B-1D2E3F4A5B6C", 0},
+		{"1234567890", SearchByPlatformRef, "1234567890", 0},
+		{"K7M3PO", SearchByPlatformRef, "K7M3PO", 0},
+	}
+	for _, c := range cases {
+		f := SalesFilter{Folio: c.in}
+		kind, value, number := f.SearchKind()
+		if kind != c.kind || value != c.value || number != c.number {
+			t.Errorf("SearchKind(%q) = %v %q %d; esperaba %v %q %d", c.in, kind, value, number, c.kind, c.value, c.number)
+		}
+	}
+}

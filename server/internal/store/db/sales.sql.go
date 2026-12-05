@@ -72,7 +72,7 @@ func (q *Queries) CountSalesSinFolio(ctx context.Context, arg CountSalesSinFolio
 }
 
 const findSaleByPlatformRef = `-- name: FindSaleByPlatformRef :many
-select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
        o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
        o.written_off_amount,
        o.platform_order_ref,
@@ -109,6 +109,7 @@ type FindSaleByPlatformRefParams struct {
 type FindSaleByPlatformRefRow struct {
 	ID               int64              `json:"id"`
 	DailyNumber      int32              `json:"daily_number"`
+	Reference        *string            `json:"reference"`
 	FolioName        *string            `json:"folio_name"`
 	BusinessDate     pgtype.Date        `json:"business_date"`
 	OpenedAt         time.Time          `json:"opened_at"`
@@ -160,6 +161,324 @@ func (q *Queries) FindSaleByPlatformRef(ctx context.Context, arg FindSaleByPlatf
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
+			&i.FolioName,
+			&i.BusinessDate,
+			&i.OpenedAt,
+			&i.CompletedAt,
+			&i.Status,
+			&i.ServiceType,
+			&i.CustomerName,
+			&i.Total,
+			&i.DiscountTotal,
+			&i.DeliveryFee,
+			&i.RefundAmount,
+			&i.WrittenOffAmount,
+			&i.PlatformOrderRef,
+			&i.Platform,
+			&i.OpenedByName,
+			&i.DiscountByName,
+			&i.Tips,
+			&i.Methods,
+			&i.Paid,
+			&i.LastRefundAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findSaleByReference = `-- name: FindSaleByReference :many
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+       o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
+       o.written_off_amount,
+       o.platform_order_ref,
+       dp.name as platform,
+       u.name as opened_by_name,
+       -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
+       -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
+       coalesce(du.name, '') as discount_by_name,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
+       (select string_agg(distinct pm.name, ' + ' order by pm.name)
+          from order_payments op join payment_methods pm on pm.id = op.payment_method_id
+         where op.order_id = o.id) as methods,
+       -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
+       -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
+       -- propósito: con ` + "`" + `::timestamptz` + "`" + ` sqlc la tipa no nula y un pedido sin devoluciones revienta
+       -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
+       -- la convierte; nula = sin devoluciones.
+       (select max(r.created_at) from order_refunds r where r.order_id = o.id) as last_refund_at
+from orders o
+left join delivery_platforms dp on dp.id = o.delivery_platform_id
+left join users u on u.id = o.opened_by
+left join users du on du.id = o.discount_set_by
+where o.reference = $1
+`
+
+type FindSaleByReferenceRow struct {
+	ID               int64              `json:"id"`
+	DailyNumber      int32              `json:"daily_number"`
+	Reference        *string            `json:"reference"`
+	FolioName        *string            `json:"folio_name"`
+	BusinessDate     pgtype.Date        `json:"business_date"`
+	OpenedAt         time.Time          `json:"opened_at"`
+	CompletedAt      pgtype.Timestamptz `json:"completed_at"`
+	Status           OrderStatus        `json:"status"`
+	ServiceType      ServiceType        `json:"service_type"`
+	CustomerName     *string            `json:"customer_name"`
+	Total            decimal.Decimal    `json:"total"`
+	DiscountTotal    decimal.Decimal    `json:"discount_total"`
+	DeliveryFee      decimal.Decimal    `json:"delivery_fee"`
+	RefundAmount     decimal.Decimal    `json:"refund_amount"`
+	WrittenOffAmount decimal.Decimal    `json:"written_off_amount"`
+	PlatformOrderRef *string            `json:"platform_order_ref"`
+	Platform         *string            `json:"platform"`
+	OpenedByName     *string            `json:"opened_by_name"`
+	DiscountByName   string             `json:"discount_by_name"`
+	Tips             decimal.Decimal    `json:"tips"`
+	Methods          []byte             `json:"methods"`
+	Paid             decimal.Decimal    `json:"paid"`
+	LastRefundAt     interface{}        `json:"last_refund_at"`
+}
+
+// Buscar un pedido por su referencia (spec 104), normalizada por domain.ParseOrderReference. SIN
+// rango de fechas: la referencia es única por empresa y ya trae su fecha; acotarla al periodo
+// elegido escondería el pedido del ticket que el cliente trae en la mano. Usa `orders_reference_key`
+// (RLS pone el `company_id`). Sin filtro de empresa: RLS lo agrega.
+func (q *Queries) FindSaleByReference(ctx context.Context, reference *string) ([]FindSaleByReferenceRow, error) {
+	rows, err := q.db.Query(ctx, findSaleByReference, reference)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindSaleByReferenceRow{}
+	for rows.Next() {
+		var i FindSaleByReferenceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DailyNumber,
+			&i.Reference,
+			&i.FolioName,
+			&i.BusinessDate,
+			&i.OpenedAt,
+			&i.CompletedAt,
+			&i.Status,
+			&i.ServiceType,
+			&i.CustomerName,
+			&i.Total,
+			&i.DiscountTotal,
+			&i.DeliveryFee,
+			&i.RefundAmount,
+			&i.WrittenOffAmount,
+			&i.PlatformOrderRef,
+			&i.Platform,
+			&i.OpenedByName,
+			&i.DiscountByName,
+			&i.Tips,
+			&i.Methods,
+			&i.Paid,
+			&i.LastRefundAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findSalesByLegacyNumber = `-- name: FindSalesByLegacyNumber :many
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+       o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
+       o.written_off_amount,
+       o.platform_order_ref,
+       dp.name as platform,
+       u.name as opened_by_name,
+       -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
+       -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
+       coalesce(du.name, '') as discount_by_name,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
+       (select string_agg(distinct pm.name, ' + ' order by pm.name)
+          from order_payments op join payment_methods pm on pm.id = op.payment_method_id
+         where op.order_id = o.id) as methods,
+       -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
+       -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
+       -- propósito: con ` + "`" + `::timestamptz` + "`" + ` sqlc la tipa no nula y un pedido sin devoluciones revienta
+       -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
+       -- la convierte; nula = sin devoluciones.
+       (select max(r.created_at) from order_refunds r where r.order_id = o.id) as last_refund_at
+from orders o
+left join delivery_platforms dp on dp.id = o.delivery_platform_id
+left join users u on u.id = o.opened_by
+left join users du on du.id = o.discount_set_by
+where o.reference is null and o.daily_number = $1::int
+  and o.business_date between $2 and $3
+order by o.opened_at desc, o.id desc
+`
+
+type FindSalesByLegacyNumberParams struct {
+	Number int32       `json:"number"`
+	Desde  pgtype.Date `json:"desde"`
+	Hasta  pgtype.Date `json:"hasta"`
+}
+
+type FindSalesByLegacyNumberRow struct {
+	ID               int64              `json:"id"`
+	DailyNumber      int32              `json:"daily_number"`
+	Reference        *string            `json:"reference"`
+	FolioName        *string            `json:"folio_name"`
+	BusinessDate     pgtype.Date        `json:"business_date"`
+	OpenedAt         time.Time          `json:"opened_at"`
+	CompletedAt      pgtype.Timestamptz `json:"completed_at"`
+	Status           OrderStatus        `json:"status"`
+	ServiceType      ServiceType        `json:"service_type"`
+	CustomerName     *string            `json:"customer_name"`
+	Total            decimal.Decimal    `json:"total"`
+	DiscountTotal    decimal.Decimal    `json:"discount_total"`
+	DeliveryFee      decimal.Decimal    `json:"delivery_fee"`
+	RefundAmount     decimal.Decimal    `json:"refund_amount"`
+	WrittenOffAmount decimal.Decimal    `json:"written_off_amount"`
+	PlatformOrderRef *string            `json:"platform_order_ref"`
+	Platform         *string            `json:"platform"`
+	OpenedByName     *string            `json:"opened_by_name"`
+	DiscountByName   string             `json:"discount_by_name"`
+	Tips             decimal.Decimal    `json:"tips"`
+	Methods          []byte             `json:"methods"`
+	Paid             decimal.Decimal    `json:"paid"`
+	LastRefundAt     interface{}        `json:"last_refund_at"`
+}
+
+// El «#N» de un pedido anterior a la referencia, dentro del periodo (el número se repetía por turno).
+// Solo pedidos sin referencia: los nuevos guardan 0 y no tienen número.
+func (q *Queries) FindSalesByLegacyNumber(ctx context.Context, arg FindSalesByLegacyNumberParams) ([]FindSalesByLegacyNumberRow, error) {
+	rows, err := q.db.Query(ctx, findSalesByLegacyNumber, arg.Number, arg.Desde, arg.Hasta)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindSalesByLegacyNumberRow{}
+	for rows.Next() {
+		var i FindSalesByLegacyNumberRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DailyNumber,
+			&i.Reference,
+			&i.FolioName,
+			&i.BusinessDate,
+			&i.OpenedAt,
+			&i.CompletedAt,
+			&i.Status,
+			&i.ServiceType,
+			&i.CustomerName,
+			&i.Total,
+			&i.DiscountTotal,
+			&i.DeliveryFee,
+			&i.RefundAmount,
+			&i.WrittenOffAmount,
+			&i.PlatformOrderRef,
+			&i.Platform,
+			&i.OpenedByName,
+			&i.DiscountByName,
+			&i.Tips,
+			&i.Methods,
+			&i.Paid,
+			&i.LastRefundAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findSalesByReferenceSuffix = `-- name: FindSalesByReferenceSuffix :many
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+       o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
+       o.written_off_amount,
+       o.platform_order_ref,
+       dp.name as platform,
+       u.name as opened_by_name,
+       -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
+       -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
+       coalesce(du.name, '') as discount_by_name,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
+       (select string_agg(distinct pm.name, ' + ' order by pm.name)
+          from order_payments op join payment_methods pm on pm.id = op.payment_method_id
+         where op.order_id = o.id) as methods,
+       -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
+       -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
+       -- propósito: con ` + "`" + `::timestamptz` + "`" + ` sqlc la tipa no nula y un pedido sin devoluciones revienta
+       -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
+       -- la convierte; nula = sin devoluciones.
+       (select max(r.created_at) from order_refunds r where r.order_id = o.id) as last_refund_at
+from orders o
+left join delivery_platforms dp on dp.id = o.delivery_platform_id
+left join users u on u.id = o.opened_by
+left join users du on du.id = o.discount_set_by
+where right(o.reference, 6) = $1::text
+  and o.business_date between $2 and $3
+`
+
+type FindSalesByReferenceSuffixParams struct {
+	Suffix string      `json:"suffix"`
+	Desde  pgtype.Date `json:"desde"`
+	Hasta  pgtype.Date `json:"hasta"`
+}
+
+type FindSalesByReferenceSuffixRow struct {
+	ID               int64              `json:"id"`
+	DailyNumber      int32              `json:"daily_number"`
+	Reference        *string            `json:"reference"`
+	FolioName        *string            `json:"folio_name"`
+	BusinessDate     pgtype.Date        `json:"business_date"`
+	OpenedAt         time.Time          `json:"opened_at"`
+	CompletedAt      pgtype.Timestamptz `json:"completed_at"`
+	Status           OrderStatus        `json:"status"`
+	ServiceType      ServiceType        `json:"service_type"`
+	CustomerName     *string            `json:"customer_name"`
+	Total            decimal.Decimal    `json:"total"`
+	DiscountTotal    decimal.Decimal    `json:"discount_total"`
+	DeliveryFee      decimal.Decimal    `json:"delivery_fee"`
+	RefundAmount     decimal.Decimal    `json:"refund_amount"`
+	WrittenOffAmount decimal.Decimal    `json:"written_off_amount"`
+	PlatformOrderRef *string            `json:"platform_order_ref"`
+	Platform         *string            `json:"platform"`
+	OpenedByName     *string            `json:"opened_by_name"`
+	DiscountByName   string             `json:"discount_by_name"`
+	Tips             decimal.Decimal    `json:"tips"`
+	Methods          []byte             `json:"methods"`
+	Paid             decimal.Decimal    `json:"paid"`
+	LastRefundAt     interface{}        `json:"last_refund_at"`
+}
+
+// Los 6 caracteres del final, que son lo que muestra el tablero (spec 104), dentro del periodo:
+// sin rango, un sufijo de 6 podría repetirse entre días y sucursales.
+func (q *Queries) FindSalesByReferenceSuffix(ctx context.Context, arg FindSalesByReferenceSuffixParams) ([]FindSalesByReferenceSuffixRow, error) {
+	rows, err := q.db.Query(ctx, findSalesByReferenceSuffix, arg.Suffix, arg.Desde, arg.Hasta)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindSalesByReferenceSuffixRow{}
+	for rows.Next() {
+		var i FindSalesByReferenceSuffixRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.BusinessDate,
 			&i.OpenedAt,
@@ -193,7 +512,7 @@ func (q *Queries) FindSaleByPlatformRef(ctx context.Context, arg FindSaleByPlatf
 
 const listSales = `-- name: ListSales :many
 
-select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
        o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
        o.written_off_amount,
        o.platform_order_ref,
@@ -224,8 +543,8 @@ where o.business_date between $1 and $2
 order by
   case when $5::text = 'total'  and $6::text = 'asc'  then o.total end asc  nulls last,
   case when $5::text = 'total'  and $6::text <> 'asc' then o.total end desc nulls last,
-  case when $5::text = 'folio'  and $6::text = 'asc'  then o.daily_number end asc  nulls last,
-  case when $5::text = 'folio'  and $6::text <> 'asc' then o.daily_number end desc nulls last,
+  case when $5::text = 'folio'  and $6::text = 'asc'  then o.opened_at end asc  nulls last,
+  case when $5::text = 'folio'  and $6::text <> 'asc' then o.opened_at end desc nulls last,
   case when $5::text = 'estado' and $6::text = 'asc'  then o.status::text end asc  nulls last,
   case when $5::text = 'estado' and $6::text <> 'asc' then o.status::text end desc nulls last,
   case when $5::text = 'tipo'   and $6::text = 'asc'  then o.service_type::text end asc  nulls last,
@@ -249,6 +568,7 @@ type ListSalesParams struct {
 type ListSalesRow struct {
 	ID               int64              `json:"id"`
 	DailyNumber      int32              `json:"daily_number"`
+	Reference        *string            `json:"reference"`
 	FolioName        *string            `json:"folio_name"`
 	BusinessDate     pgtype.Date        `json:"business_date"`
 	OpenedAt         time.Time          `json:"opened_at"`
@@ -326,6 +646,7 @@ func (q *Queries) ListSales(ctx context.Context, arg ListSalesParams) ([]ListSal
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.BusinessDate,
 			&i.OpenedAt,
@@ -358,7 +679,7 @@ func (q *Queries) ListSales(ctx context.Context, arg ListSalesParams) ([]ListSal
 }
 
 const listSalesSinFolio = `-- name: ListSalesSinFolio :many
-select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.completed_at,
+select o.id, o.daily_number, o.reference, o.folio_name, o.business_date, o.opened_at, o.completed_at,
        o.status, o.service_type, o.customer_name, o.total, o.discount_total, o.delivery_fee, o.refund_amount,
        o.written_off_amount,
        o.platform_order_ref,
@@ -390,8 +711,8 @@ where o.delivery_platform_id is not null and o.platform_order_ref is null
 order by
   case when $5::text = 'total'  and $6::text = 'asc'  then o.total end asc  nulls last,
   case when $5::text = 'total'  and $6::text <> 'asc' then o.total end desc nulls last,
-  case when $5::text = 'folio'  and $6::text = 'asc'  then o.daily_number end asc  nulls last,
-  case when $5::text = 'folio'  and $6::text <> 'asc' then o.daily_number end desc nulls last,
+  case when $5::text = 'folio'  and $6::text = 'asc'  then o.opened_at end asc  nulls last,
+  case when $5::text = 'folio'  and $6::text <> 'asc' then o.opened_at end desc nulls last,
   case when $5::text = 'estado' and $6::text = 'asc'  then o.status::text end asc  nulls last,
   case when $5::text = 'estado' and $6::text <> 'asc' then o.status::text end desc nulls last,
   case when $5::text = 'tipo'   and $6::text = 'asc'  then o.service_type::text end asc  nulls last,
@@ -415,6 +736,7 @@ type ListSalesSinFolioParams struct {
 type ListSalesSinFolioRow struct {
 	ID               int64              `json:"id"`
 	DailyNumber      int32              `json:"daily_number"`
+	Reference        *string            `json:"reference"`
 	FolioName        *string            `json:"folio_name"`
 	BusinessDate     pgtype.Date        `json:"business_date"`
 	OpenedAt         time.Time          `json:"opened_at"`
@@ -460,6 +782,7 @@ func (q *Queries) ListSalesSinFolio(ctx context.Context, arg ListSalesSinFolioPa
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.BusinessDate,
 			&i.OpenedAt,

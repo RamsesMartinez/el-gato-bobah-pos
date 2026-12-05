@@ -3,7 +3,6 @@ package domain
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -118,11 +117,12 @@ func Owed(total, paid, writtenOff decimal.Decimal) decimal.Decimal {
 
 // OwingOrder es un pedido entregado que todavía debe.
 type OwingOrder struct {
-	ID     int64           `json:"id"`
-	Number int             `json:"number"`
-	Name   string          `json:"name"`
-	Total  decimal.Decimal `json:"total"`
-	Paid   decimal.Decimal `json:"paid"`
+	ID        int64           `json:"id"`
+	Number    int             `json:"number"`
+	Reference *string         `json:"reference"`
+	Name      string          `json:"name"`
+	Total     decimal.Decimal `json:"total"`
+	Paid      decimal.Decimal `json:"paid"`
 	// WrittenOff: lo que ya se dio por perdido. Un pedido con todo su resto perdido no debe nada.
 	WrittenOff decimal.Decimal `json:"writtenOff"`
 }
@@ -138,11 +138,7 @@ func NoOwingOrders(orders []OwingOrder) error {
 		if !falta.IsPositive() {
 			continue
 		}
-		nombre := "#" + strconv.Itoa(o.Number)
-		if o.Name != "" {
-			nombre = o.Name + " (" + nombre + ")"
-		}
-		partes = append(partes, nombre+" debe $"+falta.StringFixed(2))
+		partes = append(partes, OrderLabel(o.Reference, o.Number, o.Name)+" debe $"+falta.StringFixed(2))
 	}
 	if len(partes) == 0 {
 		return nil

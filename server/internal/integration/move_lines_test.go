@@ -108,6 +108,18 @@ func TestTheNewOrderInheritsTheOriginShift(t *testing.T) {
 	if movedBy != mover {
 		t.Fatalf("el lote dice que pasó %d; quiere %d", movedBy, mover)
 	}
+	// Spec 104: el pedido nuevo tiene SU referencia, con la sucursal y la fecha del origen, y no número.
+	var fromRef, toRef string
+	var toNumber int
+	if err := st.Pool.QueryRow(context.Background(),
+		`select (select reference from orders where id = $1), reference, daily_number from orders where id = $2`,
+		s.order.ID, res.To.ID).Scan(&fromRef, &toRef, &toNumber); err != nil {
+		t.Fatalf("leer las referencias: %v", err)
+	}
+	if toRef == fromRef || toRef[:12] != fromRef[:12] || toNumber != 0 {
+		t.Fatalf("pasar renglones abrió %q (número %d) desde %q: quiere referencia propia, mismo prefijo de sucursal y fecha, y número 0",
+			toRef, toNumber, fromRef)
+	}
 }
 
 // [C2] TRAS PASAR PARTE, ORIGEN Y DESTINO SE CIERRAN SOLOS SI YA NO LES FALTA NADA.

@@ -110,6 +110,9 @@ type OrderView struct {
 	Agregados []int64 `json:"agregados,omitempty"`
 	ID        int64   `json:"id"`
 	Number    int     `json:"number"`
+	// Reference es la referencia del pedido (spec 104); nula en los anteriores, que se nombran por
+	// su número.
+	Reference *string `json:"reference"`
 	// FolioName es el nombre con el que se canta el pedido ("Tigre"). Vacío en los pedidos
 	// anteriores a que existieran: a esos no se les inventa uno, porque el ticket que se imprimió
 	// en su día llevaba solo el número.
@@ -388,14 +391,12 @@ func (s *OrdersService) prepareCreate(ctx context.Context, cmd CreateOrderCmd) (
 		return nil, err
 	}
 
-	// La fecha de la venta la da el RELOJ, en la zona del local. El folio lo da el turno, y se
-	// toma más abajo. Son dos caminos independientes y ninguno lee al otro.
+	// La fecha de la venta la da el RELOJ, en la zona del local, y es la que lleva la referencia.
 	//
 	// Antes esta fecha se HEREDABA del turno, y eso resolvía la numeración del turno nocturno a
 	// costa de un defecto sin techo: un turno que nadie cerraba seguía estampando su fecha días
 	// después. Se midió el 2026-09-04: 158 pedidos y $6,664 archivados como 31 de agosto, con la
-	// pantalla de Ventas del día saliendo vacía mientras el negocio vendía. Lo que sostiene hoy la
-	// numeración corrida del turno nocturno es `NextFolioNumber`, no esta línea.
+	// pantalla de Ventas del día saliendo vacía mientras el negocio vendía.
 	bizDate := pgtype.Date{Time: domain.BusinessDate(s.now(), s.location(ctx)), Valid: true}
 
 	return &createPlan{cmd: cmd, folio: folio, built: built, graph: stockGraph, bizDate: bizDate,
@@ -406,18 +407,14 @@ func (s *OrdersService) prepareCreate(ctx context.Context, cmd CreateOrderCmd) (
 // renglones, inventario por renglón y todo marcado como enviado a cocina.
 func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *createPlan, sessionID int64) (int64, error) {
 	cmd, built, folio := p.cmd, p.built, p.folio
-	num, err := q.NextFolioNumber(ctx, sessionID)
-	if err != nil {
-		return 0, err
-	}
 	folioNombre, err := resolverFolio(ctx, q, cmd, sessionID)
 	if err != nil {
 		return 0, err
 	}
-	ord, err := q.CreateOrder(ctx, db.CreateOrderParams{
+	ord, err := insertOrderWithReference(ctx, q, db.CreateOrderParams{
 		ClientUuid:          cmd.ClientUUID,
 		BusinessDate:        p.bizDate,
-		DailyNumber:         num,
+		DailyNumber:         0,
 		ServiceType:         db.ServiceType(cmd.ServiceType),
 		DeliveryPlatformID:  cmd.DeliveryPlatformID,
 		CustomerName:        cmd.CustomerName,
@@ -704,8 +701,8 @@ func (s *OrdersService) traduceFolioRepetido(ctx context.Context, err error, fol
 		// detalle es mejor que perder el rechazo.
 		return fmt.Errorf("%w", domain.ErrPlatformRefTaken)
 	}
-	return fmt.Errorf("ese folio de %s ya está en el pedido %s (#%d) del %s (%w)",
-		derefStr(duenio.Platform), derefStr(duenio.FolioName), duenio.DailyNumber,
+	return fmt.Errorf("ese folio de %s ya está en el pedido %s del %s (%w)",
+		derefStr(duenio.Platform), domain.OrderLabel(duenio.Reference, int(duenio.DailyNumber), derefStr(duenio.FolioName)),
 		duenio.BusinessDate.Time.Format("2006-01-02"), domain.ErrPlatformRefTaken)
 }
 
@@ -744,7 +741,7 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 	}
 	view := &OrderView{
 		FolioName: derefStr(o.FolioName),
-		ID:        o.ID, Number: int(o.DailyNumber), Status: string(o.Status),
+		ID:        o.ID, Number: int(o.DailyNumber), Reference: o.Reference, Status: string(o.Status),
 		ServiceType: string(o.ServiceType), DeliveryPlatformID: o.DeliveryPlatformID,
 		PlatformOrderRef: o.PlatformOrderRef,
 		CustomerName:     o.CustomerName, Notes: o.Notes,
@@ -851,11 +848,12 @@ func deref16(v *int16) int16 {
 }
 
 type BoardOrder struct {
-	ID          int64  `json:"id"`
-	Number      int    `json:"number"`
-	FolioName   string `json:"folioName"`
-	Status      string `json:"status"`
-	ServiceType string `json:"serviceType"`
+	ID          int64   `json:"id"`
+	Number      int     `json:"number"`
+	Reference   *string `json:"reference"`
+	FolioName   string  `json:"folioName"`
+	Status      string  `json:"status"`
+	ServiceType string  `json:"serviceType"`
 	// DeliveryPlatformID deja que el tablero ofrezca solo los métodos con los que ese pedido se
 	// puede cobrar. Sin él, cobrar un pedido de Uber con el efectivo del mostrador hace que el
 	// sistema espere en el cajón billetes que la plataforma pagó por transferencia.
@@ -923,7 +921,7 @@ func (s *OrdersService) Board(ctx context.Context) ([]BoardOrder, error) {
 	out := make([]BoardOrder, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, BoardOrder{
-			ID: r.ID, Number: int(r.DailyNumber), FolioName: derefStr(r.FolioName),
+			ID: r.ID, Number: int(r.DailyNumber), Reference: r.Reference, FolioName: derefStr(r.FolioName),
 			Status:      string(r.Status),
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
@@ -1009,7 +1007,7 @@ func (s *OrdersService) DeliveredToday(ctx context.Context) ([]BoardOrder, error
 	out := make([]BoardOrder, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, BoardOrder{
-			ID: r.ID, Number: int(r.DailyNumber), FolioName: derefStr(r.FolioName),
+			ID: r.ID, Number: int(r.DailyNumber), Reference: r.Reference, FolioName: derefStr(r.FolioName),
 			Status:      string(r.Status),
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
@@ -1661,6 +1659,32 @@ func cerrarSiYaSeEntregoTodo(ctx context.Context, q *db.Queries, orderID int64, 
 	return q.SetOrderStatus(ctx, db.SetOrderStatusParams{ID: orderID, Status: db.OrderStatusEntregada})
 }
 
+// insertOrderWithReference crea el pedido con su referencia (spec 104): lee el código de la sucursal
+// con la que va a nacer, genera la referencia con su fecha de negocio y, si el sufijo ya lo tiene
+// otro pedido de la empresa, el insert no devuelve fila y se genera otro. Con 31^6 sufijos por
+// sucursal y día, cinco choques seguidos no son mala suerte sino un defecto, y se dice así.
+//
+// Los pedidos nuevos guardan `daily_number = 0`: el número por turno ya no se muestra ni se cuenta.
+func insertOrderWithReference(ctx context.Context, q *db.Queries, p db.CreateOrderParams) (db.Order, error) {
+	code, err := q.OrderBranchCode(ctx, db.OrderBranchCodeParams{BranchID: p.BranchID, SessionID: p.RegisterSessionID})
+	if err != nil {
+		return db.Order{}, fmt.Errorf("leer el código de la sucursal del pedido: %w", err)
+	}
+	p.DailyNumber = 0
+	for range 5 {
+		ref, err := domain.NewOrderReference(code, p.BusinessDate.Time)
+		if err != nil {
+			return db.Order{}, fmt.Errorf("la sucursal tiene un código con el que no se arma la referencia (%q): %v", code, err)
+		}
+		p.Reference = &ref
+		o, err := q.CreateOrder(ctx, p)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return o, err
+		}
+	}
+	return db.Order{}, errors.New("cinco referencias seguidas chocaron con otras de la empresa")
+}
+
 // resolverFolio decide con qué nombre se canta el pedido, sacándolo de la BOLSA del negocio.
 //
 // La bolsa se agota antes de repetir: mientras quede un nombre del esquema sin salir, el sorteo es
@@ -1679,6 +1703,12 @@ func cerrarSiYaSeEntregoTodo(ctx context.Context, q *db.Queries, orderID int64, 
 // quedaba sin poder cobrar hasta el día siguiente — un choque de NOMBRE impidiendo una venta,
 // cuando el nombre existe para cantar el pedido, no para autorizarlo.
 func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessionID int64) (string, error) {
+	// Dos ventas del mismo turno no eligen nombre a la vez (spec 104: antes lo serializaba el contador
+	// del número por turno). Lo llaman crear, pasar renglones y aceptar de plataforma, todos ya con el
+	// turno tomado `for share`: este candado va siempre después de ése.
+	if err := q.LockSessionFolioNames(ctx, sessionID); err != nil {
+		return "", err
+	}
 	usados, err := folioNamesUsedInSession(ctx, q, sessionID)
 	if err != nil {
 		return "", err

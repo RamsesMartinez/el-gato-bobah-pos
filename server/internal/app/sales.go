@@ -34,6 +34,9 @@ func NewSalesService(s *store.Store, now func() time.Time) *SalesService {
 type SaleRow struct {
 	ID          int64 `json:"id"`
 	DailyNumber int32 `json:"dailyNumber"`
+	// Reference: la referencia del pedido (spec 104); nula en los anteriores, que se nombran por su
+	// número.
+	Reference *string `json:"reference"`
 	// FolioName es el nombre con el que se cantó el pedido. Es como el cliente pide su ticket
 	// para facturar —recuerda "Tigre", no "#187"—, así que viaja en la lista y no solo en el detalle.
 	FolioName   string          `json:"folioName"`
@@ -191,7 +194,7 @@ func (s *SalesService) List(ctx context.Context, f domain.SalesFilter) (*SalesPa
 // llegó a ella.
 func filaDeVenta(r db.ListSalesRow) SaleRow {
 	return SaleRow{
-		ID: r.ID, DailyNumber: r.DailyNumber, FolioName: derefStr(r.FolioName),
+		ID: r.ID, DailyNumber: r.DailyNumber, Reference: r.Reference, FolioName: derefStr(r.FolioName),
 		Date:     r.BusinessDate.Time.Format("2006-01-02"),
 		OpenedAt: r.OpenedAt, CompletedAt: momento(r.CompletedAt),
 		Status: string(r.Status), ServiceType: string(r.ServiceType),
@@ -427,16 +430,50 @@ func (s *SalesService) resumenDeLaBusqueda(ctx context.Context, f domain.SalesFi
 // Un folio que nadie capturó devuelve la lista VACÍA y no un error: "este renglón del documento
 // todavía no está registrado" es una respuesta legítima, y es exactamente lo que el dueño necesita.
 func (s *SalesService) buscarPorFolio(ctx context.Context, f domain.SalesFilter, desde, hasta pgtype.Date) (*SalesPage, error) {
-	rows, err := s.store.QC(ctx).FindSaleByPlatformRef(ctx, db.FindSaleByPlatformRefParams{
-		// El folio RECORTADO: la columna lo guarda así, y la comparación es una igualdad exacta.
-		Folio: ptrDe(f.FolioBuscado()), Desde: desde, Hasta: hasta,
-	})
-	if err != nil {
-		return nil, err
+	q := s.store.QC(ctx)
+	var rows []db.ListSalesRow
+	// Spec 104: el mismo cuadro busca la referencia, sus 6 del final, el número de un pedido anterior
+	// o el folio de plataforma; decide la forma del texto (domain.SalesFilter.SearchKind).
+	switch kind, value, number := f.SearchKind(); kind {
+	case domain.SearchByReference:
+		found, err := q.FindSaleByReference(ctx, &value)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range found {
+			rows = append(rows, db.ListSalesRow(r))
+		}
+	case domain.SearchByReferenceSuffix:
+		found, err := q.FindSalesByReferenceSuffix(ctx, db.FindSalesByReferenceSuffixParams{Suffix: value, Desde: desde, Hasta: hasta})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range found {
+			rows = append(rows, db.ListSalesRow(r))
+		}
+	case domain.SearchByLegacyNumber:
+		found, err := q.FindSalesByLegacyNumber(ctx, db.FindSalesByLegacyNumberParams{Number: number, Desde: desde, Hasta: hasta})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range found {
+			rows = append(rows, db.ListSalesRow(r))
+		}
+	default:
+		found, err := q.FindSaleByPlatformRef(ctx, db.FindSaleByPlatformRefParams{
+			// El folio RECORTADO: la columna lo guarda así, y la comparación es una igualdad exacta.
+			Folio: ptrDe(value), Desde: desde, Hasta: hasta,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range found {
+			rows = append(rows, db.ListSalesRow(r))
+		}
 	}
 	out := make([]SaleRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, filaDeVenta(db.ListSalesRow(r)))
+		out = append(out, filaDeVenta(r))
 	}
 	return &SalesPage{Range: rango(f.Range), Items: out, Total: int64(len(out))}, nil
 }

@@ -353,7 +353,7 @@ func (s *CashReportService) SessionSalesPage(ctx context.Context, id int64, limi
 	ventas := make([]SessionSaleView, 0, len(rows))
 	for _, r := range rows {
 		ventas = append(ventas, SessionSaleView{
-			ID: r.ID, DailyNumber: int(r.DailyNumber), FolioName: r.FolioName, OpenedAt: r.OpenedAt,
+			ID: r.ID, DailyNumber: int(r.DailyNumber), Reference: r.Reference, FolioName: r.FolioName, OpenedAt: r.OpenedAt,
 			Status: string(r.Status), ServiceType: string(r.ServiceType),
 			Total: r.Total, Refund: r.RefundAmount,
 		})

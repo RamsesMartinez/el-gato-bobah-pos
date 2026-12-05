@@ -654,10 +654,11 @@ type CashierTotal struct {
 // ofrezca «Abrir» esa cuenta en el POS en vez de mandar a buscarla por nombre, y el total para que
 // diga de cuánto es sin abrirla.
 type PendingOrder struct {
-	ID     int64           `json:"id"`
-	Number int             `json:"number"`
-	Name   string          `json:"name"`
-	Total  decimal.Decimal `json:"total"`
+	ID        int64           `json:"id"`
+	Number    int             `json:"number"`
+	Reference *string         `json:"reference"`
+	Name      string          `json:"name"`
+	Total     decimal.Decimal `json:"total"`
 }
 
 // CashRegisterView es una caja del catálogo. OpenSessionID no-nil = tiene una sesión abierta.
@@ -785,6 +786,7 @@ func explanationOf(diff *domain.CutDiff, id int64, reason, note *string) *NextOp
 type SessionSaleView struct {
 	ID          int64           `json:"id"`
 	DailyNumber int             `json:"dailyNumber"`
+	Reference   *string         `json:"reference"`
 	FolioName   *string         `json:"folioName"`
 	OpenedAt    time.Time       `json:"openedAt"`
 	Status      string          `json:"status"`
