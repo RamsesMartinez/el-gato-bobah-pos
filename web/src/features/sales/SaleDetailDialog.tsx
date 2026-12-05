@@ -21,6 +21,7 @@ import { useSessionStore } from '../../stores/session';
 import { OrderHistoryTimeline } from '../../shared/audit/OrderHistoryTimeline';
 import type { PaymentView } from '../../types/pos';
 import { CambiarTerminalSheet } from './CambiarTerminalSheet';
+import { orderRef } from '../../utils/orderRef';
 
 // El detalle de una venta: sus renglones con modificadores y de dónde salió el dinero.
 //
@@ -87,9 +88,13 @@ export function SaleDetailDialog({ venta: sale, isOpen, onClose }: {
       <DialogBackdrop />
       <DialogContent colorPalette={palette}>
         <DialogHeader>
-          <DialogTitle>
-            {sale.folioName ? `${sale.folioName} · #${sale.dailyNumber}` : `Venta #${sale.dailyNumber}`} · {money(sale.total)}
-          </DialogTitle>
+          <Box>
+            <DialogTitle>
+              {sale.folioName || orderRef(sale) || 'Venta'} · {money(sale.total)}
+            </DialogTitle>
+            {/* La referencia en su renglón (spec 104): con un nombre largo, en la misma línea empujaba las pestañas. */}
+            {sale.folioName && orderRef(sale) && <Text fontSize="sm" color="fg.muted">{orderRef(sale)}</Text>}
+          </Box>
         </DialogHeader>
         <DialogCloseTrigger />
         {/* Las pestañas van FUERA del cuerpo con scroll: fijas bajo el encabezado. */}

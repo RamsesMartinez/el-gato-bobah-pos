@@ -66,7 +66,7 @@ export function ColumnaPorAceptar({ oculta = false }: { oculta?: boolean }) {
       // Sin caja abierta el folio aún no existe (lo pone el turno al abrir): se nombra al cliente.
       const quien = p.customerName || p.displayId;
       toaster.create({
-        title: creado.number > 0 ? `Pedido #${creado.number} aceptado` : `Pedido de ${quien} aceptado`,
+        title: creado.reference ? `Pedido ${creado.reference} aceptado` : `Pedido de ${quien} aceptado`,
         description: 'Ya está en cocina.', type: 'success',
       });
     } catch (e) {

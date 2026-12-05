@@ -40,8 +40,8 @@ func TestSendCreatesTheOrder(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 	o := res.Order
-	if !res.Created || o.FolioName != "Persa" || o.Number != 1 {
-		t.Fatalf("created=%v nombre=%q número=%d: el pedido nace con el nombre amarrado y el folio del turno", res.Created, o.FolioName, o.Number)
+	if !res.Created || o.FolioName != "Persa" || o.Reference == nil || o.Number != 0 {
+		t.Fatalf("created=%v nombre=%q referencia=%v número=%d: el pedido nace con el nombre amarrado, su referencia y sin número (spec 104)", res.Created, o.FolioName, o.Reference, o.Number)
 	}
 	if len(res.PrintLineIDs) != 2 {
 		t.Fatalf("printLineIds = %v: la comanda del pedido nuevo lleva todo", res.PrintLineIDs)
@@ -298,7 +298,8 @@ func TestSweepAndSendAtOnce(t *testing.T) {
 	}
 }
 
-// UNA CUENTA DESCARTADA NO GASTA FOLIO: el consecutivo no tiene huecos ni repetidos (SC-006).
+// UNA CUENTA DESCARTADA NO CREA PEDIDO (SC-006): de seis cuentas con tres descartadas salen tres
+// pedidos, cada uno con su referencia.
 func TestDiscardedDraftsSpendNoFolio(t *testing.T) {
 	t.Parallel()
 	k := newDraftsKit(t)
@@ -317,24 +318,14 @@ func TestDiscardedDraftsSpendNoFolio(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rows, err := k.st.Pool.Query(context.Background(), `select daily_number from orders where register_session_id = $1 order by daily_number`, session)
-	if err != nil {
+	// Tres pedidos, cada uno con su referencia y ninguno con número (spec 104).
+	var pedidos, refs int
+	if err := k.st.Pool.QueryRow(context.Background(),
+		`select count(*), count(distinct reference) from orders where register_session_id = $1 and daily_number = 0`, session).Scan(&pedidos, &refs); err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	want := 1
-	for rows.Next() {
-		var n int
-		if err := rows.Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n != want {
-			t.Fatalf("folio %d donde tocaba %d: hay un hueco o un repetido", n, want)
-		}
-		want++
-	}
-	if want != 4 {
-		t.Fatalf("%d pedidos, quería 3", want-1)
+	if pedidos != 3 || refs != 3 {
+		t.Fatalf("%d pedidos con %d referencias distintas; quería 3 y 3", pedidos, refs)
 	}
 }
 

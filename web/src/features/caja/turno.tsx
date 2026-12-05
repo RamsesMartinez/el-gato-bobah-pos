@@ -48,6 +48,7 @@ import { TablaDelCierre, DiferenciaDelCierre } from './arqueo';
 import { TotalsTable } from './conciliacion';
 import { ExpensesTable, MovementsPanel, TransferDialog } from './movimientos';
 import { Section, IngresosEgresosCard, VoidedPaymentsList, RefundsList } from './reporte';
+import { orderRef, type ConReferencia } from '../../utils/orderRef';
 
 export function RegistersTab({ cajaId, onCaja, onCajaNoEncontrada, cerrando = false, onCerrando }: {
   cajaId: number | null; onCaja: (id: number) => void; onCajaNoEncontrada: () => void;
@@ -845,7 +846,7 @@ export function CuentasDelCierre({ pending, owing = [], cuentas: todas, onAbrir,
   const cuentas = todas.filter((c) => c.orderId == null || !deben.has(c.orderId));
   if (pending.length === 0 && owing.length === 0 && cuentas.length === 0) return null;
   const nombre = nombreDeCuenta;
-  const nombreDePedido = (o: { name: string; number: number }) => o.name || `#${o.number}`;
+  const nombreDePedido = (o: { name: string } & ConReferencia) => o.name || orderRef(o);
   return (
     <VStack align="stretch" gap={2}>
       {owing.length > 0 && (
@@ -860,7 +861,11 @@ export function CuentasDelCierre({ pending, owing = [], cuentas: todas, onAbrir,
           <VStack align="stretch" gap={1} maxH="40dvh" overflowY="auto">
             {owing.map((o) => (
               <HStack key={o.id} justify="space-between" gap={2} flexWrap="wrap">
-                <Text fontWeight="600" truncate flex="1" minW="8rem">{o.name ? `${o.name} · #${o.number}` : `#${o.number}`}</Text>
+                <HStack flex="1" minW="8rem" gap={2}>
+                  <Text fontWeight="600" truncate minW={0}>{nombreDePedido(o)}</Text>
+                  {/* La referencia aparte y sin encoger: con un nombre largo, el recorte se come el nombre y no el final que identifica al pedido. */}
+                  {o.name && orderRef(o) && <Text fontSize="sm" color="fg.muted" flexShrink={0}>{orderRef(o)}</Text>}
+                </HStack>
                 <Text fontWeight="700" flexShrink={0}>{montoDeCaja(round2(Number(o.total) - Number(o.paid) - Number(o.writtenOff ?? 0)), 'MXN')}</Text>
                 <Box flexShrink={0}>
                   <Button size="sm" minH="44px" colorPalette="orange" aria-label={`Cobrar ${nombreDePedido(o)}`}
@@ -896,11 +901,15 @@ export function CuentasDelCierre({ pending, owing = [], cuentas: todas, onAbrir,
           </Text>
           <VStack align="stretch" gap={1}>
             {pending.map((o) => (
-              <HStack key={o.number} justify="space-between" gap={2}>
-                <Text fontWeight="600" truncate flex="1" minW={0}>{o.name ? `${o.name} · #${o.number}` : `#${o.number}`}</Text>
+              <HStack key={o.id ?? `${o.name}-${o.reference ?? ''}`} justify="space-between" gap={2}>
+                <HStack flex="1" minW={0} gap={2}>
+                  <Text fontWeight="600" truncate minW={0}>{nombreDePedido(o)}</Text>
+                  {/* La referencia aparte y sin encoger: con un nombre largo, el recorte se come el nombre y no el final que identifica al pedido. */}
+                  {o.name && orderRef(o) && <Text fontSize="sm" color="fg.muted" flexShrink={0}>{orderRef(o)}</Text>}
+                </HStack>
                 {o.total !== undefined && <Text fontWeight="700" flexShrink={0}>{montoDeCaja(o.total, 'MXN')}</Text>}
                 {o.id !== undefined && (
-                  <Button size="sm" minH="44px" variant="outline" aria-label={`Abrir ${o.name || `#${o.number}`}`}
+                  <Button size="sm" minH="44px" variant="outline" aria-label={`Abrir ${nombreDePedido(o)}`}
                     onClick={() => onAbrir(`/pos?pedido=${o.id}`)}>Abrir</Button>
                 )}
               </HStack>
@@ -923,7 +932,7 @@ export function CuentasDelCierre({ pending, owing = [], cuentas: todas, onAbrir,
                   <Box minW={0} flex="1">
                     <Text fontWeight="600" truncate>{nombre(c)}</Text>
                     <Text fontSize="xs" color="fg.muted" truncate>
-                      {c.number !== null ? `#${c.number} · ` : ''}{missingFor(c).action}
+                      {orderRef(c) ? `${orderRef(c)} · ` : ''}{missingFor(c).action}
                     </Text>
                   </Box>
                   {/* Un pedido cerrado no debe nada: lo vivo es lo que falta mandar, no un saldo de $0. */}

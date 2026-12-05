@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
@@ -36,15 +35,13 @@ type AuditEventView struct {
 	OrderLabel string `json:"orderLabel,omitempty"`
 }
 
-// orderLabel nombra el pedido igual que Ventas: «Mesa 4 · #12», o «Venta #12» sin nombre.
-func orderLabel(number *int32, folio *string) string {
+// orderLabel nombra el pedido igual que Ventas (domain.OrderLabel): vacío si el evento no es de un
+// pedido.
+func orderLabel(number *int32, reference, folio *string) string {
 	if number == nil {
 		return ""
 	}
-	if folio != nil && *folio != "" {
-		return fmt.Sprintf("%s · #%d", *folio, *number)
-	}
-	return fmt.Sprintf("Venta #%d", *number)
+	return domain.OrderLabel(reference, int(*number), derefStr(folio))
 }
 
 // actorName es el nombre que se muestra: la persona, o la plataforma, o «Sistema».
@@ -145,7 +142,7 @@ func (s *AuditService) List(ctx context.Context, f domain.AuditFilter) (*AuditPa
 	for _, r := range rows {
 		v := viewOf(r.ID, r.OccurredAt, r.Action, r.ActorKind,
 			actorName(r.ActorKind, r.ActorName, r.ActorLabel), r.Ip, r.Device, r.DeviceKey, r.Before, r.After, r.OrderID)
-		v.OrderLabel = orderLabel(r.OrderNumber, r.OrderFolio)
+		v.OrderLabel = orderLabel(r.OrderNumber, r.OrderReference, r.OrderFolio)
 		page.Items = append(page.Items, v)
 	}
 	return page, nil

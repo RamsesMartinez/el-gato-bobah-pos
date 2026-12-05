@@ -526,6 +526,8 @@ var guardedDownCleanup = map[int64][]string{
 var guardedDownWithoutCleanup = map[int64]string{
 	76: "una empresa con dos sucursales no tiene equivalente de una sola: habría que decidir a cuál " +
 		"van sus cajas, pedidos y existencias, y eso es inventar datos, no limpiarlos",
+	137: "no se niega: el `raise exception` de su Down es el del trigger de sucursales que restaura " +
+		"(el código vuelve a ser inmutable), no una guarda contra datos",
 }
 
 // clearWhatTheDownGuards aplica la limpieza de la migración `version`, si tiene, en una transacción.

@@ -215,7 +215,7 @@ func (q *Queries) ListExpensesBySession(ctx context.Context, registerSessionID *
 }
 
 const listSessionPaymentVoids = `-- name: ListSessionPaymentVoids :many
-select pm.name as method_name, v.amount, v.tip_amount, o.daily_number, coalesce(o.folio_name, '')::text as folio_name,
+select pm.name as method_name, v.amount, v.tip_amount, o.daily_number, o.reference, coalesce(o.folio_name, '')::text as folio_name,
        coalesce(u.name, '')::text as voided_by, v.voided_at, v.reason
 from order_payment_voids v
 join payment_methods pm on pm.id = v.payment_method_id
@@ -230,6 +230,7 @@ type ListSessionPaymentVoidsRow struct {
 	Amount      decimal.Decimal `json:"amount"`
 	TipAmount   decimal.Decimal `json:"tip_amount"`
 	DailyNumber int32           `json:"daily_number"`
+	Reference   *string         `json:"reference"`
 	FolioName   string          `json:"folio_name"`
 	VoidedBy    string          `json:"voided_by"`
 	VoidedAt    time.Time       `json:"voided_at"`
@@ -252,6 +253,7 @@ func (q *Queries) ListSessionPaymentVoids(ctx context.Context, registerSessionID
 			&i.Amount,
 			&i.TipAmount,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.VoidedBy,
 			&i.VoidedAt,
@@ -268,7 +270,7 @@ func (q *Queries) ListSessionPaymentVoids(ctx context.Context, registerSessionID
 }
 
 const listSessionRefunds = `-- name: ListSessionRefunds :many
-select pm.name as method_name, r.amount, r.tip_amount, o.daily_number, coalesce(o.folio_name, '')::text as folio_name,
+select pm.name as method_name, r.amount, r.tip_amount, o.daily_number, o.reference, coalesce(o.folio_name, '')::text as folio_name,
        (r.cash_movement_id is not null)::boolean as from_drawer,
        coalesce(u.name, '')::text as refunded_by, r.created_at, r.reason
 from order_refunds r
@@ -284,6 +286,7 @@ type ListSessionRefundsRow struct {
 	Amount      decimal.Decimal `json:"amount"`
 	TipAmount   decimal.Decimal `json:"tip_amount"`
 	DailyNumber int32           `json:"daily_number"`
+	Reference   *string         `json:"reference"`
 	FolioName   string          `json:"folio_name"`
 	FromDrawer  bool            `json:"from_drawer"`
 	RefundedBy  string          `json:"refunded_by"`
@@ -308,6 +311,7 @@ func (q *Queries) ListSessionRefunds(ctx context.Context, registerSessionID *int
 			&i.Amount,
 			&i.TipAmount,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.FromDrawer,
 			&i.RefundedBy,
@@ -513,7 +517,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 }
 
 const sessionSales = `-- name: SessionSales :many
-select o.id, o.daily_number, o.folio_name, o.opened_at, o.status, o.service_type,
+select o.id, o.daily_number, o.reference, o.folio_name, o.opened_at, o.status, o.service_type,
        o.total, o.refund_amount
 from orders o
 where o.register_session_id = $1
@@ -531,6 +535,7 @@ type SessionSalesParams struct {
 type SessionSalesRow struct {
 	ID           int64           `json:"id"`
 	DailyNumber  int32           `json:"daily_number"`
+	Reference    *string         `json:"reference"`
 	FolioName    *string         `json:"folio_name"`
 	OpenedAt     time.Time       `json:"opened_at"`
 	Status       OrderStatus     `json:"status"`
@@ -564,6 +569,7 @@ func (q *Queries) SessionSales(ctx context.Context, arg SessionSalesParams) ([]S
 		if err := rows.Scan(
 			&i.ID,
 			&i.DailyNumber,
+			&i.Reference,
 			&i.FolioName,
 			&i.OpenedAt,
 			&i.Status,

@@ -3,6 +3,7 @@ import { fechaYHora } from './horaDelNegocio';
 import { DEFAULT_TIMEZONE } from './zonaPorDefecto';
 import { money } from './format';
 import { printableLines } from './printableLines';
+import { orderRef } from './orderRef';
 
 const SERVICE: Record<string, string> = {
   mostrador: 'Mostrador',
@@ -173,7 +174,7 @@ function receiptShell(
   opts: { reprint?: boolean; sample?: boolean; preCuenta?: boolean },
   body: string,
 ): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Ticket #${order.number}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Ticket ${esc(orderRef(order))}</title>
 <style>
   @page { size: 80mm auto; margin: 0; }
   /* Todo en negro puro y en negritas: la térmica imprime a 1 bit, así que un gris no sale gris —
@@ -195,13 +196,18 @@ function receiptShell(
   .total { font-size: 15px; font-weight: bold; }
   .logo { display: block; margin: 0 auto 4px; max-width: 40mm; max-height: 20mm; }
   .reprint { font-weight: bold; letter-spacing: 1px; margin: 4px 0; }
+  /* La referencia (spec 104) en su renglón y más grande: el cliente la dicta para reclamar o
+     facturar. A 16 px con 1 px entre letras sus 18 caracteres miden ~50 mm: una línea en el cuerpo de
+     80 mm. */
+  .ref { font-size: 16px; letter-spacing: 1px; margin: 2px 0; }
 </style></head><body>
   ${business.logoDataUri ? `<img class="logo" src="${esc(business.logoDataUri)}" alt=""/>` : ''}
   <h1>${esc(business.businessName)}</h1>
   ${business.address ? `<div class="center muted">${esc(business.address)}</div>` : ''}
   ${business.phone ? `<div class="center muted">Tel. ${esc(business.phone)}</div>` : ''}
   ${business.headerNote ? `<div class="center note">${esc(business.headerNote)}</div>` : ''}
-  <div class="center muted">${order.folioName ? `${order.folioName}${opts.preCuenta ? '' : ' &middot; '}` : ''}${opts.preCuenta ? '' : `Pedido #${order.number}`}</div>
+  ${order.folioName ? `<div class="center muted">${esc(order.folioName)}</div>` : ''}
+  ${!opts.preCuenta && orderRef(order) ? `<div class="center ref">${esc(orderRef(order))}</div>` : ''}
   <div class="center muted">${fechaYHora(order.openedAt, business.timezone ?? DEFAULT_TIMEZONE)}</div>
   <div class="center muted">${esc(SERVICE[order.serviceType] ?? order.serviceType)}${order.customerName ? ` · ${esc(order.customerName)}` : ''}</div>
   ${opts.reprint ? '<div class="center reprint">** REIMPRESIÓN **</div>' : ''}
@@ -299,6 +305,7 @@ export function sampleTicketOrder(): ReceiptOrder {
   return {
     id: 0,
     number: 0,
+    reference: 'CEN000261205K7M3PX',
     status: 'entregada',
     serviceType: 'mostrador',
     customerName: null,

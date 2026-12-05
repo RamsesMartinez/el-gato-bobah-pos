@@ -77,4 +77,16 @@ func TestAPlatformOrderStaysInTheBranchOfItsStore(t *testing.T) {
 	if sesion != nil {
 		t.Fatalf("el pedido de NORTE entró al turno %d de la matriz: su corte lo contaría como venta propia", *sesion)
 	}
+	// Spec 104: la referencia nace al aceptar, con el código de la sucursal de la tienda, aunque no
+	// haya turno; y la respuesta la trae para el aviso de «aceptado».
+	var ref string
+	if err := st.Pool.QueryRow(ctx, `select reference from orders where id = $1`, vista.ID).Scan(&ref); err != nil {
+		t.Fatalf("leer la referencia: %v", err)
+	}
+	if len(ref) != 18 || ref[:6] != "NORTE0" {
+		t.Fatalf("el pedido de la tienda de NORTE nació con la referencia %q; quiere 18 caracteres que empiecen por NORTE0", ref)
+	}
+	if vista.Reference == nil || *vista.Reference != ref {
+		t.Fatalf("la respuesta de aceptar trae %v y la base %q", vista.Reference, ref)
+	}
 }

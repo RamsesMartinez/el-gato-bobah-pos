@@ -705,3 +705,20 @@ describe('Pedidos con la columna «Por aceptar», el ticket y los cerrados', () 
     expect(screen.queryByRole('menuitem', { name: 'Ver ticket' })).toBeNull();
   });
 });
+
+// LA TARJETA NO DICE CUÁNTOS PEDIDOS VAN (spec 104, maqueta «Tablero» C): con nombre, el renglón gris
+// lleva solo los 6 del final de la referencia (la completa en su title); sin nombre, el título es la
+// referencia completa y no se repite. Nunca «#N» ni «#0».
+describe('referencia en la tarjeta', () => {
+  test('con nombre: los 6 del final en el renglón gris', async () => {
+    pintar(pedido({ number: 0, reference: 'CEN000261205K7M3PX' }));
+    const c = await tarjeta();
+    expect(within(c).getByText('K7M3PX')).toHaveAttribute('title', 'CEN000261205K7M3PX');
+    expect(c.textContent).not.toMatch(/#\d/);
+  });
+  test('sin nombre: el título es la referencia completa y no se repite', async () => {
+    pintar(pedido({ number: 0, folioName: '', reference: 'CEN000261205K7M3PX' }));
+    const c = await tarjeta('CEN000261205K7M3PX');
+    expect(c.textContent?.match(/K7M3PX/g)).toHaveLength(1);
+  });
+});

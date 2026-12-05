@@ -31,7 +31,7 @@ function draft(over: Partial<DraftView> = {}): DraftView {
 }
 
 const PEDIDO = {
-  id: 9, number: 17, folioName: 'Khao Manee', status: 'abierta', serviceType: 'mostrador', deliveryPlatformId: null,
+  id: 9, number: 0, reference: 'CEN000261205K7M3PX', folioName: 'Khao Manee', status: 'abierta', serviceType: 'mostrador', deliveryPlatformId: null,
   platformOrderRef: null, customerName: null, subtotal: '130.00', discount: '0.00', deliveryFee: '0.00', total: '130.00',
   currency: 'MXN', paid: false, outstanding: '130.00', openedAt: '2026-10-08T19:00:00Z', payments: [],
   lines: [{ id: 1, productName: 'Kit Kat', quantity: '1', unitPrice: '85.00', lineTotal: '85.00', delivered: '0', cancelled: false },
@@ -82,7 +82,7 @@ describe('un pedido con algo nuevo', () => {
     const c = cuentaImpresa(armarVista({ order: PEDIDO, draft: nuevo, pendientes: [], guardando: false, cabeceraNueva: cab }), ahora)!;
     const html = buildReceiptHtml(c.order, negocio, { preCuenta: c.preCuenta });
     expect(c.preCuenta).toBe(false);
-    expect(html).toContain('Pedido #17');
+    expect(html).toContain('CEN000261205K7M3PX');
     for (const p of ['Kit Kat', 'Chai Miel', 'Coca Cola 355ml']) expect(html).toContain(p);
     // Lo cancelado no se cobra: no va en el papel.
     expect(html).not.toContain('Malteada');

@@ -67,6 +67,7 @@ import { useAbrirDesdeLaUrl } from './abrirDesdeLaUrl';
 import type { RenglonNuevo, RenglonPedido } from './cuentaEnPantalla';
 import { isOwnCharge } from './cuentaEnPantalla';
 import { cuentaImpresa } from './cuentaImpresa';
+import { orderRef } from '../../utils/orderRef';
 
 // Posición de la píldora flotante (carrito/cobrar) como offset desde su esquina inferior-derecha.
 // Clamp aproximado al cargar por si el viewport cambió de tamaño entre sesiones (no dejarla fuera).
@@ -85,7 +86,7 @@ function loadPillOffset(): { x: number; y: number } {
 
 function aPedidoParaCobrar(o: OrderView): PedidoParaCobrar {
   return {
-    id: o.id, number: o.number, folioName: o.folioName, total: o.total, outstanding: o.outstanding,
+    id: o.id, number: o.number, reference: o.reference, folioName: o.folioName, total: o.total, outstanding: o.outstanding,
     currency: o.currency, deliveryPlatformId: o.deliveryPlatformId,
   };
 }
@@ -898,13 +899,13 @@ export function POSPage() {
               {lastOrder?.paid ? <LuCircleCheck size={56} /> : <LuCircleAlert size={56} />}
             </Center>
             <Text fontSize="xl" fontWeight="800">
-              {lastOrder?.folioName || `Pedido #${lastOrder?.number}`}
+              {lastOrder?.folioName || (lastOrder ? orderRef(lastOrder) : '')}
             </Text>
             {lastOrder?.paid ? (
-              <Text color="fg.muted" mb={5}>Cobrado · #{lastOrder?.number}</Text>
+              <Text color="fg.muted" mb={5}>Cobrado{lastOrder?.folioName && orderRef(lastOrder) ? ` · ${orderRef(lastOrder)}` : ''}</Text>
             ) : (
               <Text color="orange.600" fontWeight="700" mb={5}>
-                Falta cobrar {money(Number(lastOrder?.outstanding ?? 0))} · #{lastOrder?.number}
+                Falta cobrar {money(Number(lastOrder?.outstanding ?? 0))}{lastOrder?.folioName && orderRef(lastOrder) ? ` · ${orderRef(lastOrder)}` : ''}
               </Text>
             )}
             <VStack gap={2}>

@@ -12,6 +12,8 @@ import { api } from './client';
 export interface SaleRow {
   id: number;
   dailyNumber: number;
+  // Referencia del pedido (spec 104); nula en los anteriores, que se nombran por su número.
+  reference?: string | null;
   // Nombre con el que se cantó el pedido. Es como el cliente pide su ticket para facturar.
   folioName: string;
   date: string;

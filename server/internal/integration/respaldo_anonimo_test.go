@@ -73,7 +73,7 @@ var noPersonalData = map[string]string{
 	"stock_out_reports.kind":              "tipo de reporte",
 	// Catálogo, configuración y nombres internos del negocio: son lo que las pruebas vienen a probar.
 	"branches.card_count_mode":                      "configuración",
-	"branches.code":                                 "código interno de la sucursal",
+	"branches.code":                                 "código de la sucursal derivado de su nombre (spec 104); no es de una persona",
 	"branches.name":                                 "nombre de la sucursal",
 	"warehouses.name":                               "nombre del lugar donde se guarda mercancía (Local, Bodega)",
 	"branches.timezone":                             "configuración",
@@ -162,6 +162,7 @@ var noPersonalData = map[string]string{
 	"orders.currency":                       "código de moneda",
 	"orders.folio_name":                     "nombre de folio de la lista fija del binario",
 	"orders.platform_order_ref":             "folio de la plataforma, sin datos del cliente",
+	"orders.reference":                      "referencia del pedido: código de sucursal, fecha y 6 al azar (spec 104)",
 	"order_drafts.discard_reason":           "valor de una lista cerrada (check)",
 	"order_drafts.folio_name":               "nombre de folio de la lista fija del binario",
 	"order_drafts.platform_order_ref":       "folio de la plataforma, sin datos del cliente",

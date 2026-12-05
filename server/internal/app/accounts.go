@@ -34,6 +34,7 @@ type AccountItem struct {
 	DraftVersion      *int32          `json:"draftVersion"`
 	OrderID           *int64          `json:"orderId"`
 	Number            *int            `json:"number"`
+	Reference         *string         `json:"reference"`
 	FolioName         *string         `json:"folioName"`
 	State             string          `json:"state"`
 	Group             string          `json:"group"`
@@ -113,7 +114,7 @@ func (s *AccountsService) Live(ctx context.Context, olderDebts bool) (*LiveAccou
 		id, number := r.ID, int(r.DailyNumber)
 		date := r.BusinessDate.Time.Format("2006-01-02")
 		it := AccountItem{
-			Key: "o:" + itoa64(r.ID), Kind: "order", OrderID: &id, Number: &number, FolioName: r.FolioName,
+			Key: "o:" + itoa64(r.ID), Kind: "order", OrderID: &id, Number: &number, Reference: r.Reference, FolioName: r.FolioName,
 			State: state, Group: domain.AccountGroup(state, r.BusinessDate.Time, today),
 			KitchenReady: string(r.Status) == domain.StatusLista, PlatformID: r.DeliveryPlatformID,
 			ServiceType: string(r.ServiceType), CustomerName: r.CustomerName, OpenedAt: r.OpenedAt,

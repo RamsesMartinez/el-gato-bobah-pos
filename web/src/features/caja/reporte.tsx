@@ -26,6 +26,7 @@ import { MovementsTable, ExpensesTable } from './movimientos';
 import { hhmm } from './piezasDeCaja';
 import { CorreccionesDelCorte } from './CorreccionesDelCorte';
 import { ReenviarDelCorte } from './ReenviarDelCorte';
+import { orderRef } from '../../utils/orderRef';
 
 // Cuántas ventas trae cada "Ver más". El mismo tamaño de página que el resto de las listas: pedir
 // de 200 en 200 no cabe en la caja y pedir de 5 en 5 obliga a diez toques para ver un día.
@@ -666,8 +667,10 @@ export function VentasDelCorte({ session, zona = DEFAULT_TIMEZONE }: {
           <Table.Body>
             {ventas.map((v) => (
               <Table.Row key={v.id}>
-                <Table.Cell whiteSpace="nowrap">
-                  #{v.dailyNumber}{v.folioName ? ` · ${v.folioName}` : ''}
+                <Table.Cell>
+                  {/* La referencia en la celda y el nombre debajo: «nombre · referencia» en una línea pasaba de 60 a 250 px. */}
+                  <Text whiteSpace="nowrap">{orderRef(v)}</Text>
+                  {v.folioName && <Text fontSize="xs" color="fg.muted">{v.folioName}</Text>}
                 </Table.Cell>
                 <Table.Cell whiteSpace="nowrap">{hhmm(v.openedAt, zona)}</Table.Cell>
                 <Table.Cell>

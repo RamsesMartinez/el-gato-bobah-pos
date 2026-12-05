@@ -71,62 +71,8 @@ func TestLaVentaSeArchivaEnElDiaEnQueOcurrioYNoEnElDelTurno(t *testing.T) {
 	}
 }
 
-// El contador del folio vive por TURNO, y un turno que ya venía con folios repartidos continúa
-// desde donde iba.
-//
-// Sin la semilla de la migración, el turno de 158 pedidos del ambiente de pruebas habría pedido el
-// número 1 en su siguiente venta. Antes eso pasaba callado; ahora el índice único lo convierte en
-// un 23505 y la venta no se puede cobrar, que es peor. Por eso la semilla no es opcional.
-func TestUnTurnoConFoliosRepartidosContinuaLaNumeracion(t *testing.T) {
-	t.Parallel()
-	st := newTestStore(t)
-	ctx := context.Background()
-
-	cajero := makeUser(t, st, "cajero_semilla", "cajero")
-	prod := makeProduct(t, st, "Café semilla", decimal.RequireFromString("20"), false)
-	efectivo := paymentMethodID(t, st, "Efectivo")
-	sess := abrirCajaPrincipal(t, st, cajero)
-	svc := app.NewOrdersService(st, clock)
-
-	venta := func() *app.OrderView {
-		t.Helper()
-		o, err := crearYCobrar(t, ctx, svc, app.CreateOrderCmd{
-			ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: cajero,
-			Lines:    []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
-			Payments: []app.PaymentInput{{MethodID: efectivo, Amount: decimal.RequireFromString("20")}},
-		})
-		if err != nil {
-			t.Fatalf("crear: %v", err)
-		}
-		return o
-	}
-
-	venta()
-	ultima := venta()
-
-	// Se borra el contador para dejar al turno como lo dejaría la migración SIN semilla: con folios
-	// ya repartidos y sin fila que lo recuerde.
-	if _, err := st.Pool.Exec(ctx, `delete from folio_counters where register_session_id = $1`, sess); err != nil {
-		t.Fatalf("borrar el contador: %v", err)
-	}
-	// La misma sentencia que siembra 0061. Si allá se escribe distinto —un `min` en vez de un `max`,
-	// un group by incompleto— este test deja de reflejarla y hay que moverlos juntos.
-	if _, err := st.Pool.Exec(ctx, `
-		insert into folio_counters (company_id, register_session_id, last_number)
-		select company_id, register_session_id, max(daily_number)
-		from orders where register_session_id is not null
-		group by company_id, register_session_id`); err != nil {
-		t.Fatalf("sembrar: %v", err)
-	}
-
-	siguiente := venta()
-	if siguiente.Number != ultima.Number+1 {
-		t.Errorf("el turno traía el folio %d y la siguiente venta recibió el %d: la semilla no "+
-			"continuó la numeración", ultima.Number, siguiente.Number)
-	}
-}
-
-// Dos cobros simultáneos del mismo turno nunca reciben el mismo número.
+// Dos cobros simultáneos del mismo turno nunca reciben la misma referencia. Antes era el mismo
+// número; desde la spec 104 los pedidos nuevos no tienen número y se distinguen por su referencia.
 //
 // Lo que da esa garantía no es la consulta sino el CANDADO DE FILA del `on conflict do update`, que
 // bloquea el contador hasta el commit. Al mover el contador de `order_counters` a `folio_counters`
@@ -143,7 +89,7 @@ func TestDosCobrosSimultaneosNoCompartenFolio(t *testing.T) {
 	abrirCajaPrincipal(t, st, cajero)
 
 	const cobros = 8
-	numeros := make([]int, cobros)
+	numeros := make([]string, cobros)
 	errs := make([]error, cobros)
 	var wg sync.WaitGroup
 	arranque := make(chan struct{})
@@ -162,13 +108,13 @@ func TestDosCobrosSimultaneosNoCompartenFolio(t *testing.T) {
 				errs[i] = err
 				return
 			}
-			numeros[i] = o.Number
+			numeros[i] = *o.Reference
 		}()
 	}
 	close(arranque)
 	wg.Wait()
 
-	vistos := map[int]int{}
+	vistos := map[string]int{}
 	for i, n := range numeros {
 		if errs[i] != nil {
 			t.Fatalf("cobro %d: %v", i, errs[i])
@@ -177,11 +123,11 @@ func TestDosCobrosSimultaneosNoCompartenFolio(t *testing.T) {
 	}
 	for n, veces := range vistos {
 		if veces > 1 {
-			t.Errorf("el folio %d se repartió %d veces: el contador dejó de serializar", n, veces)
+			t.Errorf("la referencia %s se repartió %d veces", n, veces)
 		}
 	}
 	if len(vistos) != cobros {
-		t.Errorf("%d cobros repartieron %d folios distintos", cobros, len(vistos))
+		t.Errorf("%d cobros repartieron %d referencias distintas", cobros, len(vistos))
 	}
 }
 
@@ -304,13 +250,11 @@ func TestReabrirLaCajaElMismoDiaRenumeraSinColisionar(t *testing.T) {
 		t.Fatalf("venta del turno nuevo: %v", err)
 	}
 
-	if segunda.Number != 1 {
-		t.Errorf("el turno nuevo arrancó en el folio %d y debía arrancar en 1: el contador no es "+
-			"por turno", segunda.Number)
-	}
-	// Y los dos #1 del mismo día conviven en la base, que es lo que el índice viejo prohibía.
-	if primera.Number != segunda.Number {
-		t.Logf("folios %d y %d: el primer turno alcanzó a repartir más de uno", primera.Number, segunda.Number)
+	// Desde la spec 104 ningún turno reparte número: las dos ventas del día se distinguen por su
+	// referencia, y conviven en la base aunque las dos tengan número 0.
+	if segunda.Number != 0 || primera.Number != 0 || *segunda.Reference == *primera.Reference {
+		t.Errorf("números %d y %d, referencias %v y %v: quiere número 0 y referencias distintas",
+			primera.Number, segunda.Number, *primera.Reference, *segunda.Reference)
 	}
 	var vivos int
 	if err := st.Pool.QueryRow(ctx,
@@ -412,9 +356,8 @@ func TestLaMigracionDelFolioSeRevierteYSeReaplica(t *testing.T) {
 	efectivo := paymentMethodID(t, st, "Efectivo")
 	sess := abrirCajaPrincipal(t, st, cajero)
 	svc := app.NewOrdersService(st, clock)
-	var ultimo int
 	for range 3 {
-		o, err := crearYCobrar(t, ctx, svc, app.CreateOrderCmd{
+		_, err := crearYCobrar(t, ctx, svc, app.CreateOrderCmd{
 			ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: cajero,
 			Lines:    []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
 			Payments: []app.PaymentInput{{MethodID: efectivo, Amount: decimal.RequireFromString("10")}},
@@ -422,7 +365,6 @@ func TestLaMigracionDelFolioSeRevierteYSeReaplica(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sembrar: %v", err)
 		}
-		ultimo = o.Number
 	}
 
 	// POR GOOSE Y NO EJECUTANDO EL `Down` CRUDO. La 0061 dejó de poder revertirse sola cuando la
@@ -452,6 +394,16 @@ func TestLaMigracionDelFolioSeRevierteYSeReaplica(t *testing.T) {
 	if err := st.Pool.QueryRow(ctx,
 		`select last_number from folio_counters where register_session_id = $1`, sess).Scan(&sembrado); err != nil {
 		t.Fatalf("leer el contador reaplicado: %v", err)
+	}
+	// Desde la spec 104 los pedidos nuevos nacen con número 0; al bajar, el Down de la 0137 les da
+	// número de su turno (1, 2, 3), y ése es el último folio repartido que la semilla tiene que ver.
+	var ultimo int
+	if err := st.Pool.QueryRow(ctx,
+		`select max(daily_number) from orders where register_session_id = $1`, sess).Scan(&ultimo); err != nil {
+		t.Fatal(err)
+	}
+	if ultimo != 3 {
+		t.Fatalf("tras bajar y subir, el último número del turno es %d: el Down de la 0137 no renumeró los 3 pedidos", ultimo)
 	}
 	if sembrado != ultimo {
 		t.Errorf("tras reaplicar, el contador quedó en %d y el último folio repartido fue %d: la "+

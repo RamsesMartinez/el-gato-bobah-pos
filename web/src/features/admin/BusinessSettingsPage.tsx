@@ -16,9 +16,10 @@ import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
 import { ZONAS_MEXICO } from './zonas';
 import { montoTecleado } from '../../domain/numeros';
-import { LuGlobe, LuPackage, LuShoppingCart, LuStore, LuUsers, LuWallet, LuCalculator } from 'react-icons/lu';
+import { LuGlobe, LuPackage, LuShoppingCart, LuStore, LuUsers, LuWallet, LuCalculator, LuMapPin } from 'react-icons/lu';
 import { SettingsLayout, type SeccionDeAjustes } from './settings/SettingsLayout';
 import { VentaEnWebSection } from './settings/VentaEnWebSection';
+import { BranchCodesSection } from './settings/BranchCodesSection';
 
 // Los tres momentos en los que se puede limpiar la lista de entregados. El texto dice QUÉ pasa, no
 // por qué: el porqué de cada uno es una decisión del dueño, no algo que el operador tenga que leer
@@ -278,6 +279,7 @@ export function BusinessSettingsPage() {
       </Box>
       </VStack>
     ) },
+    { id: 'sucursales', label: 'Sucursales', icon: LuMapPin, resumen: 'Código con el que empieza la referencia de cada pedido', contenido: <BranchCodesSection /> },
     { id: 'web', label: 'Venta en web', icon: LuGlobe, resumen: 'Menú en línea: enlace, código QR, nombre y color', contenido: <VentaEnWebSection /> },
     { id: 'caja', label: 'Caja', icon: LuWallet, resumen: 'Métodos de cobro, contar sin ver lo esperado', contenido: (
       <VStack align="stretch" gap={6}>

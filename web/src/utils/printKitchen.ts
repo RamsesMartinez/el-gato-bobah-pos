@@ -3,6 +3,7 @@ import type { ReceiptOrder } from '../types/pos';
 import { soloHora } from './horaDelNegocio';
 import { DEFAULT_TIMEZONE } from './zonaPorDefecto';
 import { printableLines } from './printableLines';
+import { orderRef } from './orderRef';
 
 // La comanda de cocina: el papel que reemplaza a la libreta.
 //
@@ -38,7 +39,9 @@ const TAMANO_FOLIO = 46;
 export function tamanoDelFolio(nombre: string): number {
   const masLarga = nombre.split(/[\s-]+/).reduce((n, p) => Math.max(n, p.length), 0);
   if (masLarga === 0) return TAMANO_FOLIO;
-  return Math.max(18, Math.min(TAMANO_FOLIO, Math.floor(ANCHO_COMANDA / (AVANCE * masLarga))));
+  // Piso de 16: la referencia de 18 caracteres (spec 104) a 18 px medía 194 de 189 y perdía su final,
+  // que es lo que distingue al pedido.
+  return Math.max(16, Math.min(TAMANO_FOLIO, Math.floor(ANCHO_COMANDA / (AVANCE * masLarga))));
 }
 
 // `soloLineas` limita el papel a esos renglones: es la comanda de un AGREGADO.
@@ -72,12 +75,13 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
 
 // Tipografía grande y de ancho fijo: se lee de lejos, con las manos ocupadas y bajo la luz de una
   // cocina. El folio es lo más grande del papel porque es con lo que se canta el pedido.
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Comanda ${esAgregado ? 'agregado ' : ''}${order.number}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Comanda ${esAgregado ? 'agregado ' : ''}${esc(orderRef(order))}</title>
 <style>
   @page { margin: 4mm; }
   body { font-family: 'Courier New', monospace; font-size: 15px; margin: 0; }
-  .folio { font-size: ${tamanoDelFolio(order.folioName || `#${order.number}`)}px; font-weight: 800; line-height: 1.05; }
-  .num { font-size: 15px; font-weight: 600; color: #444; }
+  .folio { font-size: ${tamanoDelFolio(order.folioName || orderRef(order))}px; font-weight: 800; line-height: 1.05; }
+  /* Negro y grueso: la térmica imprime a 1 bit, y un gris sale como puntos salteados. */
+  .num { font-size: 15px; font-weight: 800; color: #000; }
   .cab { display: flex; justify-content: space-between; align-items: baseline;
          border-bottom: 2px dashed #000; padding-bottom: 6px; margin-bottom: 8px; }
   .hora { font-size: 16px; }
@@ -93,8 +97,8 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
 <div class="cab">
   <div>
     ${esAgregado ? '<div class="agregado">AGREGADO</div>' : ''}
-    <div class="folio">${order.folioName || `#${order.number}`}</div>
-    ${order.folioName ? `<div class="num">#${order.number}</div>` : ''}
+    <div class="folio">${esc(order.folioName || orderRef(order))}</div>
+    ${order.folioName && orderRef(order) ? `<div class="num">${esc(orderRef(order))}</div>` : ''}
   </div>
   <div class="hora">${horaTxt}</div>
 </div>

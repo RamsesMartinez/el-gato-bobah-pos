@@ -14,14 +14,16 @@ func TestNoOwingOrders(t *testing.T) {
 		t.Fatalf("sin pedidos que deban, la caja cierra: err = %v", err)
 	}
 
+	ref := "CEN000261205K7M3PX"
 	err := NoOwingOrders([]OwingOrder{
 		{ID: 1, Number: 12, Name: "Persa", Total: d("120"), Paid: d("55")},
 		{ID: 2, Number: 13, Total: d("20")},
+		{ID: 3, Reference: &ref, Name: "Siamés", Total: d("30")},
 	})
 	if !errors.Is(err, ErrUnpaidOrders) {
 		t.Fatalf("err = %v, quiere ErrUnpaidOrders", err)
 	}
-	for _, want := range []string{"Persa (#12) debe $65.00", "#13 debe $20.00", "Cóbralos o cancélalos"} {
+	for _, want := range []string{"Persa · #12 debe $65.00", "#13 debe $20.00", "Siamés · CEN000261205K7M3PX debe $30.00", "Cóbralos o cancélalos"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("el mensaje %q no dice %q", err.Error(), want)
 		}

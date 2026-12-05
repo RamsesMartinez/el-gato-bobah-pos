@@ -11,6 +11,7 @@ import { money } from '../../utils/format';
 import { missingFor } from '../../domain/cuentas';
 import { antiguedad, nombreDeCuenta } from './estadosDeCuenta';
 import { AccountActions } from './AccountActions';
+import { matchesOrderRef, orderRef } from '../../utils/orderRef';
 
 // TODAS LAS CUENTAS VIVAS, agrupadas (spec 030, US1; lienzo V2-2).
 //
@@ -58,7 +59,7 @@ export function TodasLasCuentasSheet({ isOpen, seleccionada, onElegir, onClose, 
     if (!q) return items;
     return items.filter((c) => nombreDeCuenta(c).toLowerCase().includes(q)
       || (c.customerName ?? '').toLowerCase().includes(q)
-      || (c.number !== null && String(c.number) === q.replace('#', '')));
+      || matchesOrderRef(c, q));
   }, [items, buscar]);
 
   const salir = () => { setBuscar(''); onClose(); };
@@ -103,7 +104,7 @@ export function TodasLasCuentasSheet({ isOpen, seleccionada, onElegir, onClose, 
                       const cuando = g === 'previous_days'
                         ? hora.soloFecha(c.openedAt)
                         : `${hora.soloHora(c.openedAt)} · ${antiguedad(c.openedAt, ahora)}`;
-                      const sub = [c.number !== null ? `#${c.number}` : null, cuando,
+                      const sub = [orderRef(c) || null, cuando,
                         c.kind === 'draft' ? `${c.lineCount} ${c.lineCount === 1 ? 'producto' : 'productos'}` : null].filter(Boolean).join(' · ');
                       return (
                         <HStack key={c.key} data-renglon gap={2} align="stretch">

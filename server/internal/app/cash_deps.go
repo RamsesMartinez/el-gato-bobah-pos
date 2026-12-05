@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -463,14 +462,9 @@ func (s *cashDeps) sinPedidosPendientes(ctx context.Context, sessionID int64) er
 	}
 	partes := make([]string, 0, len(pendientes))
 	for _, p := range pendientes {
-		// El nombre primero porque es lo que se lee en el tablero y lo que se canta; el número va
-		// entre paréntesis para quien busque por ticket. Los pedidos viejos no tienen nombre.
-		num := "#" + strconv.Itoa(p.Number)
-		if p.Name != "" {
-			partes = append(partes, p.Name+" ("+num+")")
-			continue
-		}
-		partes = append(partes, num)
+		// El nombre primero porque es lo que se lee en el tablero y lo que se canta; la referencia
+		// para quien busque por ticket.
+		partes = append(partes, domain.OrderLabel(p.Reference, p.Number, p.Name))
 	}
 	return fmt.Errorf("%w: %s. Entrégalos o cancélalos antes de cerrar",
 		domain.ErrOpenOrders, strings.Join(partes, ", "))
@@ -490,7 +484,7 @@ func (s *cashDeps) pedidosSinEntregar(ctx context.Context, sessionID int64) ([]P
 	}
 	out := make([]PendingOrder, 0, len(filas))
 	for _, f := range filas {
-		out = append(out, PendingOrder{ID: f.ID, Number: int(f.DailyNumber), Name: derefStr(f.FolioName), Total: f.Total})
+		out = append(out, PendingOrder{ID: f.ID, Number: int(f.DailyNumber), Reference: f.Reference, Name: derefStr(f.FolioName), Total: f.Total})
 	}
 	return out, nil
 }
@@ -560,7 +554,7 @@ func (s *cashDeps) sessionSales(ctx context.Context, id int64) ([]SessionSaleVie
 	ventas := make([]SessionSaleView, 0, len(rows)) // no-nil → [] en JSON, nunca null
 	for _, r := range rows {
 		ventas = append(ventas, SessionSaleView{
-			ID: r.ID, DailyNumber: int(r.DailyNumber), FolioName: r.FolioName, OpenedAt: r.OpenedAt,
+			ID: r.ID, DailyNumber: int(r.DailyNumber), Reference: r.Reference, FolioName: r.FolioName, OpenedAt: r.OpenedAt,
 			Status: string(r.Status), ServiceType: string(r.ServiceType),
 			Total: r.Total, Refund: r.RefundAmount,
 		})
@@ -596,10 +590,7 @@ func (s *cashDeps) voidedPayments(ctx context.Context, sessionID int64) ([]Voide
 	}
 	out := make([]VoidedPaymentView, 0, len(rows))
 	for _, v := range rows {
-		folio := fmt.Sprintf("#%d", v.DailyNumber)
-		if v.FolioName != "" {
-			folio = fmt.Sprintf("%s #%d", v.FolioName, v.DailyNumber)
-		}
+		folio := domain.OrderLabel(v.Reference, int(v.DailyNumber), v.FolioName)
 		out = append(out, VoidedPaymentView{
 			Method: v.MethodName, Amount: v.Amount, Tip: v.TipAmount, OrderFolio: folio,
 			VoidedBy: v.VoidedBy, VoidedAt: v.VoidedAt, Reason: v.Reason,
@@ -616,10 +607,7 @@ func (s *cashDeps) sessionRefunds(ctx context.Context, sessionID int64) ([]Refun
 	}
 	out := make([]RefundView, 0, len(rows))
 	for _, r := range rows {
-		folio := fmt.Sprintf("#%d", r.DailyNumber)
-		if r.FolioName != "" {
-			folio = fmt.Sprintf("%s #%d", r.FolioName, r.DailyNumber)
-		}
+		folio := domain.OrderLabel(r.Reference, int(r.DailyNumber), r.FolioName)
 		out = append(out, RefundView{
 			Method: r.MethodName, Amount: r.Amount, Tip: r.TipAmount, OrderFolio: folio, FromDrawer: r.FromDrawer,
 			RefundedBy: r.RefundedBy, RefundedAt: r.CreatedAt, Reason: r.Reason,
@@ -677,7 +665,7 @@ func (s *cashDeps) owingOrders(ctx context.Context, isPrimary bool) ([]domain.Ow
 		return nil, err
 	}
 	for _, f := range filas {
-		o := domain.OwingOrder{ID: f.ID, Number: int(f.DailyNumber), Name: derefStr(f.FolioName), Total: f.Total, Paid: f.Paid, WrittenOff: f.WrittenOffAmount}
+		o := domain.OwingOrder{ID: f.ID, Number: int(f.DailyNumber), Reference: f.Reference, Name: derefStr(f.FolioName), Total: f.Total, Paid: f.Paid, WrittenOff: f.WrittenOffAmount}
 		if o.Outstanding().IsPositive() {
 			out = append(out, o)
 		}

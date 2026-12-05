@@ -4,7 +4,6 @@ package integration
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -266,7 +265,7 @@ func TestTheDeviceFilterOffersEveryDeviceInTheRange(t *testing.T) {
 	}
 }
 
-// CADA RENGLÓN DE PEDIDO DICE DE QUÉ PEDIDO ES, con el mismo nombre que Ventas («Mesa 4 · #12»).
+// CADA RENGLÓN DE PEDIDO DICE DE QUÉ PEDIDO ES, con el mismo nombre que Ventas («Mesa 4 · CEN000…»).
 // Sin eso, la bitácora no se puede cruzar con Ventas ni con el ticket.
 func TestAuditRowsNameTheirOrderLikeSales(t *testing.T) {
 	t.Parallel()
@@ -274,15 +273,12 @@ func TestAuditRowsNameTheirOrderLikeSales(t *testing.T) {
 	abrirCajaPrincipal(t, k.st, k.user)
 	k.ctx = app.WithActorUser(k.ctx, k.user)
 	o := k.order(t, "1", "0", false)
-	var number int32
-	var folio string
-	if err := k.st.Pool.QueryRow(context.Background(), `select daily_number, coalesce(folio_name, '') from orders where id = $1`, o.ID).Scan(&number, &folio); err != nil {
+	var ref, folio string
+	if err := k.st.Pool.QueryRow(context.Background(), `select reference, coalesce(folio_name, '') from orders where id = $1`, o.ID).Scan(&ref, &folio); err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("Venta #%d", number)
-	if folio != "" {
-		want = fmt.Sprintf("%s · #%d", folio, number)
-	}
+	// Spec 104: el pedido se nombra por su referencia, como en Ventas (domain.OrderLabel).
+	want := domain.OrderLabel(&ref, 0, folio)
 	now := time.Now()
 	p, err := app.NewAuditService(k.appSt).List(k.ctx, domain.AuditFilter{From: now.AddDate(0, 0, -1), To: now.AddDate(0, 0, 1), Size: 50})
 	if err != nil {

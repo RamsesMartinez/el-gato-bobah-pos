@@ -37,6 +37,7 @@ GET /api/v1/admin/recipes admin,gerente
 GET /api/v1/admin/web-sales/summary admin,gerente
 GET /api/v1/articles admin,gerente
 GET /api/v1/articles/suggest admin,gerente
+GET /api/v1/branches admin,gerente
 GET /api/v1/branches/card-count-modes admin,gerente
 GET /api/v1/business-settings admin,gerente,cajero,mesero
 GET /api/v1/business-settings/ticket-logo admin,gerente,cajero,mesero
@@ -143,6 +144,7 @@ PATCH /api/v1/admin/groups/{id} admin,gerente
 PATCH /api/v1/admin/modifier-options/{id} admin,gerente
 PATCH /api/v1/admin/products/{id} admin,gerente
 PATCH /api/v1/admin/public-menu admin,gerente
+PATCH /api/v1/branches/{id}/code admin,gerente
 PATCH /api/v1/card-terminals/{id} admin,gerente
 PATCH /api/v1/cash-concepts/{id} admin,gerente
 PATCH /api/v1/cash-registers/{id} admin,gerente

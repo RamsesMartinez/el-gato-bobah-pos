@@ -86,7 +86,7 @@ test.describe('093 · pedidos por aceptar', () => {
     expect(alto!.height).toBeGreaterThanOrEqual(44);
 
     await columna.getByRole('button', { name: 'Aceptar' }).first().click();
-    await expect(page.getByText(/Pedido #\d+ aceptado/)).toBeVisible();
+    await expect(page.getByText(/Pedido [A-Z0-9]{18} aceptado/)).toBeVisible();
     await expect(columna.locator('[data-entrante]')).toHaveCount(1);
 
     await columna.getByRole('button', { name: 'Rechazar' }).click();
