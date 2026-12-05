@@ -90,7 +90,8 @@ func TestMigrationPaymentBounceOnARealBackup(t *testing.T) {
 		var regla string
 		if err := st.Pool.QueryRow(ctx, `select confdeltype from pg_constraint
 			where conrelid = 'order_payments'::regclass and contype = 'f'
-			  and conkey = array[(select attnum from pg_attribute where attrelid = 'order_payments'::regclass and attname = 'bounced_by')]`).Scan(&regla); err != nil {
+			  and confrelid = 'users'::regclass -- simple o compuesta con company_id (0136, #344)
+			  and (select attnum from pg_attribute where attrelid = 'order_payments'::regclass and attname = 'bounced_by') = any(conkey)`).Scan(&regla); err != nil {
 			t.Fatal(err)
 		}
 		if regla != "r" {

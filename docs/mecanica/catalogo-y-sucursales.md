@@ -106,7 +106,10 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   compuesta lo frena porque RLS obliga a que el `company_id` de la fila sea el de la sesión. Lo vigila
   `TestEveryCompanyFKIncludesCompanyID`, que recorre el catálogo; una excepción va en
   `singleColumnFKExceptions` con su porqué.
-- **Una tabla nueva**: el padre necesita `unique (id, company_id)`, y la columna se declara como
+- **Una tabla nueva**: el padre necesita `unique (id, company_id)` **si no tiene ya uno sobre esas dos
+  columnas en cualquier orden** (varios traen `*_tenant_key (company_id, id)`; mira `pg_index`, no solo
+  las restricciones). Con dos equivalentes, un `pg_restore` liga las FK al que quiera y el Down que
+  quita el suyo truena: le pasó a la 0135, y la 0136 quitó los siete redundantes. La columna se declara como
   `foreign key (x_id, company_id) references padre (id, company_id)`. Con `on delete set null` va la
   lista de columnas, `on delete set null (x_id)`: sin ella Postgres también pone `company_id` en null,
   y la columna es `not null`.
@@ -115,7 +118,9 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Una semilla de prueba con un usuario, caja o turno de otra empresa ahora truena.** Antes pasaba en
   silencio, y algunas pruebas de llaves pasaban por la llave equivocada. La semilla usa lo de la
   empresa de la fila (`makeUserIn`), o corre el servicio con el rol de la app y la sesión de su empresa.
-- **Se hizo en dos subidas**: la 0135 agregó las 89 compuestas `not valid` (frenan lo nuevo y conviven
-  con la API anterior); el `validate` y quitar las de una columna van en otra subida, después de
-  contar en producción, por FK, las filas que apuntan a otra empresa. Si hay alguna, el `validate` tumba
-  la subida.
+- **Se hizo en dos subidas** (constitución IV): la 0135 agregó las 89 compuestas `not valid` (frenan lo
+  nuevo y conviven con la API anterior); la 0136 las validó y quitó las de una columna, después de
+  contar en producción, por FK y por slug, las filas que apuntaban a otra empresa (cero, el
+  2026-12-05). Una FK nueva sobre datos que ya existen sigue el mismo camino: `not valid`, lectura,
+  y el `validate` en la subida siguiente; con una fila cruzada el `validate` revierte la migración
+  entera y la API nueva no arranca.
