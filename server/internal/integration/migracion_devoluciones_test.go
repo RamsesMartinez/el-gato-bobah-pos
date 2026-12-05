@@ -59,11 +59,12 @@ func TestLaMigracionDeDevolucionesNoTocaLoQueYaEstaba(t *testing.T) {
 	beto := makeUserIn(t, st, otra, "beto_0060", "cajero")
 
 	// Movimientos de inventario previos a la columna nueva, uno por empresa.
-	for _, u := range []int64{ana, beto} {
-		prod := makeProduct(t, st, "Producto 0060 de "+itoa(int(u)), decimal.RequireFromString("50"), true)
+	// Cada uno en SU empresa: antes los dos caían en la default y el de beto cruzaba (#344).
+	for _, m := range []struct{ company, user int64 }{{defaultCompanyID, ana}, {otra, beto}} {
+		prod := productoDe(t, st, m.company, "Producto 0060 de "+itoa(int(m.user)))
 		if _, err := st.Pool.Exec(ctx,
-			`insert into stock_movements (item_type, product_id, movement_type, quantity, user_id, reason)
-			 values ('producto', $1, 'venta', -1, $2, 'previo a 0060')`, prod, u); err != nil {
+			`insert into stock_movements (company_id, item_type, product_id, movement_type, quantity, user_id, reason)
+			 values ($1, 'producto', $2, 'venta', -1, $3, 'previo a 0060')`, m.company, prod, m.user); err != nil {
 			t.Fatalf("sembrar movimiento: %v", err)
 		}
 	}

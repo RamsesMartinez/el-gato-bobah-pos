@@ -86,8 +86,9 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   que no se ven:
   - **Las reglas son del servicio, no de la base**: un `insert` o `update` por SQL a mano, o el
     importador de FUDO, no las aplican. Se escribe por la API o se revisa a mano.
-  - **`categories.parent_id` es llave foránea de una columna** y salta RLS: aceptaría un padre de otra
-    empresa. El servicio lee el padre bajo RLS y uno ajeno «no existe». La llave compuesta es del #344.
+  - **`categories.parent_id` tiene llave compuesta con `company_id` desde la 0135 (#344)**: antes era de
+    una columna y aceptaba un padre de otra empresa. El servicio sigue leyendo el padre bajo RLS, y uno
+    ajeno «no existe».
   - **Categoría y padre se bloquean en una sola sentencia y en orden de id**
     (`LockCategoriesForChange`): con dos candados en el orden pedido, mover A bajo B y B bajo A a la
     vez daba deadlock (lo vigila `TestCrossedCategoryMovesDoNotDeadlock`).
@@ -96,3 +97,25 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     inactiva, y reactivar un producto no pasa por la llave. Se aceptó para no acoplar el alta de
     productos a un candado más; `categories_list` con `include_inactive` lo deja ver (productos
     activos en una inactiva).
+
+## Llaves foráneas entre tablas de empresa (#344)
+
+- **Toda FK entre dos tablas con `company_id` es compuesta**: `(x_id, company_id) → (id, company_id)`.
+  Postgres revisa la integridad referencial saltándose RLS, así que una de una sola columna acepta el
+  id de una fila de OTRA empresa, y la fila queda apuntando a un registro ajeno sin ningún error. La
+  compuesta lo frena porque RLS obliga a que el `company_id` de la fila sea el de la sesión. Lo vigila
+  `TestEveryCompanyFKIncludesCompanyID`, que recorre el catálogo; una excepción va en
+  `singleColumnFKExceptions` con su porqué.
+- **Una tabla nueva**: el padre necesita `unique (id, company_id)`, y la columna se declara como
+  `foreign key (x_id, company_id) references padre (id, company_id)`. Con `on delete set null` va la
+  lista de columnas, `on delete set null (x_id)`: sin ella Postgres también pone `company_id` en null,
+  y la columna es `not null`.
+- **El rechazo responde 422 `REFERENCE_NOT_FOUND`** con el mismo texto para un id de otra empresa que
+  para uno que no existe (`store.DomainError`): no revela que existe en otra.
+- **Una semilla de prueba con un usuario, caja o turno de otra empresa ahora truena.** Antes pasaba en
+  silencio, y algunas pruebas de llaves pasaban por la llave equivocada. La semilla usa lo de la
+  empresa de la fila (`makeUserIn`), o corre el servicio con el rol de la app y la sesión de su empresa.
+- **Se hizo en dos subidas**: la 0135 agregó las 89 compuestas `not valid` (frenan lo nuevo y conviven
+  con la API anterior); el `validate` y quitar las de una columna van en otra subida, después de
+  contar en producción, por FK, las filas que apuntan a otra empresa. Si hay alguna, el `validate` tumba
+  la subida.
