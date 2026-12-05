@@ -102,7 +102,7 @@ plan que implementan.
 - [X] T042 [P] Anotar la regla en `docs/mecanica/catalogo-y-sucursales.md` (referencia, código editable, `folio_counters` a borrar después)
 - [X] T043 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
 - [X] T044 Recorrido (e2e `referencia-de-pedido.spec.ts` a 1280×854 contra la API local; 2K solo en maquetas) con usuario nuevo a 1280×854 y 2K contra el `make start` del worktree (quickstart 4-7), cerrar los pedidos de prueba
-- [ ] T045 `make ci-local` verde
+- [X] T045 `make ci-local` verde
 
 ## Dependencies
 
