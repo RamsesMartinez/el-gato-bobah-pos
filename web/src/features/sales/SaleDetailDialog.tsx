@@ -192,13 +192,16 @@ export function SaleDetailDialog({ venta: sale, isOpen, onClose }: {
               <VStack as="ul" aria-labelledby="pagos-de-la-venta" align="stretch" gap={2} listStyleType="none">
                 {vivos.map((p) => {
                   const tarjeta = p.methodKind === 'tarjeta';
-                  const conBoton = tarjeta && canChangeTerminal;
+                  // Un pago rebotado ya no es dinero del pedido: no tiene terminal que corregir.
+                  const conBoton = tarjeta && canChangeTerminal && !p.bounced;
                   return (
                     <HStack as="li" key={p.id} minH={conBoton ? '44px' : undefined} justify="space-between" gap={3}>
-                      <Text fontSize="sm" flex="1" minW={0}>
+                      {/* En gris: un pago rebotado sigue en la historia de la venta, pero ya no es dinero cobrado. */}
+                      <Text fontSize="sm" flex="1" minW={0} color={p.bounced ? 'fg.muted' : undefined}>
                         {tarjeta ? `${p.methodName} · ${p.terminalName ?? 'Sin terminal'}` : p.methodName}
+                        {p.bounced && ' · rebotado'}
                       </Text>
-                      <Text fontSize="sm" fontWeight="700" whiteSpace="nowrap">{money(p.amount)}</Text>
+                      <Text fontSize="sm" fontWeight="700" whiteSpace="nowrap" color={p.bounced ? 'fg.muted' : undefined}>{money(p.amount)}</Text>
                       {conBoton && (
                         <Button size="sm" minH="44px" px={3} variant="outline"
                           aria-label={`Cambiar terminal del pago ${p.number}`}

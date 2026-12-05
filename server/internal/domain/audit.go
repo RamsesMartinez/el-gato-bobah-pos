@@ -46,6 +46,7 @@ var auditActions = []struct {
 	{"order.line_modifiers_changed", AuditGroupMoney},
 	{"payment.charged", AuditGroupMoney},
 	{"payment.voided", AuditGroupCancel},
+	{"payment.bounced", AuditGroupCancel},
 	{"payment.refunded", AuditGroupCancel},
 	{"stock.written_off", AuditGroupCancel},
 	{"cash.opened", AuditGroupCash},

@@ -566,6 +566,10 @@ var mcpTools = []MCPTool{
 		"precio unitario de renglones y descuento de la orden con quién lo absorbe (store o platform), con motivo. Recalcula "+
 		"renglón, total y el pago en línea de esa plataforma; el saldo queda en cero. El efectivo y la tarjeta no se tocan. "+
 		"Aplicar pide el expected_version de la vista previa.", ScopeWriteOrders, PermOrdersCorrectCharges),
+	wr("order_payment_bounce", "Registra que un pago de un pedido de mostrador entregado nunca llegó (el banco devolvió la "+
+		"transferencia), también con su turno cerrado, con motivo. Solo pagos que no van al cajón: el efectivo no rebota. "+
+		"El pago se queda en su turno y en su día; lo que el pedido queda debiendo se da por perdido con la fecha de negocio "+
+		"de hoy. Aplicar pide el expected_version de la vista previa.", ScopeWriteOrders, PermOrdersCorrectCharges),
 	wr("order_line_modifiers_set", "Cambia las opciones de un renglón ya guardado (aderezo equivocado, cortesía que faltó), "+
 		"con motivo: manda la selección completa nueva. Repone en el almacén lo que salía por las opciones que se van y "+
 		"descuenta las que entran. En un pedido cobrado no puede mover el precio. Aplicar pide el expected_version de la vista previa.",

@@ -14,7 +14,10 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		"order.cancelled", "order.discount_set", "order.platform_ref_set",
 		// Corregir lo cobrado y las opciones de un renglón ya guardado (spec 100).
 		"order.charge_corrected", "order.line_modifiers_changed", "payment.charged",
-		"payment.voided", "payment.refunded", "stock.written_off", "cash.opened", "cash.closed", "settings.cash_tolerance",
+		"payment.voided",
+		// Pago rebotado (spec 102).
+		"payment.bounced",
+		"payment.refunded", "stock.written_off", "cash.opened", "cash.closed", "settings.cash_tolerance",
 		"cash.closed_without_opener_clock_out", "cash.closed_with_opener_clocked_in", "settings.cash_close_opener_mode",
 		"cash.movement", "cash.movement_corrected", "cash.session_adjusted", "cash.session_adjustment_reversed", "expense.created", "expense.paid", "expense.cancelled", "tip.paid_out",
 		"price.set", "price.deleted", "price.synced", "attendance.clock_in", "attendance.clock_out",
@@ -83,7 +86,7 @@ func TestEveryAuditActionHasAGroup(t *testing.T) {
 		}
 	}
 	cases := map[AuditAction]AuditGroup{
-		"payment.charged": AuditGroupMoney, "payment.terminal_changed": AuditGroupMoney, "payment.voided": AuditGroupCancel, "stock.written_off": AuditGroupCancel,
+		"payment.charged": AuditGroupMoney, "payment.terminal_changed": AuditGroupMoney, "payment.voided": AuditGroupCancel, "payment.bounced": AuditGroupCancel, "stock.written_off": AuditGroupCancel,
 		"order.cancelled": AuditGroupCancel, "price.synced": AuditGroupPrice, "tip.paid_out": AuditGroupCash,
 		"attendance.corrected": AuditGroupAttendance, "user.tracks_attendance_changed": AuditGroupAttendance,
 		"role.created": AuditGroupAttendance, "role.renamed": AuditGroupAttendance, "role.permissions_changed": AuditGroupAttendance,

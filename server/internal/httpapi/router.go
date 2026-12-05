@@ -342,6 +342,12 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						Post("/{id}/charge-correction/preview", h.PreviewChargeCorrection)
 					r.With(RequirePermission(h.permissions, domain.PermOrdersCorrectCharges), rateLimitUser(h.splitWrites)).
 						Post("/{id}/charge-correction", h.CorrectCharge)
+					// Pago rebotado (spec 102): marca un pago que nunca llegó, aunque su turno haya cerrado, y da
+					// por perdido lo que queda. El permiso de corregir lo cobrado, también en la vista previa.
+					r.With(RequirePermission(h.permissions, domain.PermOrdersCorrectCharges), rateLimitUser(h.splitWrites)).
+						Post("/{id}/payments/{paymentId}/bounce/preview", h.PreviewPaymentBounce)
+					r.With(RequirePermission(h.permissions, domain.PermOrdersCorrectCharges), rateLimitUser(h.splitWrites)).
+						Post("/{id}/payments/{paymentId}/bounce", h.BouncePayment)
 					// Corregir en qué terminal se cobró (spec 036): mueve dinero entre terminales del corte.
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsChangeTerminal), rateLimitUser(h.splitWrites)).
 						Post("/{id}/payments/{paymentId}/terminal", h.ChangePaymentTerminal)

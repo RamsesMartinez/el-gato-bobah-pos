@@ -17,6 +17,8 @@ select op.id, op.order_id, pm.is_cash,
   left join entregado e on e.order_payment_id = op.id
  where op.register_session_id = sqlc.arg(session_id)::bigint
    and op.tip_amount > 0
+   -- La propina de un pago rebotado (spec 102) nunca llegó: no se ofrece por entregar.
+   and op.bounced_at is null
  order by op.created_at, op.id;
 
 -- name: RefundedTipsByOrderForSession :many
@@ -55,6 +57,7 @@ select c.order_payment_id, op.order_id, pm.is_cash, c.amount,
   join order_payments op on op.id = c.order_payment_id
   join payment_methods pm on pm.id = op.payment_method_id
   left join usado u on u.order_payment_id = c.order_payment_id
+ where op.bounced_at is null
  order by op.created_at, op.id;
 
 -- name: TipRefundsAfter :many

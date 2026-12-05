@@ -173,8 +173,12 @@ type PaymentView struct {
 	Voided     bool       `json:"voided"`
 	VoidedAt   *time.Time `json:"voidedAt,omitempty"`
 	VoidReason string     `json:"voidReason,omitempty"`
-	MethodID   int16      `json:"methodId"`
-	MethodName string     `json:"methodName"`
+	// Bounced: el pago rebotó (spec 102). Sigue en su turno, pero ya no es dinero del pedido.
+	Bounced      bool       `json:"bounced"`
+	BouncedAt    *time.Time `json:"bouncedAt,omitempty"`
+	BounceReason string     `json:"bounceReason,omitempty"`
+	MethodID     int16      `json:"methodId"`
+	MethodName   string     `json:"methodName"`
 	// MethodKind dice si es tarjeta: solo esos tienen terminal. Vacío en un pago devuelto.
 	MethodKind string          `json:"methodKind"`
 	Amount     decimal.Decimal `json:"amount"`
@@ -810,6 +814,7 @@ func paymentsOf(ctx context.Context, q *db.Queries, orderID int64) ([]PaymentVie
 			Amount: p.Amount, Tip: p.TipAmount, Reference: p.Reference, PaidAt: p.CreatedAt,
 			ReceivedBy: p.ReceivedBy, Split: splitView(p.SplitPart, p.SplitOf), Lines: pl,
 			TerminalID: p.CardTerminalID, TerminalName: p.CardTerminalName,
+			Bounced: p.BouncedAt.Valid, BouncedAt: nullTime(p.BouncedAt), BounceReason: p.BouncedReason,
 		})
 	}
 	for _, v := range voids {

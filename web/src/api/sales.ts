@@ -65,6 +65,10 @@ export interface MethodTotals {
   refunds?: string;
   // Propina devuelta por este medio en el periodo. No está en `total` ni en `refunds`.
   tipRefunds?: string;
+  /** Pagos rebotados de este medio en el periodo (spec 102), ya restados de `total`. */
+  bounced?: string;
+  tipBounced?: string;
+  bounceCount?: number;
 }
 
 export interface ConceptCount { count: number; amount: string }
@@ -91,6 +95,8 @@ export interface SalesSummary {
   pending: ConceptCount;
   // Lo dado por perdido en el periodo («cancelar lo que falta», 2026-10-09). No está en total.
   writtenOff?: ConceptCount;
+  /** Pagos rebotados del periodo (spec 102), ya restados de `total`. */
+  bounced?: ConceptCount;
 }
 
 export type SalesPreset = 'hoy' | 'ayer' | 'semana' | 'mes' | 'rango';

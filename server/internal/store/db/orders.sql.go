@@ -14,6 +14,34 @@ import (
 	"uuid"
 )
 
+const bounceOrderPayment = `-- name: BounceOrderPayment :execrows
+update order_payments
+   set bounced_at = now(), bounced_by = $1, bounced_reason = $2,
+       bounced_business_date = $3
+ where id = $4 and bounced_at is null
+`
+
+type BounceOrderPaymentParams struct {
+	Actor        *int64      `json:"actor"`
+	Reason       *string     `json:"reason"`
+	BusinessDate pgtype.Date `json:"business_date"`
+	ID           int64       `json:"id"`
+}
+
+// `bounced_at is null` hace que dos rebotes del mismo pago no se escriban dos veces.
+func (q *Queries) BounceOrderPayment(ctx context.Context, arg BounceOrderPaymentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bounceOrderPayment,
+		arg.Actor,
+		arg.Reason,
+		arg.BusinessDate,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cancelOrder = `-- name: CancelOrder :exec
 update orders set status = 'cancelada', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3
 where id = $1
@@ -997,7 +1025,7 @@ func (q *Queries) GetOrderLineForRefund(ctx context.Context, arg GetOrderLineFor
 
 const getOrderParaDescuento = `-- name: GetOrderParaDescuento :one
 select o.id, o.status, o.subtotal, o.discount_total, o.delivery_fee, o.total,
-       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid
+       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid
 from orders o
 where o.id = $1
 for update
@@ -1074,9 +1102,54 @@ func (q *Queries) GetOrderPaymentByClientUUID(ctx context.Context, clientUuid *u
 	return i, err
 }
 
+const getOrderPaymentForBounce = `-- name: GetOrderPaymentForBounce :one
+select p.id, p.order_id, p.payment_method_id, pm.name as method_name, pm.affects_cash_drawer, p.amount, p.tip_amount,
+       p.bounced_at, p.business_date, coalesce(rs.status::text, '')::text as session_status,
+       coalesce((select sum(s.amount) from tip_payout_sources s where s.order_payment_id = p.id), 0)::numeric(10,2) as tip_paid_out
+from order_payments p
+join payment_methods pm on pm.id = p.payment_method_id
+left join register_sessions rs on rs.id = p.register_session_id
+where p.id = $1
+`
+
+type GetOrderPaymentForBounceRow struct {
+	ID                int64              `json:"id"`
+	OrderID           int64              `json:"order_id"`
+	PaymentMethodID   int16              `json:"payment_method_id"`
+	MethodName        string             `json:"method_name"`
+	AffectsCashDrawer bool               `json:"affects_cash_drawer"`
+	Amount            decimal.Decimal    `json:"amount"`
+	TipAmount         decimal.Decimal    `json:"tip_amount"`
+	BouncedAt         pgtype.Timestamptz `json:"bounced_at"`
+	BusinessDate      pgtype.Date        `json:"business_date"`
+	SessionStatus     string             `json:"session_status"`
+	TipPaidOut        decimal.Decimal    `json:"tip_paid_out"`
+}
+
+// El pago que rebota (spec 102), con lo que decide el rebote. Se lee DESPUÉS de bloquear el pedido; el
+// turno se lee aquí sin candado: el rebote no toca su arqueo, solo lo informa.
+func (q *Queries) GetOrderPaymentForBounce(ctx context.Context, id int64) (GetOrderPaymentForBounceRow, error) {
+	row := q.db.QueryRow(ctx, getOrderPaymentForBounce, id)
+	var i GetOrderPaymentForBounceRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.PaymentMethodID,
+		&i.MethodName,
+		&i.AffectsCashDrawer,
+		&i.Amount,
+		&i.TipAmount,
+		&i.BouncedAt,
+		&i.BusinessDate,
+		&i.SessionStatus,
+		&i.TipPaidOut,
+	)
+	return i, err
+}
+
 const getOrderPaymentForVoid = `-- name: GetOrderPaymentForVoid :one
 select p.id, p.order_id, p.payment_method_id, p.amount, p.tip_amount, p.reference, p.register_session_id,
-       p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number,
+       p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number, p.bounced_at,
        coalesce(rs.status::text, '')::text as session_status,
        coalesce((select jsonb_agg(jsonb_build_object('lineId', pl.order_line_id, 'qty', pl.qty, 'amount', pl.amount)
                                   order by pl.order_line_id)
@@ -1087,21 +1160,22 @@ where p.id = $1
 `
 
 type GetOrderPaymentForVoidRow struct {
-	ID                int64           `json:"id"`
-	OrderID           int64           `json:"order_id"`
-	PaymentMethodID   int16           `json:"payment_method_id"`
-	Amount            decimal.Decimal `json:"amount"`
-	TipAmount         decimal.Decimal `json:"tip_amount"`
-	Reference         *string         `json:"reference"`
-	RegisterSessionID *int64          `json:"register_session_id"`
-	ReceivedBy        *int64          `json:"received_by"`
-	CreatedAt         time.Time       `json:"created_at"`
-	ClientUuid        *uuid.UUID      `json:"client_uuid"`
-	SplitPart         *int16          `json:"split_part"`
-	SplitOf           *int16          `json:"split_of"`
-	PaymentNumber     *int16          `json:"payment_number"`
-	SessionStatus     string          `json:"session_status"`
-	Covered           []byte          `json:"covered"`
+	ID                int64              `json:"id"`
+	OrderID           int64              `json:"order_id"`
+	PaymentMethodID   int16              `json:"payment_method_id"`
+	Amount            decimal.Decimal    `json:"amount"`
+	TipAmount         decimal.Decimal    `json:"tip_amount"`
+	Reference         *string            `json:"reference"`
+	RegisterSessionID *int64             `json:"register_session_id"`
+	ReceivedBy        *int64             `json:"received_by"`
+	CreatedAt         time.Time          `json:"created_at"`
+	ClientUuid        *uuid.UUID         `json:"client_uuid"`
+	SplitPart         *int16             `json:"split_part"`
+	SplitOf           *int16             `json:"split_of"`
+	PaymentNumber     *int16             `json:"payment_number"`
+	BouncedAt         pgtype.Timestamptz `json:"bounced_at"`
+	SessionStatus     string             `json:"session_status"`
+	Covered           []byte             `json:"covered"`
 }
 
 // El pago a devolver con el estado de su turno. Se lee DESPUÉS de bloquear el pedido.
@@ -1122,6 +1196,7 @@ func (q *Queries) GetOrderPaymentForVoid(ctx context.Context, id int64) (GetOrde
 		&i.SplitPart,
 		&i.SplitOf,
 		&i.PaymentNumber,
+		&i.BouncedAt,
 		&i.SessionStatus,
 		&i.Covered,
 	)
@@ -1170,7 +1245,7 @@ func (q *Queries) GetOrderPaymentShapeByClientUUID(ctx context.Context, clientUu
 const getOrdersForAccounts = `-- name: GetOrdersForAccounts :many
 select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.opened_at, o.updated_at, o.business_date, o.written_off_amount,
-       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid,
+       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
 from orders o
 where o.id = any($1::bigint[])
@@ -1539,7 +1614,7 @@ const listActiveOrders = `-- name: ListActiveOrders :many
 select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select sum(amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid,
+       coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
        (select count(*) from order_lines l
@@ -1641,7 +1716,7 @@ const listDeliveredToday = `-- name: ListDeliveredToday :many
 select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select sum(amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid,
+       coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
        (select count(*) from order_lines l
@@ -2149,7 +2224,7 @@ select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
 from orders o
 left join lateral (
-  select coalesce(sum(p.amount), 0) as paid from order_payments p where p.order_id = o.id
+  select coalesce(sum(p.amount), 0) as paid from order_payments p where p.order_id = o.id and p.bounced_at is null
 ) pagos on true
 where o.status not in ('cancelada', 'reembolsada')
   -- Redundante a propósito, y no se puede quitar. El OR de abajo referencia ` + "`" + `pagos.paid` + "`" + `, que sale
@@ -2500,7 +2575,7 @@ func (q *Queries) ListOrderPaymentVoids(ctx context.Context, orderID int64) ([]L
 }
 
 const listOrderPayments = `-- name: ListOrderPayments :many
-select id, payment_method_id, amount, tip_amount, created_at from order_payments where order_id = $1
+select id, payment_method_id, amount, tip_amount, created_at from order_payments where order_id = $1 and bounced_at is null
 `
 
 type ListOrderPaymentsRow struct {
@@ -2540,7 +2615,8 @@ func (q *Queries) ListOrderPayments(ctx context.Context, orderID int64) ([]ListO
 const listOrderPaymentsForView = `-- name: ListOrderPaymentsForView :many
 select p.id, p.payment_number, p.payment_method_id, pm.name as method_name, pm.kind::text as method_kind, p.amount, p.tip_amount,
        coalesce(p.reference, '')::text as reference, p.created_at, coalesce(u.name, '')::text as received_by,
-       p.split_part, p.split_of, p.card_terminal_id, p.card_terminal_name
+       p.split_part, p.split_of, p.card_terminal_id, p.card_terminal_name, p.bounced_at,
+       coalesce(p.bounced_reason, '')::text as bounced_reason
 from order_payments p
 join payment_methods pm on pm.id = p.payment_method_id
 left join users u on u.id = p.received_by
@@ -2549,23 +2625,25 @@ order by p.created_at, p.id
 `
 
 type ListOrderPaymentsForViewRow struct {
-	ID               int64           `json:"id"`
-	PaymentNumber    *int16          `json:"payment_number"`
-	PaymentMethodID  int16           `json:"payment_method_id"`
-	MethodName       string          `json:"method_name"`
-	MethodKind       string          `json:"method_kind"`
-	Amount           decimal.Decimal `json:"amount"`
-	TipAmount        decimal.Decimal `json:"tip_amount"`
-	Reference        string          `json:"reference"`
-	CreatedAt        time.Time       `json:"created_at"`
-	ReceivedBy       string          `json:"received_by"`
-	SplitPart        *int16          `json:"split_part"`
-	SplitOf          *int16          `json:"split_of"`
-	CardTerminalID   *int64          `json:"card_terminal_id"`
-	CardTerminalName *string         `json:"card_terminal_name"`
+	ID               int64              `json:"id"`
+	PaymentNumber    *int16             `json:"payment_number"`
+	PaymentMethodID  int16              `json:"payment_method_id"`
+	MethodName       string             `json:"method_name"`
+	MethodKind       string             `json:"method_kind"`
+	Amount           decimal.Decimal    `json:"amount"`
+	TipAmount        decimal.Decimal    `json:"tip_amount"`
+	Reference        string             `json:"reference"`
+	CreatedAt        time.Time          `json:"created_at"`
+	ReceivedBy       string             `json:"received_by"`
+	SplitPart        *int16             `json:"split_part"`
+	SplitOf          *int16             `json:"split_of"`
+	CardTerminalID   *int64             `json:"card_terminal_id"`
+	CardTerminalName *string            `json:"card_terminal_name"`
+	BouncedAt        pgtype.Timestamptz `json:"bounced_at"`
+	BouncedReason    string             `json:"bounced_reason"`
 }
 
-// Los pagos vivos de un pedido como los pinta la hoja de cobro.
+// Los pagos de un pedido como los pinta la hoja de cobro; el rebotado (spec 102) viene marcado.
 func (q *Queries) ListOrderPaymentsForView(ctx context.Context, orderID int64) ([]ListOrderPaymentsForViewRow, error) {
 	rows, err := q.db.Query(ctx, listOrderPaymentsForView, orderID)
 	if err != nil {
@@ -2590,6 +2668,8 @@ func (q *Queries) ListOrderPaymentsForView(ctx context.Context, orderID int64) (
 			&i.SplitOf,
 			&i.CardTerminalID,
 			&i.CardTerminalName,
+			&i.BouncedAt,
+			&i.BouncedReason,
 		); err != nil {
 			return nil, err
 		}
@@ -3051,7 +3131,7 @@ func (q *Queries) NextFolioNumber(ctx context.Context, registerSessionID int64) 
 
 const orderPaymentsVersion = `-- name: OrderPaymentsVersion :one
 select count(*)::bigint as n, coalesce(max(id), 0)::bigint as last_id, coalesce(sum(amount), 0)::numeric as total
-from order_payments where order_id = $1
+from order_payments where order_id = $1 and bounced_at is null
 `
 
 type OrderPaymentsVersionRow struct {
@@ -3062,6 +3142,7 @@ type OrderPaymentsVersionRow struct {
 
 // Resumen de los pagos vivos: cobrar o anular escribe order_payments sin tocar orders.updated_at, así
 // que la versión de una vista previa lo incluye (FR-014).
+// Un rebote (spec 102) cambia la versión: el pago deja de estar vivo.
 func (q *Queries) OrderPaymentsVersion(ctx context.Context, orderID int64) (OrderPaymentsVersionRow, error) {
 	row := q.db.QueryRow(ctx, orderPaymentsVersion, orderID)
 	var i OrderPaymentsVersionRow
@@ -3546,7 +3627,7 @@ func (q *Queries) SplitOffOrderLine(ctx context.Context, arg SplitOffOrderLinePa
 const sumOrderPayments = `-- name: SumOrderPayments :one
 select coalesce(sum(amount), 0)::numeric(10,2) as pagado,
        coalesce(sum(tip_amount), 0)::numeric(10,2) as propina
-from order_payments where order_id = $1
+from order_payments where order_id = $1 and bounced_at is null
 `
 
 type SumOrderPaymentsRow struct {
@@ -3554,6 +3635,8 @@ type SumOrderPaymentsRow struct {
 	Propina decimal.Decimal `json:"propina"`
 }
 
+// Solo pagos vivos: un pago rebotado (spec 102) no es dinero del pedido. Toda suma POR PEDIDO lleva
+// `bounced_at is null`; las de un día o un turno no, porque el pago sigue contado donde ocurrió.
 // Lo ya cobrado de un pedido, y la propina ya registrada. Se lee dentro de la tx del cobro y con el
 // pedido bloqueado, que es lo que impide que dos cajeros cobrando a la vez registren cada uno el
 // total completo.
@@ -3574,6 +3657,8 @@ with pagos as (
          min(op.created_at) as primero
     from order_payments op
    where op.order_id = $1
+     -- Un pago rebotado (spec 102) no es dinero que se pueda devolver: nunca llegó.
+     and op.bounced_at is null
    group by op.payment_method_id
 ), devueltos as (
   select r.payment_method_id, sum(r.amount) as devuelto, sum(r.tip_amount) as propina_devuelta
