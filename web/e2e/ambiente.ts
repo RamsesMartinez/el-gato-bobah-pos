@@ -62,6 +62,7 @@ export interface CuentaViva {
   draftId: string | null;
   orderId: number | null;
   number: number | null;
+  reference?: string | null;
   folioName: string | null;
   state: 'capturing' | 'in_kitchen' | 'paid_in_kitchen' | 'partly_paid' | 'delivered_owes';
   platformId: number | null;
@@ -90,6 +91,7 @@ export async function pedidosEnCurso(jwt: string) {
     .map((c) => ({
       id: c.orderId as number,
       number: c.number ?? 0,
+      reference: c.reference ?? null,
       folioName: c.folioName ?? '',
       outstanding: c.outstanding,
       // Lo que no está entregado sigue en cocina: entregar primero, o el corte no cierra.

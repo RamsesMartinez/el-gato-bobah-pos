@@ -119,3 +119,42 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   con la API anterior); el `validate` y quitar las de una columna van en otra subida, después de
   contar en producción, por FK, las filas que apuntan a otra empresa. Si hay alguna, el `validate` tumba
   la subida.
+
+## Referencia del pedido y código de sucursal (spec 104)
+
+- **El pedido se nombra por su referencia, no por un número por turno**: 18 caracteres en mayúsculas,
+  código de sucursal completado a 6 con ceros + fecha de negocio AAMMDD + 6 al azar del alfabeto
+  `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (sin 0/O ni 1/I/L). Una sola regla la arma, la valida y normaliza
+  lo que se busca: `domain.NewOrderReference` / `ParseOrderReference` / `ParseReferenceSuffix`. El
+  «#N» le decía al cliente cuántos pedidos iban.
+- **La referencia es un hecho del pedido**: se escribe una vez al insertar (`orders.reference`) y no se
+  recalcula. Cambiar el código de la sucursal solo afecta a los pedidos que vienen.
+- **Única por empresa con `orders_reference_key`**, una restricción con nombre y no un índice parcial:
+  el insert la nombra en `on conflict on constraint orders_reference_key do nothing` y reintenta con
+  otro sufijo (`insertOrderWithReference`). Nombrar las columnas no se puede (sqlc no conoce
+  `orders.company_id`, 0023) y un `on conflict do nothing` sin árbitro silenciaría también la
+  idempotencia por `client_uuid`.
+- **Los pedidos anteriores no tienen referencia** (`reference` nula) y se nombran y se buscan por su
+  «#N». Los creados por la API anterior durante una subida, también. Ningún texto arma «#N» a mano:
+  el servidor usa `domain.OrderLabel` y el front `web/src/utils/orderRef.ts`; los vigilan
+  `TestNoServerTextNamesAnOrderByItsNumber` y `sin-numero-de-pedido.test.ts`.
+- **El número por turno ya no se reparte**: los pedidos nuevos guardan `daily_number = 0` y nadie
+  escribe `folio_counters`. `daily_number` sigue `not null` porque la API anterior la lee como entero.
+  `folio_counters` y `order_counters` se borran en una subida posterior; mientras existan, volver al
+  número es reversible (el Down de la 0136 renumera y resiembra el contador). Con todos en 0, el número
+  ya no identifica: nada lo usa como llave.
+- **El nombre del pedido (el animal) se elige bajo `LockSessionFolioNames`**, un candado de
+  transacción por turno, siempre después del `for share` sobre el turno. Antes lo serializaba el
+  contador del número.
+- **El código de sucursal**: alfanumérico de 3 a 6, único en la empresa, editable desde Ajustes del
+  negocio › Sucursales (`PATCH /branches/{id}/code`, `business.configure`). Lo pasa a mayúsculas el
+  trigger de update (la columna es `citext` y su check acepta minúsculas, que tumbarían la referencia)
+  y lo valida `domain.ValidBranchCode`. Las sucursales de antes recibieron uno derivado del nombre con
+  `branch_code_from_name` (sin acentos, choque → final 2, 3…), que también usa `CreateCompany`.
+- **Buscar en Ventas**: el mismo cuadro decide por la forma (`SalesFilter.SearchKind`): referencia
+  completa (sin rango de fechas), sus 6 del final (lo que muestra el tablero), «#N» de 1 a 5 dígitos
+  (pedido anterior) o folio de plataforma.
+- **Restaurar un respaldo y bajar la 0135 truena** (visto el 2026-12-05, no lo causó esta spec):
+  `pg_restore` recrea las llaves al final y varias de antes (p. ej. `cash_concepts_category_fkey`)
+  quedan atadas a los índices `*_id_company_key` que creó la 0135; su Down ya no los puede borrar. Las
+  pruebas de migración que bajan de la 0135 sobre una base restaurada fallan por eso.

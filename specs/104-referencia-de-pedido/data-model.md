@@ -37,4 +37,4 @@ alphabet  = 23456789ABCDEFGHJKMNPQRSTUVWXYZ   (31 símbolos)
 ## Lo que se borra en la subida siguiente (no en ésta)
 
 - `folio_counters`, `order_counters`.
-- `queries` `NextFolioNumber` y su `.go` generado.
+- (`NextFolioNumber` ya se quitó en esta subida: nadie lo llamaba.)

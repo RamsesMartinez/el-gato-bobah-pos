@@ -100,7 +100,7 @@ test.describe('la fila de cuentas (US1)', () => {
     await tarjeta.getByRole('button', { name: 'Abrir cuenta' }).click();
     await expect(page).toHaveURL(/\/pos/);
     await abrirTicket(page);
-    await expect(page.getByText(`#${o.number}`).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(o.reference).first()).toBeVisible({ timeout: 30_000 });
   });
 
   test('caso 29 · la fila no se desborda (la medición vive en cabe-en-la-tableta.spec.ts)', async ({ page }) => {
@@ -320,7 +320,7 @@ test.describe('red, recarga y otra tableta (US7)', () => {
     const o = await pedidoPorApi(jwt);
     await entrar(page);
     await abrirPedido(page, o.id);
-    await expect(page.getByText(`#${o.number}`).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(o.reference).first()).toBeVisible({ timeout: 30_000 });
     await pagarPorApi(jwt, o.id);
     await expect(page.getByText(`${o.folioName} se cobró en otra tableta`)).toBeVisible({ timeout: 40_000 });
   });
@@ -333,10 +333,10 @@ test.describe('red, recarga y otra tableta (US7)', () => {
     const aviso = `${o.folioName} se cobró en otra tableta`;
     await entrar(page);
     await abrirPedido(page, o.id);
-    await expect(page.getByText(`#${o.number}`).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(o.reference).first()).toBeVisible({ timeout: 30_000 });
     const b = await otraTableta(browser);
     await abrirPedido(b, o.id);
-    await expect(b.getByText(`#${o.number}`).first()).toBeVisible({ timeout: 30_000 });
+    await expect(b.getByText(o.reference).first()).toBeVisible({ timeout: 30_000 });
 
     // El aviso puede ser un toast que dura segundos: se anota si llegó a aparecer, no si sigue ahí.
     await page.evaluate((texto) => {
@@ -414,7 +414,8 @@ test.describe('cerrar caja con cuentas vivas (US8)', () => {
     const hay = await caja.waitFor({ timeout: 30_000 }).then(() => true).catch(() => false);
     test.skip(!hay, 'no hay una caja abierta en el ambiente');
     const renglon = page.getByRole('button', { name: `Abrir ${o.folioName}`, exact: true }).locator('..');
-    await expect(renglon).toContainText(`${o.folioName} · #${o.number}`);
+    await expect(renglon).toContainText(o.folioName);
+    await expect(renglon).toContainText(o.reference);
     const entero = Math.trunc(Number(o.total)).toLocaleString('en-US');
     await expect(renglon).toContainText(new RegExp(`\\$${entero}(\\.\\d{2})?`));
   });
