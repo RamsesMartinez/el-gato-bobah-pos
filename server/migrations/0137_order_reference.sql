@@ -3,7 +3,7 @@
 -- Sustituye al «#N» por turno, que le decía al cliente cuántos pedidos iban.
 --
 -- Corre con el negocio operando y con la API anterior atendiendo contra esta misma base (0041,
--- constitución IV): todo aquí agrega o relaja. El índice único va aparte, en la 0137, construido con
+-- constitución IV): todo aquí agrega o relaja. El índice único va aparte, en la 0138, construido con
 -- `concurrently` para no bloquear las escrituras de `orders` mientras recorre la tabla.
 --
 -- `lock_timeout`: `add column` y `drop constraint` piden ACCESS EXCLUSIVE un instante; detrás de una

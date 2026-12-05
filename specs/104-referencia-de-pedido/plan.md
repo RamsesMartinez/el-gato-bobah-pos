@@ -20,7 +20,7 @@ derivado de su nombre. Detalle de decisiones en [research.md](research.md).
 
 **Primary Dependencies**: chi, pgx + sqlc, goose; Chakra UI v3, TanStack Query
 
-**Storage**: PostgreSQL (RLS por empresa); migración `0136_order_reference.sql`
+**Storage**: PostgreSQL (RLS por empresa); migración `0137_order_reference.sql`
 
 **Testing**: `go test` (domain table-driven), integración contra Postgres real y base restaurada,
 vitest, Playwright e2e
@@ -161,12 +161,12 @@ specs/104-referencia-de-pedido/
 
 ```text
 server/
-├── migrations/0136_order_reference.sql
+├── migrations/0137_order_reference.sql
 ├── queries/{orders,sales,audit,cash_sessions,cash_history,pedidos_de_plataforma,companies,branches}.sql
 ├── internal/domain/order_reference.go (+ _test)
 ├── internal/app/{orders,move_lines,pedidos_de_plataforma,accounts,cash_deps,cash_report,backoffice,audit_read,sales,branches}.go
 ├── internal/httpapi/{handlers_branches.go,router.go}
-└── internal/integration/order_reference_test.go, migration_0136_test.go
+└── internal/integration/order_reference_test.go, migration_0137_test.go
 web/src/
 ├── utils/orderRef.ts (+ test), sin-numero-de-pedido.test.ts
 ├── features/admin/BranchCodesSection.tsx
@@ -193,12 +193,12 @@ sobre lo escrito arriba y en research/data-model:
    nothing` sin objetivo silenciaría también la idempotencia por `client_uuid` (un reenvío se leería
    como choque de referencia). Queda `constraint orders_reference_key unique (company_id, reference)`
    (los nulos no chocan) y el insert usa `on conflict on constraint orders_reference_key do nothing`.
-2. **Dos migraciones.** `0136_order_reference.sql` (transaccional, `set local lock_timeout = '3s'`):
+2. **Dos migraciones.** `0137_order_reference.sql` (transaccional, `set local lock_timeout = '3s'`):
    columna, check `not valid`, quitar `orders_folio_turno_key`, funciones y relleno de `branches`.
-   `0137_order_reference_index.sql` (`-- +goose NO TRANSACTION`): `create unique index concurrently`
+   `0138_order_reference_index.sql` (`-- +goose NO TRANSACTION`): `create unique index concurrently`
    y `alter table … add constraint orders_reference_key unique using index` (cambio de catálogo breve).
    Nada construye el índice con escrituras bloqueadas.
-3. **Down reversible de verdad.** 0136 Down: renumera los pedidos con `daily_number = 0` y turno,
+3. **Down reversible de verdad.** 0137 Down: renumera los pedidos con `daily_number = 0` y turno,
    por turno y en orden de id, encima del máximo previo; resiembra `folio_counters` con el máximo por
    turno (`insert … on conflict do update`); re-agrega `orders_folio_turno_key`; restaura trigger,
    check `{1,10}` y `headquarters_code`; borra la columna. Los códigos derivados no se recuperan (el

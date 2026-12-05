@@ -92,7 +92,7 @@ func (s *CompanyService) BranchCodes(ctx context.Context) ([]BranchCodeView, err
 }
 
 // SetBranchCode cambia el código de una sucursal. La forma la valida el dominio antes de tocar la
-// base (el check de la 0136 es la red de abajo); otra sucursal de la empresa con el mismo código es
+// base (el check de la 0137 es la red de abajo); otra sucursal de la empresa con el mismo código es
 // un conflicto, y una sucursal ajena «no existe» (RLS).
 func (s *CompanyService) SetBranchCode(ctx context.Context, branchID int64, code string) (BranchCodeView, error) {
 	c, err := domain.ValidBranchCode(code)

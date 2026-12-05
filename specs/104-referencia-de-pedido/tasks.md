@@ -15,7 +15,7 @@ plan que implementan.
 
 ## Phase 1: Setup
 
-- [X] T001 Confirmar que 0136 y 0137 siguen libres contra `origin/develop` (renumerar si 102, 103 o fix/fk-por-empresa ya tomaron números) en `server/migrations/`
+- [X] T001 Confirmar que 0137 y 0138 siguen libres contra `origin/develop` (renumerar si 102, 103 o fix/fk-por-empresa ya tomaron números) en `server/migrations/`
 
 ## Phase 2: Foundational (bloquea todas las historias)
 
@@ -26,9 +26,9 @@ plan que implementan.
 
 ### Migración
 
-- [X] T004 Test de migración contra base restaurada con dos empresas y una segunda sucursal: códigos derivados del nombre (acentos, choque dentro de la empresa, mismo código permitido en otra empresa), check `{3,6}` rechaza un código de 7 por SQL, update en minúsculas queda en mayúsculas, el código ya se puede cambiar, `headquarters_code('a'|'--'|'ñ'|slug largo)` da 3-6, dos pedidos con `daily_number = 0` en el mismo turno se aceptan, `orders_reference_key` rechaza una referencia repetida en la empresa y la acepta en otra, Down renumera, resiembra `folio_counters` y re-agrega `orders_folio_turno_key`; medir el tiempo de 0137 en `server/internal/integration/migration_0136_test.go`
-- [X] T005 Escribir `server/migrations/0136_order_reference.sql` (lock_timeout, columna `reference`, check `not valid`, quitar `orders_folio_turno_key`, `branch_code_from_name`, relleno de códigos con temporales, check `{3,6}`, trigger de update sin inmutabilidad y con `upper`, `headquarters_code` redefinida; Down del plan, punto 3)
-- [X] T006 Escribir `server/migrations/0137_order_reference_index.sql` (`NO TRANSACTION`: índice `concurrently` + `add constraint … using index`; Down: `drop constraint`)
+- [X] T004 Test de migración contra base restaurada con dos empresas y una segunda sucursal: códigos derivados del nombre (acentos, choque dentro de la empresa, mismo código permitido en otra empresa), check `{3,6}` rechaza un código de 7 por SQL, update en minúsculas queda en mayúsculas, el código ya se puede cambiar, `headquarters_code('a'|'--'|'ñ'|slug largo)` da 3-6, dos pedidos con `daily_number = 0` en el mismo turno se aceptan, `orders_reference_key` rechaza una referencia repetida en la empresa y la acepta en otra, Down renumera, resiembra `folio_counters` y re-agrega `orders_folio_turno_key`; medir el tiempo de 0138 en `server/internal/integration/migration_0137_test.go`
+- [X] T005 Escribir `server/migrations/0137_order_reference.sql` (lock_timeout, columna `reference`, check `not valid`, quitar `orders_folio_turno_key`, `branch_code_from_name`, relleno de códigos con temporales, check `{3,6}`, trigger de update sin inmutabilidad y con `upper`, `headquarters_code` redefinida; Down del plan, punto 3)
+- [X] T006 Escribir `server/migrations/0138_order_reference_index.sql` (`NO TRANSACTION`: índice `concurrently` + `add constraint … using index`; Down: `drop constraint`)
 - [X] T007 Clasificar `orders.reference` en `noPersonalData` y actualizar el porqué de `branches.code` en `server/internal/integration/respaldo_anonimo_test.go`
 
 ### Consultas y creación

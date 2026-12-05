@@ -4,198 +4,169 @@ package integration
 
 import (
 	"context"
-	"regexp"
+	"errors"
 	"testing"
-	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pressly/goose/v3"
 )
 
-const orderReferenceVersion = 136
-const orderReferenceIndexVersion = 137
+const validateCompanyFKVersion = 136
 
-// LA 0136 Y LA 0137 (referencia del pedido, spec 104) CONTRA UN RESPALDO REAL CON DOS EMPRESAS Y UNA
-// SEGUNDA SUCURSAL. Lo que ninguna otra prueba ve: que los códigos de sucursal se derivan del nombre
-// sin chocar dentro de la empresa, que la API anterior sigue numerando mientras la nueva guarda 0, que
-// la referencia es única por empresa y no entre empresas, y que el Down deja a la API anterior
-// numerando sin chocar.
+// LA 0136 (VALIDATE de las FK por empresa y adiós a las de una columna, #344) CONTRA UN RESPALDO REAL
+// CON DOS EMPRESAS. Lo que se cuida: que el VALIDATE pase sobre los datos reales y que, con una sola
+// fila cruzada, la migración se niegue entera en vez de dejar la base a medias; que tras subir no
+// quede ninguna FK de una columna entre tablas de empresa y el cruce siga frenado; y que el Down
+// devuelva las de una columna.
 func TestMigration0136OnARealBackup(t *testing.T) {
 	st := restoredStore(t)
-	exigeDosEmpresas(t, st)
 	ctx := context.Background()
-	migrarAbajoHasta(t, st.Pool, orderReferenceVersion-1)
+	exigeDosEmpresas(t, st)
+	migrarAbajoHasta(t, st.Pool, validateCompanyFKVersion-1)
 	t.Cleanup(func() { migrarArriba(t, st.Pool) })
+	up := func() error {
+		return goose.UpToContext(ctx, prepararGoose(t, st.Pool), ".", validateCompanyFKVersion)
+	}
+	count := func(sql string) int {
+		t.Helper()
+		var n int
+		if err := st.Pool.QueryRow(ctx, sql).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const singles = `select count(*) from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+		where c.contype = 'f' and c.connamespace = 'public'::regnamespace and array_length(c.conkey, 1) = 1
+		  and a.attname <> 'company_id'
+		  and exists (select 1 from pg_attribute where attrelid = c.conrelid and attname = 'company_id' and not attisdropped)
+		  and exists (select 1 from pg_attribute where attrelid = c.confrelid and attname = 'company_id' and not attisdropped)`
+	const notValidated = `select count(*) from pg_constraint where contype = 'f' and not convalidated and conname like '%\_company\_fkey'`
 
-	var companyA, companyB int64
-	if err := st.Pool.QueryRow(ctx, `select min(id), max(id) from companies`).Scan(&companyA, &companyB); err != nil {
+	var a, b, aCat int64
+	if err := st.Pool.QueryRow(ctx, `select min(id), max(id) from companies`).Scan(&a, &b); err != nil {
 		t.Fatal(err)
 	}
-	// Una segunda sucursal en la empresa B cuyo nombre deriva al mismo código que su matriz, y con
-	// acento: el relleno tiene que esquivar el choque y quitar el acento sin borrar la letra.
-	var hqName string
-	if err := st.Pool.QueryRow(ctx, `select name from branches where company_id = $1 and is_headquarters`, companyB).Scan(&hqName); err != nil {
+	if err := st.Pool.QueryRow(ctx, `select min(id) from categories where company_id = $1`, a).Scan(&aCat); err != nil {
 		t.Fatal(err)
 	}
-	var segunda, cafeteria int64
-	if err := st.Pool.QueryRow(ctx, `insert into branches (company_id, code, name) values ($1, 'X2', $2) returning id`,
-		companyB, hqName).Scan(&segunda); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Pool.QueryRow(ctx, `insert into branches (company_id, code, name) values ($1, 'X3', 'Cafetería Ñu') returning id`,
-		companyB).Scan(&cafeteria); err != nil {
-		t.Fatal(err)
-	}
-	// Un turno con pedidos numerados por la versión anterior.
-	var session, maxAntes int64
-	if err := st.Pool.QueryRow(ctx, `
-		select register_session_id, max(daily_number) from orders
-		where company_id = $1 and register_session_id is not null
-		group by register_session_id order by count(*) desc limit 1`, companyB).Scan(&session, &maxAntes); err != nil {
-		t.Fatal(err)
-	}
-
-	inicio := time.Now()
-	if err := goose.UpToContext(ctx, prepararGoose(t, st.Pool), ".", orderReferenceIndexVersion); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("0136+0137 sobre el respaldo: %s", time.Since(inicio))
-
-	shape := regexp.MustCompile(`^[A-Z0-9]{3,6}$`)
-	t.Run("toda sucursal tiene código de 3 a 6, único en su empresa", func(t *testing.T) {
-		rows, err := st.Pool.Query(ctx, `select company_id, code::text, name from branches`)
+	crossInsert := func() error {
+		t.Helper()
+		conn := conexionDeEmpresa(t, restoredAppRoleStore(t), b)
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rows.Close()
-		seen := map[[2]any]bool{}
-		for rows.Next() {
-			var c int64
-			var code, name string
-			if err := rows.Scan(&c, &code, &name); err != nil {
-				t.Fatal(err)
-			}
-			if !shape.MatchString(code) {
-				t.Errorf("la sucursal %q quedó con el código %q, fuera de 3 a 6", name, code)
-			}
-			if seen[[2]any{c, code}] {
-				t.Errorf("dos sucursales de la empresa %d con el código %q", c, code)
-			}
-			seen[[2]any{c, code}] = true
-		}
-	})
-	t.Run("la segunda con el nombre de la matriz no choca y el acento no se come la letra", func(t *testing.T) {
-		var hq, dup, cafe string
-		_ = st.Pool.QueryRow(ctx, `select code::text from branches where company_id = $1 and is_headquarters`, companyB).Scan(&hq)
-		_ = st.Pool.QueryRow(ctx, `select code::text from branches where id = $1`, segunda).Scan(&dup)
-		_ = st.Pool.QueryRow(ctx, `select code::text from branches where id = $1`, cafeteria).Scan(&cafe)
-		if hq == dup {
-			t.Fatalf("la matriz y la segunda sucursal quedaron con el mismo código %q", hq)
-		}
-		if cafe != "CAFETE" {
-			t.Fatalf("«Cafetería Ñu» derivó a %q; esperaba CAFETE (sin acento, sin perder la letra)", cafe)
-		}
-	})
-	t.Run("el mismo código se permite en otra empresa", func(t *testing.T) {
-		var hqA string
-		_ = st.Pool.QueryRow(ctx, `select code::text from branches where company_id = $1 and is_headquarters`, companyA).Scan(&hqA)
-		if _, err := st.Pool.Exec(ctx, `update branches set code = $1 where id = $2`, hqA, cafeteria); err != nil {
-			t.Fatalf("el código %q de otra empresa debería poder repetirse: %v", hqA, err)
-		}
-	})
-	t.Run("el código ya se puede cambiar, en minúsculas queda en mayúsculas", func(t *testing.T) {
-		var code string
-		if err := st.Pool.QueryRow(ctx, `update branches set code = 'nor' where id = $1 returning code::text`, segunda).Scan(&code); err != nil {
-			t.Fatalf("cambiar el código: %v", err)
-		}
-		if code != "NOR" {
-			t.Fatalf("el código quedó %q: en minúsculas metería minúsculas en la referencia", code)
-		}
-	})
-	t.Run("un código de 7 o de 2 lo rechaza la base", func(t *testing.T) {
-		_, err := st.Pool.Exec(ctx, `update branches set code = 'ABCDEFG' where id = $1`, segunda)
-		exigeViolacionDeRestriccion(t, err, "un código de 7, con el que la referencia no se arma")
-		_, err = st.Pool.Exec(ctx, `update branches set code = 'AB' where id = $1`, segunda)
-		exigeViolacionDeRestriccion(t, err, "un código de 2")
-	})
-	t.Run("headquarters_code de la API anterior da de 3 a 6", func(t *testing.T) {
-		for _, slug := range []string{"a", "--", "ñ", "una-empresa-con-slug-largo"} {
-			var code string
-			if err := st.Pool.QueryRow(ctx, `select headquarters_code($1)`, slug).Scan(&code); err != nil {
-				t.Fatal(err)
-			}
-			if !shape.MatchString(code) {
-				t.Errorf("headquarters_code(%q) = %q: la API anterior no podría dar de alta esa empresa", slug, code)
-			}
-		}
-	})
-
-	clon := func(dailyNumber int64, ref any) error {
-		_, err := st.Pool.Exec(ctx, `
-			insert into orders (company_id, client_uuid, business_date, daily_number, service_type, register_session_id,
-			                    opened_by, subtotal, total, status, branch_id, reference)
-			select company_id, gen_random_uuid(), business_date, $2, service_type, register_session_id,
-			       opened_by, 0, 0, 'entregada', branch_id, $3
-			from orders where register_session_id = $1 limit 1`, session, dailyNumber, ref)
+		defer func() { _ = tx.Rollback(ctx) }()
+		_, err = tx.Exec(ctx, `insert into products (name, category_id, price) values ('Cruzado 0136', $1, 10)`, aCat)
 		return err
 	}
-	t.Run("dos pedidos nuevos con número 0 en el mismo turno conviven", func(t *testing.T) {
-		if err := clon(0, nil); err != nil {
+
+	t.Run("con una fila cruzada se niega entera", func(t *testing.T) {
+		// La fila que dejaba el defecto antes de la 0135: se planta saltando las FK (replica), como
+		// estaría en una base que la escribió antes de subir.
+		var prod int64
+		if err := st.Pool.QueryRow(ctx, `select min(id) from products where company_id = $1`, b).Scan(&prod); err != nil {
 			t.Fatal(err)
 		}
-		if err := clon(0, nil); err != nil {
-			t.Fatalf("el segundo pedido con número 0 en el turno chocó: %v", err)
-		}
-	})
-	t.Run("la API anterior sigue numerando encima", func(t *testing.T) {
-		if err := clon(maxAntes+1, nil); err != nil {
-			t.Fatalf("la versión anterior no pudo guardar su número %d: %v", maxAntes+1, err)
-		}
-	})
-	t.Run("la referencia es única en la empresa y no entre empresas", func(t *testing.T) {
-		if err := clon(0, "NOR000261205K7M3PX"); err != nil {
+		var orig int64
+		if err := st.Pool.QueryRow(ctx, `select category_id from products where id = $1`, prod).Scan(&orig); err != nil {
 			t.Fatal(err)
 		}
-		exigeViolacionDeRestriccion(t, clon(0, "NOR000261205K7M3PX"), "dos pedidos de la empresa con la misma referencia")
-		var otraSesion int64
-		if err := st.Pool.QueryRow(ctx, `select register_session_id from orders where company_id = $1 and register_session_id is not null limit 1`, companyA).Scan(&otraSesion); err != nil {
-			t.Fatal(err)
+		plant := func(cat int64) {
+			t.Helper()
+			tx, err := st.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `set local session_replication_role = replica`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `update products set category_id = $1 where id = $2`, cat, prod); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
 		}
-		_, err := st.Pool.Exec(ctx, `
-			insert into orders (company_id, client_uuid, business_date, daily_number, service_type, register_session_id,
-			                    opened_by, subtotal, total, status, branch_id, reference)
-			select company_id, gen_random_uuid(), business_date, 0, service_type, register_session_id,
-			       opened_by, 0, 0, 'entregada', branch_id, 'NOR000261205K7M3PX'
-			from orders where register_session_id = $1 limit 1`, otraSesion)
-		if err != nil {
-			t.Fatalf("otra empresa no pudo usar la misma referencia: %v", err)
+		plant(aCat)
+		t.Cleanup(func() { plant(orig) })
+		var pg *pgconn.PgError
+		if err := up(); !errors.As(err, &pg) || pg.Code != "23503" || pg.ConstraintName != "products_category_id_company_fkey" {
+			t.Fatalf("la 0136 con un producto de B en una categoría de A = %v; quiere que la frene el VALIDATE de products_category_id_company_fkey", err)
 		}
-		exigeViolacionDeRestriccion(t, clon(0, "NOR000261205K7M3PO"), "una referencia con O en el sufijo")
+		if v := versionDeEsquema(t, st); v != validateCompanyFKVersion-1 {
+			t.Fatalf("la migración fallida dejó la base en la %d", v)
+		}
+		if n := count(singles); n != 89 {
+			t.Fatalf("la migración fallida quitó FK de una columna: quedan %d de 89", n)
+		}
 	})
 
-	t.Run("el Down renumera, resiembra el contador y deja a la API anterior sin chocar", func(t *testing.T) {
-		migrarAbajoHasta(t, st.Pool, orderReferenceVersion-1)
-		var ceros, repetidos int
-		if err := st.Pool.QueryRow(ctx, `select count(*) from orders where register_session_id = $1 and daily_number = 0`, session).Scan(&ceros); err != nil {
+	if err := up(); err != nil {
+		t.Fatalf("la 0136 no subió sobre el respaldo real: %v", err)
+	}
+
+	t.Run("no queda ninguna FK de una columna y todas las compuestas están validadas", func(t *testing.T) {
+		if n := count(singles); n != 0 {
+			t.Fatalf("quedan %d FK de una columna entre tablas de empresa", n)
+		}
+		if n := count(notValidated); n != 0 {
+			t.Fatalf("quedan %d compuestas sin validar", n)
+		}
+		if n := count(`select count(*) from pg_constraint where contype = 'f' and convalidated and conname like '%\_company\_fkey'`); n < 89 {
+			t.Fatalf("solo %d compuestas validadas; la 0135 agregó 89", n)
+		}
+	})
+
+	// La 0135 agregó unique (id, company_id) en 7 padres que ya tenían su *_tenant_key (company_id, id).
+	// Dos equivalentes y un pg_restore liga las FK al que no toca: el Down de la 0135 ya no podía
+	// quitarlo y toda prueba de migración que baja de ahí tronaba.
+	t.Run("ningún padre queda con dos unique equivalentes sobre (id, company_id)", func(t *testing.T) {
+		const dup = `select count(*) from (
+			select i.indrelid from pg_index i
+			  join pg_attribute a1 on a1.attrelid = i.indrelid and a1.attname = 'id'
+			  join pg_attribute a2 on a2.attrelid = i.indrelid and a2.attname = 'company_id'
+			 where i.indisunique and i.indpred is null and i.indnatts = 2
+			   -- products ya traía los dos antes de la 0135, y ninguna migración quita uno
+			   and i.indrelid <> 'products'::regclass
+			   and i.indkey::int2[] @> array[a1.attnum, a2.attnum]
+			 group by i.indrelid having count(*) > 1) d`
+		if n := count(dup); n != 0 {
+			t.Fatalf("%d tablas con dos unique equivalentes sobre (id, company_id)", n)
+		}
+	})
+
+	t.Run("el cruce sigue frenado", func(t *testing.T) {
+		var pg *pgconn.PgError
+		if err := crossInsert(); !errors.As(err, &pg) || pg.ConstraintName != "products_category_id_company_fkey" {
+			t.Fatalf("un producto de B en una categoría de A = %v; quiere que lo frene la compuesta", err)
+		}
+	})
+
+	t.Run("el Down devuelve las de una columna y el Up las vuelve a quitar", func(t *testing.T) {
+		if err := goose.DownContext(ctx, prepararGoose(t, st.Pool), "."); err != nil {
+			t.Fatalf("Down: %v", err)
+		}
+		if n := count(singles); n != 89 {
+			t.Fatalf("tras el Down hay %d FK de una columna; la 0135 dejaba 89", n)
+		}
+		// NOT VALID como las dejó la 0135: validadas, volver a subir no revisaría nada.
+		if n := count(notValidated); n != 89 {
+			t.Fatalf("tras el Down hay %d compuestas sin validar; la 0135 dejaba 89", n)
+		}
+		// Y los siete uniques que el Down de la 0135 quita.
+		if n := count(`select count(*) from pg_constraint where contype = 'u' and conname in (
+			'expense_categories_id_company_key', 'payment_methods_id_company_key', 'platform_connections_id_company_key',
+			'register_cash_movements_id_company_key', 'register_sessions_id_company_key', 'suppliers_id_company_key',
+			'users_id_company_key')`); n != 7 {
+			t.Fatalf("tras el Down hay %d de los 7 uniques de la 0135", n)
+		}
+		if err := up(); err != nil {
 			t.Fatal(err)
 		}
-		if ceros != 0 {
-			t.Fatalf("quedaron %d pedidos con número 0 en el turno después del Down", ceros)
+		if n := count(singles); n != 0 {
+			t.Fatalf("tras volver a subir quedan %d FK de una columna", n)
 		}
-		if err := st.Pool.QueryRow(ctx, `select count(*) - count(distinct daily_number) from orders where register_session_id = $1`, session).Scan(&repetidos); err != nil {
-			t.Fatal(err)
-		}
-		if repetidos != 0 {
-			t.Fatalf("%d números repetidos en el turno después del Down", repetidos)
-		}
-		var contador, maximo int64
-		_ = st.Pool.QueryRow(ctx, `select last_number from folio_counters where register_session_id = $1`, session).Scan(&contador)
-		_ = st.Pool.QueryRow(ctx, `select max(daily_number) from orders where register_session_id = $1`, session).Scan(&maximo)
-		if contador < maximo {
-			t.Fatalf("el contador quedó en %d con el número %d ya usado: la API anterior repetiría números", contador, maximo)
-		}
-		var code string
-		_ = st.Pool.QueryRow(ctx, `select code::text from branches where id = $1`, segunda).Scan(&code)
-		_, err := st.Pool.Exec(ctx, `update branches set code = 'OTRO' where id = $1`, segunda)
-		exigeViolacionDeRestriccion(t, err, "cambiar el código después del Down (vuelve a ser inmutable)")
 	})
 }

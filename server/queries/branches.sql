@@ -15,7 +15,7 @@ select exists (
 );
 
 -- name: SetBranchCode :one
--- Cambia el código de una sucursal. Lo pasa a mayúsculas el trigger y lo valida su check (0136); un
+-- Cambia el código de una sucursal. Lo pasa a mayúsculas el trigger y lo valida su check (0137); un
 -- código que ya tiene otra sucursal de la empresa truena con 23505. Cambiarlo no toca ninguna
 -- referencia ya hecha: la referencia vive en el pedido.
 update branches set code = @code::text where id = @id

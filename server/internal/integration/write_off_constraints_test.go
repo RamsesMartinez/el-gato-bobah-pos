@@ -31,7 +31,8 @@ func TestWriteOffCannotExceedTheOrderTotal(t *testing.T) {
 	var regla string
 	if err := k.st.Pool.QueryRow(k.ctx, `select confdeltype from pg_constraint
 		where conrelid = 'orders'::regclass and contype = 'f'
-		  and conkey = array[(select attnum from pg_attribute where attrelid = 'orders'::regclass and attname = 'written_off_by')]`).Scan(&regla); err != nil {
+		  and confrelid = 'users'::regclass
+		  and (select attnum from pg_attribute where attrelid = 'orders'::regclass and attname = 'written_off_by') = any(conkey)`).Scan(&regla); err != nil {
 		t.Fatal(err)
 	}
 	if regla != "r" {

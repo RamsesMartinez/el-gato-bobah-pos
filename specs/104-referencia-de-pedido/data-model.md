@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `reference` | text | sí | 18 caracteres `^[A-Z0-9]{6}[0-9]{6}[2-9A-HJKMNP-Z]{6}$` (check `not valid`). Nulo = pedido anterior a esta feature o creado por la versión anterior en el traslape. Se escribe una vez al insertar y nunca se actualiza. |
 
-- Restricción: `orders_reference_key unique (company_id, reference)` (los nulos no chocan), construida con un índice `concurrently` en 0137 y adjuntada con `using index`.
+- Restricción: `orders_reference_key unique (company_id, reference)` (los nulos no chocan), construida con un índice `concurrently` en 0138 y adjuntada con `using index`.
 - `daily_number`: sigue `not null`; los pedidos nuevos llevan 0. Se quita
   `orders_folio_turno_key unique (company_id, register_session_id, daily_number)`.
 - `orders_folio_turno` (nombre único por turno) se queda.
