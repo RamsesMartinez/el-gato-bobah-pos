@@ -143,7 +143,7 @@ from order_payments where client_uuid = $1;
 select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select sum(amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid,
+       coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
        (select count(*) from order_lines l
@@ -167,7 +167,7 @@ join order_lines ol on ol.id = olm.order_line_id
 where ol.order_id = $1;
 
 -- name: ListOrderPayments :many
-select id, payment_method_id, amount, tip_amount, created_at from order_payments where order_id = $1;
+select id, payment_method_id, amount, tip_amount, created_at from order_payments where order_id = $1 and bounced_at is null;
 
 -- name: RecentModifierPicks :many
 -- Histórico de opciones elegidas por producto/grupo, para defaults contextuales.
@@ -192,7 +192,7 @@ where id = $1;
 select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select sum(amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid,
+       coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
        (select count(*) from order_lines l
@@ -287,7 +287,7 @@ where o.id = $1;
 -- Trae lo pagado porque de eso depende si el cambio se permite: un pedido ya cobrado por completo
 -- no admite mover su total, que es contra lo que se registraron esos pagos.
 select o.id, o.status, o.subtotal, o.discount_total, o.delivery_fee, o.total,
-       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid
+       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid
 from orders o
 where o.id = $1
 for update;
@@ -394,6 +394,8 @@ where o.status in ('abierta','lista') and l.cancelled_at is null
 order by olm.order_line_id, olm.id;
 
 -- name: SumOrderPayments :one
+-- Solo pagos vivos: un pago rebotado (spec 102) no es dinero del pedido. Toda suma POR PEDIDO lleva
+-- `bounced_at is null`; las de un día o un turno no, porque el pago sigue contado donde ocurrió.
 -- Lo ya cobrado de un pedido, y la propina ya registrada. Se lee dentro de la tx del cobro y con el
 -- pedido bloqueado, que es lo que impide que dos cajeros cobrando a la vez registren cada uno el
 -- total completo.
@@ -403,7 +405,7 @@ order by olm.order_line_id, olm.id;
 -- $750 que nadie dejó.
 select coalesce(sum(amount), 0)::numeric(10,2) as pagado,
        coalesce(sum(tip_amount), 0)::numeric(10,2) as propina
-from order_payments where order_id = $1;
+from order_payments where order_id = $1 and bounced_at is null;
 
 -- name: ListLiveOrders :many
 -- Los pedidos de la fila de cuentas del POS (spec 030): los que siguen en cocina, de cualquier fecha,
@@ -428,7 +430,7 @@ select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
 from orders o
 left join lateral (
-  select coalesce(sum(p.amount), 0) as paid from order_payments p where p.order_id = o.id
+  select coalesce(sum(p.amount), 0) as paid from order_payments p where p.order_id = o.id and p.bounced_at is null
 ) pagos on true
 where o.status not in ('cancelada', 'reembolsada')
   -- Redundante a propósito, y no se puede quitar. El OR de abajo referencia `pagos.paid`, que sale
@@ -451,7 +453,7 @@ order by o.opened_at;
 -- «Nuevo» viva (research R-9). Sin esto lo capturado quedaría en una cuenta que nadie ve.
 select o.id, o.daily_number, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.opened_at, o.updated_at, o.business_date, o.written_off_amount,
-       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id), 0)::numeric(10,2) as paid,
+       coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l where l.order_id = o.id and l.cancelled_at is null)::int as renglones
 from orders o
 where o.id = any(@ids::bigint[])
@@ -517,6 +519,8 @@ with pagos as (
          min(op.created_at) as primero
     from order_payments op
    where op.order_id = sqlc.arg(order_id)
+     -- Un pago rebotado (spec 102) no es dinero que se pueda devolver: nunca llegó.
+     and op.bounced_at is null
    group by op.payment_method_id
 ), devueltos as (
   select r.payment_method_id, sum(r.amount) as devuelto, sum(r.tip_amount) as propina_devuelta
@@ -761,10 +765,11 @@ where p.client_uuid = $1;
 select order_id from order_payment_voids where client_uuid = $1;
 
 -- name: ListOrderPaymentsForView :many
--- Los pagos vivos de un pedido como los pinta la hoja de cobro.
+-- Los pagos de un pedido como los pinta la hoja de cobro; el rebotado (spec 102) viene marcado.
 select p.id, p.payment_number, p.payment_method_id, pm.name as method_name, pm.kind::text as method_kind, p.amount, p.tip_amount,
        coalesce(p.reference, '')::text as reference, p.created_at, coalesce(u.name, '')::text as received_by,
-       p.split_part, p.split_of, p.card_terminal_id, p.card_terminal_name
+       p.split_part, p.split_of, p.card_terminal_id, p.card_terminal_name, p.bounced_at,
+       coalesce(p.bounced_reason, '')::text as bounced_reason
 from order_payments p
 join payment_methods pm on pm.id = p.payment_method_id
 left join users u on u.id = p.received_by
@@ -802,7 +807,7 @@ group by pl.order_line_id;
 -- name: GetOrderPaymentForVoid :one
 -- El pago a devolver con el estado de su turno. Se lee DESPUÉS de bloquear el pedido.
 select p.id, p.order_id, p.payment_method_id, p.amount, p.tip_amount, p.reference, p.register_session_id,
-       p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number,
+       p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number, p.bounced_at,
        coalesce(rs.status::text, '')::text as session_status,
        coalesce((select jsonb_agg(jsonb_build_object('lineId', pl.order_line_id, 'qty', pl.qty, 'amount', pl.amount)
                                   order by pl.order_line_id)
@@ -810,6 +815,24 @@ select p.id, p.order_id, p.payment_method_id, p.amount, p.tip_amount, p.referenc
 from order_payments p
 left join register_sessions rs on rs.id = p.register_session_id
 where p.id = $1;
+
+-- name: GetOrderPaymentForBounce :one
+-- El pago que rebota (spec 102), con lo que decide el rebote. Se lee DESPUÉS de bloquear el pedido; el
+-- turno se lee aquí sin candado: el rebote no toca su arqueo, solo lo informa.
+select p.id, p.order_id, p.payment_method_id, pm.name as method_name, pm.affects_cash_drawer, p.amount, p.tip_amount,
+       p.bounced_at, p.business_date, coalesce(rs.status::text, '')::text as session_status,
+       coalesce((select sum(s.amount) from tip_payout_sources s where s.order_payment_id = p.id), 0)::numeric(10,2) as tip_paid_out
+from order_payments p
+join payment_methods pm on pm.id = p.payment_method_id
+left join register_sessions rs on rs.id = p.register_session_id
+where p.id = $1;
+
+-- name: BounceOrderPayment :execrows
+-- `bounced_at is null` hace que dos rebotes del mismo pago no se escriban dos veces.
+update order_payments
+   set bounced_at = now(), bounced_by = sqlc.arg(actor), bounced_reason = sqlc.arg(reason),
+       bounced_business_date = sqlc.arg(business_date)
+ where id = sqlc.arg(id) and bounced_at is null;
 
 -- name: CreateOrderPaymentVoid :exec
 insert into order_payment_voids (order_id, original_payment_id, payment_number, payment_method_id, amount, tip_amount,
@@ -1005,8 +1028,9 @@ where id = sqlc.arg(id);
 -- name: OrderPaymentsVersion :one
 -- Resumen de los pagos vivos: cobrar o anular escribe order_payments sin tocar orders.updated_at, así
 -- que la versión de una vista previa lo incluye (FR-014).
+-- Un rebote (spec 102) cambia la versión: el pago deja de estar vivo.
 select count(*)::bigint as n, coalesce(max(id), 0)::bigint as last_id, coalesce(sum(amount), 0)::numeric as total
-from order_payments where order_id = $1;
+from order_payments where order_id = $1 and bounced_at is null;
 
 -- CAMBIAR LAS OPCIONES DE UN RENGLÓN YA GUARDADO (spec 100).
 

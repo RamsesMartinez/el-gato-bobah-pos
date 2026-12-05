@@ -196,6 +196,7 @@ update order_draft_lines set notes         = null where notes         is not nul
 update orders          set cancel_reason = 'motivo anonimizado' where cancel_reason is not null;
 update orders          set refund_reason = 'motivo anonimizado' where refund_reason is not null;
 update orders          set written_off_reason = 'motivo anonimizado' where written_off_reason is not null;
+update order_payments  set bounced_reason = 'motivo anonimizado' where bounced_reason is not null;
 update order_refunds   set reason        = 'motivo anonimizado' where reason        is not null;
 update order_lines     set cancel_reason = 'motivo anonimizado' where cancel_reason is not null;
 update order_payment_voids set reason = 'motivo anonimizado', reference = null;
@@ -363,7 +364,7 @@ FUGAS=$(psql_ "$TEST_RESTORED_DATABASE_URL" -tAc "
        + (select count(*) from audit_events where before is not null or after is not null or ip is not null or device is not null)
        + (select count(*) from expense_items where description <> 'concepto anonimizado')
        + (select count(*) from expenses where description <> 'gasto anonimizado' or cancel_reason <> 'motivo anonimizado' or doc_raw is not null)
-       + (select count(*) from order_payments where reference is not null)
+       + (select count(*) from order_payments where reference is not null or bounced_reason <> 'motivo anonimizado')
        + (select count(*) from expense_payments where reference is not null)
        + (select count(*) from platform_webhook_events)
        + (select count(*) from platform_incoming_orders)

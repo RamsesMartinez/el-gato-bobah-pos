@@ -211,3 +211,47 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   inventario.
 - Con pagos, el cambio no puede mover el precio (`MODIFIERS_CHANGE_PRICE_WITH_PAYMENTS`): eso va por
   la corrección de lo cobrado. Con pagos pide `orders.correct_charges`; sin pagos, nada (es captura).
+
+## Pago rebotado (spec 102)
+
+El banco devolvió una transferencia con la que se cobró una venta entregada: el dinero nunca llegó.
+`POST /orders/{id}/payments/{paymentId}/bounce` (y `/preview`; herramienta `order_payment_bounce` del
+MCP; permiso `orders.correct_charges`) marca el pago y, en la misma transacción, da por perdido lo que
+el pedido queda debiendo con la fecha de negocio de hoy (las columnas `written_off_*` de la 0085).
+Decisión del dueño del 2026-12-03. Lo que no se ve:
+
+- **El pago no sale de `order_payments`: se marca** (`bounced_at`, `bounced_by`, `bounced_reason`,
+  `bounced_business_date`, 0133). Así su día y su turno no se reescriben: el corte, el arqueo, las
+  terminales y Ventas del día de la venta siguen diciendo lo que se firmó. Es lo contrario de
+  `VoidPayment`, que sí lo saca a `order_payment_voids` porque su turno sigue abierto.
+- **Dos nociones de suma, y cada consulta usa una.** Lo que un pedido **pagó o debe** (tablero,
+  cuentas, cierre de caja, «cobrado» y «por cobrar» de Ventas, devolver, anular, cobrar) suma solo
+  `bounced_at is null`. Lo que entró en un **día o un turno** (corte, esperado por método, terminales,
+  propinas por empleado, resumen diario) suma en bruto. Una consulta nueva por pedido que olvide el
+  filtro esconde deuda en cuanto otro pago del pedido se anula (`TestAVoidAfterABounceLeavesTheOrderOwing`).
+- **Cada peso una vez** (constitución III): el día del rebote, `SalesTotalsByMethod` y `SalesByMethod`
+  restan lo rebotado (y su propina) del método, como una devolución, y «Perdido» suma lo dado por
+  perdido. En un periodo que cubre la venta y el rebote, el cobrado neto es 0 y lo perdido el monto
+  (`TestUnPagoRebotadoSeCuentaUnaSolaVez`).
+- **Una regla**: `domain.PaymentBounce`. Rechaza plataforma (la paga la plataforma), no entregado,
+  ya rebotado, método con `affects_cash_drawer` (el efectivo nunca, tampoco el de una plataforma), pedido
+  que ya tiene algo dado por perdido y devoluciones del método que quedarían sin cobro detrás. La
+  tarjeta sí entra (contracargo): el pago no sale de su turno, así que el arqueo por terminal no cambia.
+- **Una pérdida por pedido**: un segundo rebote en el mismo pedido, o uno en un pedido que ya dio por
+  perdido lo que faltaba, se rechaza diciéndolo. Subir eso es una tabla de pérdidas rellenada desde
+  `written_off_*`, al mismo costo.
+- **Después del rebote**: el pago no se anula (`ErrPaymentBounced`) ni se devuelve (no cuenta como
+  cobrado), y el pedido no se cancela (`CanCancelDelivered` rechaza con algo perdido: repondría
+  inventario y borraría la pérdida).
+- **Propina**: la de un pago rebotado deja de ofrecerse por entregar y sale de los reportes de reparto
+  (`TipsByEmployee`, `TipsByDay`) y de la propina del renglón de Ventas; lo ya entregado no se
+  reescribe y la vista previa y la bitácora lo dicen (`tipPaidOut`). El tile «Propinas» de Ventas es
+  por día del pedido y no cambia. Límite aceptado: el reparto bloquea el turno y el rebote el pedido,
+  así que una entrega que corre a la vez puede entregar esa propina; queda en `tipPaidOut`.
+- **Un pago rebotado no cambia de terminal** (`ChangePaymentTerminal` responde `ErrPaymentBounced`):
+  movería en el corte un cobro que nunca llegó.
+- **Bitácora**: `payment.bounced` (pago, método, monto, propina, día del cobro; motivo, día del
+  rebote) y `stock.written_off` (monto, motivo, `bouncedPaymentId`), en la misma transacción.
+- **Rollback**: primero la API anterior, después el Down de la 0133, que se niega con rebotes. Con la
+  API anterior y rebotes ya registrados, Ventas cuenta ese peso dos veces (cobrado en bruto y perdido):
+  son reportes, no datos; se corrige subiendo de nuevo.

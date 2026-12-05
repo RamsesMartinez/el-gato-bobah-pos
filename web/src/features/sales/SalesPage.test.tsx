@@ -240,8 +240,15 @@ describe('SalesPage · ventas netas', () => {
       byMethod: [
         { methodId: 1, method: 'Efectivo', payments: 9, total: '2261.33', tips: '0', refunds: '367.67', tipRefunds: '5.00' },
         { methodId: 2, method: 'Tarjeta débito', payments: 2, total: '78.00', tips: '0', refunds: '0', tipRefunds: '0' },
+        { methodId: 3, method: 'Transferencia SPEI', payments: 0, total: '-135.00', tips: '0', refunds: '0', tipRefunds: '0', bounced: '135.00' },
       ],
     });
+  });
+
+  // Spec 102: un pago rebotado resta el día en que se supo; el medio dice que ya está restado.
+  it('el medio dice lo ya restado por pagos rebotados', async () => {
+    montar();
+    expect(await screen.findByText('ya restados $135 rebotados')).toBeInTheDocument();
   });
 
   it('el Total dice que es lo cobrado menos lo devuelto', async () => {

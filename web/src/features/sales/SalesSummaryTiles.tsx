@@ -95,6 +95,7 @@ export function SalesSummaryTiles({ resumen, plataformas, cargando }: {
 function Medio({ m }: { m: SalesSummary['byMethod'][number] }) {
   const devuelto = Number(m.refunds ?? 0);
   const propina = Number(m.tipRefunds ?? 0);
+  const rebotado = Number(m.bounced ?? 0);
   return (
     <Box borderWidth="1px" borderRadius="lg" px={3} py={2} minW="130px" bg="bg.subtle" flexShrink={0}>
       <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">{m.method}</Text>
@@ -106,6 +107,9 @@ function Medio({ m }: { m: SalesSummary['byMethod'][number] }) {
       )}
       {propina > 0 && (
         <Text fontSize="2xs" color="fg.muted" whiteSpace="nowrap">+ {money(propina)} de propina devuelta</Text>
+      )}
+      {rebotado > 0 && (
+        <Text fontSize="2xs" color="fg.muted" whiteSpace="nowrap">ya restados {money(rebotado)} rebotados</Text>
       )}
     </Box>
   );

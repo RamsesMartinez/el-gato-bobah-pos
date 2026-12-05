@@ -296,7 +296,7 @@ func (s *OrdersService) cancelarEnTx(ctx context.Context, q *db.Queries, cmd Can
 	// Un entregado que debe se cancela con su motivo («se fue sin pagar»): es la salida que exige
 	// el cierre sin fiados (2026-10-09). La comida ya salió, así que no se repone inventario.
 	if o.Status == db.OrderStatusEntregada {
-		return s.cancelDeliveredOwing(ctx, q, o.Total, cmd, motivo)
+		return s.cancelDeliveredOwing(ctx, q, o.Total, o.WrittenOffAmount, cmd, motivo)
 	}
 	if !domain.CanTransition(string(o.Status), domain.StatusCancelada) {
 		return domain.ErrConflict
@@ -356,7 +356,7 @@ func (s *OrdersService) cancelarEnTx(ctx context.Context, q *db.Queries, cmd Can
 
 // cancelDeliveredOwing cancela un entregado que no pagó nada. Con un cobro adentro se niega:
 // cancelarlo sacaría de Ventas un dinero que sí está en el cajón.
-func (s *OrdersService) cancelDeliveredOwing(ctx context.Context, q *db.Queries, total decimal.Decimal, cmd CancelacionCmd, motivo string) error {
+func (s *OrdersService) cancelDeliveredOwing(ctx context.Context, q *db.Queries, total, writtenOff decimal.Decimal, cmd CancelacionCmd, motivo string) error {
 	entradas, err := s.cobradoPorMetodo(ctx, q, cmd.OrderID)
 	if err != nil {
 		return err
@@ -365,7 +365,7 @@ func (s *OrdersService) cancelDeliveredOwing(ctx context.Context, q *db.Queries,
 	for _, e := range entradas {
 		pagado = pagado.Add(e.Monto)
 	}
-	if err := domain.CanCancelDelivered(total, pagado); err != nil {
+	if err := domain.CanCancelDelivered(total, pagado, writtenOff); err != nil {
 		return err
 	}
 	return q.CancelOrder(ctx, db.CancelOrderParams{ID: cmd.OrderID, CancelledBy: &cmd.ActorID, CancelReason: &motivo})
@@ -711,6 +711,9 @@ func (s *OrdersService) VoidPayment(ctx context.Context, orderID, paymentID, act
 		}
 		if p.OrderID != orderID {
 			return fmt.Errorf("%w: Ese pago no es de este pedido", domain.ErrNotFound)
+		}
+		if p.BouncedAt.Valid {
+			return domain.ErrPaymentBounced
 		}
 		if p.RegisterSessionID == nil {
 			return domain.ErrPaymentFromClosedShift

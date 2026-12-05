@@ -189,6 +189,11 @@ func (s *OrdersService) ChangePaymentTerminal(ctx context.Context, cmd ChangeTer
 		if err != nil {
 			return err
 		}
+		// Un pago rebotado (spec 102) ya no es dinero del pedido: moverlo de terminal movería en el corte
+		// un cobro que nunca llegó.
+		if p.BouncedAt.Valid {
+			return domain.ErrPaymentBounced
+		}
 		active := []domain.TerminalOption{}
 		if p.RegisterID != nil {
 			rows, err := q.ActiveTerminalsOfRegisterBranch(ctx, *p.RegisterID)

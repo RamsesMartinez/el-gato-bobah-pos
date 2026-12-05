@@ -96,10 +96,71 @@ func TestCanCancelDelivered(t *testing.T) {
 	}
 	for _, c := range casos {
 		t.Run(c.nombre, func(t *testing.T) {
-			err := CanCancelDelivered(d(c.total), d(c.paid))
+			err := CanCancelDelivered(d(c.total), d(c.paid), d("0"))
 			if c.want == nil && err != nil || c.want != nil && !errors.Is(err, c.want) {
 				t.Fatalf("err = %v, quiere %v", err, c.want)
 			}
 		})
+	}
+}
+
+// PAGO REBOTADO (spec 102). Cada borde por el que ya se pierde dinero: rebotar efectivo dejaría el
+// arqueo de un turno cerrado con billetes que nadie quitó; un pedido de plataforma lo paga la
+// plataforma; un segundo rebote, o uno sobre un pedido que ya dio por perdido lo que faltaba,
+// reescribiría la fecha de una pérdida que ya existe.
+func TestPaymentBounce(t *testing.T) {
+	base := func() BounceInput {
+		return BounceInput{
+			Status: StatusEntregada, Total: d("100"), PaidLive: d("100"),
+			Amount: d("100"), MethodPaid: d("100"),
+		}
+	}
+	casos := []struct {
+		nombre   string
+		mod      func(*BounceInput)
+		want     error
+		writeOff string
+	}{
+		{"pago completo: se pierde su monto", func(*BounceInput) {}, nil, "100"},
+		{"dos pagos, rebota uno: se pierde solo ese", func(in *BounceInput) { in.Amount = d("40"); in.MethodPaid = d("40") }, nil, "40"},
+		{"pagado de más: no queda nada que perder", func(in *BounceInput) { in.PaidLive = d("150"); in.Amount = d("40"); in.MethodPaid = d("40") }, nil, "0"},
+		{"plataforma", func(in *BounceInput) { in.Platform = true }, ErrBouncePlatform, ""},
+		{"no entregado", func(in *BounceInput) { in.Status = StatusAbierta }, ErrWriteOffNotDelivered, ""},
+		{"ya rebotado", func(in *BounceInput) { in.AlreadyBounced = true }, ErrPaymentAlreadyBounced, ""},
+		{"efectivo", func(in *BounceInput) { in.TouchesDrawer = true }, ErrBounceTouchesDrawer, ""},
+		{"ya dado por perdido", func(in *BounceInput) { in.WrittenOff = d("20") }, ErrBounceAlreadyWrittenOff, ""},
+		{"devoluciones de su medio sin cubrir", func(in *BounceInput) { in.MethodRefunded = d("10") }, ErrBounceUncoversRefunds, ""},
+		{"devoluciones cubiertas por otro pago del medio", func(in *BounceInput) {
+			in.Amount = d("40")
+			in.MethodPaid = d("100")
+			in.MethodRefunded = d("10")
+		}, nil, "40"},
+	}
+	for _, c := range casos {
+		t.Run(c.nombre, func(t *testing.T) {
+			in := base()
+			c.mod(&in)
+			got, err := PaymentBounce(in)
+			if c.want != nil {
+				if !errors.Is(err, c.want) {
+					t.Fatalf("err = %v, quiere %v", err, c.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if !got.Equal(d(c.writeOff)) {
+				t.Fatalf("se da por perdido %s, quiere %s", got, c.writeOff)
+			}
+		})
+	}
+}
+
+// Un pedido con lo perdido ya escrito no se cancela: tras un rebote puede quedar sin un solo pago
+// vivo, y cancelarlo repondría inventario de una comida que salió y borraría la pérdida de Ventas.
+func TestCanCancelDeliveredWithWriteOff(t *testing.T) {
+	if err := CanCancelDelivered(d("100"), d("0"), d("100")); !errors.Is(err, ErrCancelWrittenOff) {
+		t.Fatalf("err = %v, quiere ErrCancelWrittenOff", err)
 	}
 }

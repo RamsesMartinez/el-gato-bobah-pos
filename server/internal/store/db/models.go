@@ -1634,22 +1634,26 @@ type OrderLineMoveBatch struct {
 }
 
 type OrderPayment struct {
-	ID                int64           `json:"id"`
-	OrderID           int64           `json:"order_id"`
-	PaymentMethodID   int16           `json:"payment_method_id"`
-	Amount            decimal.Decimal `json:"amount"`
-	TipAmount         decimal.Decimal `json:"tip_amount"`
-	RegisterSessionID *int64          `json:"register_session_id"`
-	ReceivedBy        *int64          `json:"received_by"`
-	Reference         *string         `json:"reference"`
-	CreatedAt         time.Time       `json:"created_at"`
-	ClientUuid        *uuid.UUID      `json:"client_uuid"`
-	SplitPart         *int16          `json:"split_part"`
-	SplitOf           *int16          `json:"split_of"`
-	PaymentNumber     *int16          `json:"payment_number"`
-	BusinessDate      pgtype.Date     `json:"business_date"`
-	CardTerminalID    *int64          `json:"card_terminal_id"`
-	CardTerminalName  *string         `json:"card_terminal_name"`
+	ID                  int64              `json:"id"`
+	OrderID             int64              `json:"order_id"`
+	PaymentMethodID     int16              `json:"payment_method_id"`
+	Amount              decimal.Decimal    `json:"amount"`
+	TipAmount           decimal.Decimal    `json:"tip_amount"`
+	RegisterSessionID   *int64             `json:"register_session_id"`
+	ReceivedBy          *int64             `json:"received_by"`
+	Reference           *string            `json:"reference"`
+	CreatedAt           time.Time          `json:"created_at"`
+	ClientUuid          *uuid.UUID         `json:"client_uuid"`
+	SplitPart           *int16             `json:"split_part"`
+	SplitOf             *int16             `json:"split_of"`
+	PaymentNumber       *int16             `json:"payment_number"`
+	BusinessDate        pgtype.Date        `json:"business_date"`
+	CardTerminalID      *int64             `json:"card_terminal_id"`
+	CardTerminalName    *string            `json:"card_terminal_name"`
+	BouncedAt           pgtype.Timestamptz `json:"bounced_at"`
+	BouncedBy           *int64             `json:"bounced_by"`
+	BouncedReason       *string            `json:"bounced_reason"`
+	BouncedBusinessDate pgtype.Date        `json:"bounced_business_date"`
 }
 
 type OrderPaymentLine struct {

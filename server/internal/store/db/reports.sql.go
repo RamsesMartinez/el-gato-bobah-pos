@@ -310,15 +310,25 @@ with pagos as (
     join orders o on o.id = r.order_id
    where coalesce(r.business_date, o.business_date) between $1 and $2
    group by r.payment_method_id
+), rebotados as (
+  -- Pagos rebotados (spec 102): restan el día en que se supo; el pago sigue en su día. La misma regla
+  -- que SalesTotalsByMethod.
+  select op.payment_method_id, sum(op.amount) as rebotado
+    from order_payments op
+   where op.bounced_at is not null
+     and op.bounced_business_date between $1 and $2
+   group by op.payment_method_id
 )
 select pm.name as method,
        coalesce(p.payments, 0)::int as payments,
-       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0))::numeric(12,2) as total,
-       coalesce(d.devuelto, 0)::numeric(12,2) as refunds
+       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0) - coalesce(b.rebotado, 0))::numeric(12,2) as total,
+       coalesce(d.devuelto, 0)::numeric(12,2) as refunds,
+       coalesce(b.rebotado, 0)::numeric(12,2) as bounced
 from payment_methods pm
 left join pagos p on p.payment_method_id = pm.id
 left join devueltos d on d.payment_method_id = pm.id
-where p.payment_method_id is not null or d.payment_method_id is not null
+left join rebotados b on b.payment_method_id = pm.id
+where p.payment_method_id is not null or d.payment_method_id is not null or b.payment_method_id is not null
 order by total desc
 `
 
@@ -332,6 +342,7 @@ type SalesByMethodRow struct {
 	Payments int32           `json:"payments"`
 	Total    decimal.Decimal `json:"total"`
 	Refunds  decimal.Decimal `json:"refunds"`
+	Bounced  decimal.Decimal `json:"bounced"`
 }
 
 // Cobros por medio de pago: lo que ENTRÓ cada día menos lo que se DEVOLVIÓ cada día (spec 031).
@@ -366,6 +377,7 @@ func (q *Queries) SalesByMethod(ctx context.Context, arg SalesByMethodParams) ([
 			&i.Payments,
 			&i.Total,
 			&i.Refunds,
+			&i.Bounced,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +394,8 @@ select o.business_date,
        coalesce(sum(op.tip_amount), 0)::numeric(12,2) as tips
 from order_payments op
 join orders o on o.id = op.order_id
-where o.status not in ('cancelada', 'reembolsada')
+where op.bounced_at is null
+  and o.status not in ('cancelada', 'reembolsada')
   and op.tip_amount > 0
   and o.business_date between $1 and $2
 group by o.business_date
@@ -399,6 +412,7 @@ type TipsByDayRow struct {
 	Tips         decimal.Decimal `json:"tips"`
 }
 
+// La propina de un pago rebotado (spec 102) nunca llegó: no se reparte.
 func (q *Queries) TipsByDay(ctx context.Context, arg TipsByDayParams) ([]TipsByDayRow, error) {
 	rows, err := q.db.Query(ctx, tipsByDay, arg.BusinessDate, arg.BusinessDate_2)
 	if err != nil {
@@ -426,7 +440,8 @@ select coalesce(u.name, 'Sin asignar') as employee,
 from order_payments op
 join orders o on o.id = op.order_id
 left join users u on u.id = op.received_by
-where o.status not in ('cancelada', 'reembolsada')
+where op.bounced_at is null
+  and o.status not in ('cancelada', 'reembolsada')
   and op.tip_amount > 0
   and o.business_date between $1 and $2
 group by u.id, u.name
@@ -450,6 +465,7 @@ type TipsByEmployeeRow struct {
 // Agrupa por u.id y NO por u.name. Con el nombre, dos empleados que se llamen igual salían en un
 // solo renglón con la suma de los dos, y un renglón así no se puede repartir: quien lo lee no sabe
 // cuánto le toca a cada quien. Es el único reporte que existe para entregar dinero a una persona.
+// La propina de un pago rebotado (spec 102) nunca llegó: no se reparte.
 func (q *Queries) TipsByEmployee(ctx context.Context, arg TipsByEmployeeParams) ([]TipsByEmployeeRow, error) {
 	rows, err := q.db.Query(ctx, tipsByEmployee, arg.BusinessDate, arg.BusinessDate_2)
 	if err != nil {

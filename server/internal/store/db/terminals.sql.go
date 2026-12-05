@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -59,7 +60,7 @@ func (q *Queries) ArchiveCardTerminal(ctx context.Context, id int64) (int64, err
 
 const getPaymentForTerminalChange = `-- name: GetPaymentForTerminalChange :one
 select op.id, op.amount, op.tip_amount, op.card_terminal_id, op.card_terminal_name, op.register_session_id,
-       pm.kind::text as method_kind, rs.register_id, r.branch_id
+       pm.kind::text as method_kind, rs.register_id, r.branch_id, op.bounced_at
   from order_payments op
   join payment_methods pm on pm.id = op.payment_method_id
   left join register_sessions rs on rs.id = op.register_session_id
@@ -73,15 +74,16 @@ type GetPaymentForTerminalChangeParams struct {
 }
 
 type GetPaymentForTerminalChangeRow struct {
-	ID                int64           `json:"id"`
-	Amount            decimal.Decimal `json:"amount"`
-	TipAmount         decimal.Decimal `json:"tip_amount"`
-	CardTerminalID    *int64          `json:"card_terminal_id"`
-	CardTerminalName  *string         `json:"card_terminal_name"`
-	RegisterSessionID *int64          `json:"register_session_id"`
-	MethodKind        string          `json:"method_kind"`
-	RegisterID        *int64          `json:"register_id"`
-	BranchID          *int64          `json:"branch_id"`
+	ID                int64              `json:"id"`
+	Amount            decimal.Decimal    `json:"amount"`
+	TipAmount         decimal.Decimal    `json:"tip_amount"`
+	CardTerminalID    *int64             `json:"card_terminal_id"`
+	CardTerminalName  *string            `json:"card_terminal_name"`
+	RegisterSessionID *int64             `json:"register_session_id"`
+	MethodKind        string             `json:"method_kind"`
+	RegisterID        *int64             `json:"register_id"`
+	BranchID          *int64             `json:"branch_id"`
+	BouncedAt         pgtype.Timestamptz `json:"bounced_at"`
 }
 
 // El pago cuya terminal se corrige, leído DESPUÉS del candado del pedido y solo si es de ese pedido:
@@ -100,6 +102,7 @@ func (q *Queries) GetPaymentForTerminalChange(ctx context.Context, arg GetPaymen
 		&i.MethodKind,
 		&i.RegisterID,
 		&i.BranchID,
+		&i.BouncedAt,
 	)
 	return i, err
 }

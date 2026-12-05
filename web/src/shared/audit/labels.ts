@@ -14,6 +14,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'order.platform_ref_set': 'Folio de plataforma',
   'payment.charged': 'Cobrado',
   'payment.voided': 'Pago devuelto',
+  'payment.bounced': 'Pago rebotado',
   'payment.refunded': 'Devolución',
   'stock.written_off': 'Dado por perdido',
   'cash.opened': 'Caja abierta',
@@ -209,7 +210,7 @@ function summarizeWarnedClose(after: ChangeData, zona: string): string {
 
 // auditGroupOf es el grupo de cada acción, espejo de domain.AuditGroupOf: solo pinta el punto de color.
 export function auditGroupOf(action: string): 'money' | 'cancel' | 'price' | 'cash' | 'attendance' {
-  if (['payment.voided', 'payment.refunded', 'order.cancelled', 'order.line_removed', 'stock.written_off'].includes(action)) return 'cancel';
+  if (['payment.voided', 'payment.bounced', 'payment.refunded', 'order.cancelled', 'order.line_removed', 'stock.written_off'].includes(action)) return 'cancel';
   if (action.startsWith('price.') || action.startsWith('product.')) return 'price';
   if (action.startsWith('cash.') || action.startsWith('expense.') || action.startsWith('tip.')) return 'cash';
   if (action.startsWith('attendance.') || action.startsWith('user.') || action.startsWith('role.')) return 'attendance';
