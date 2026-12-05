@@ -35,8 +35,10 @@ func TestElEsquemaRechazaRenglonesDeVentaQueCruzanEmpresas(t *testing.T) {
 	ctx := context.Background()
 
 	otra := makeCompany(t, owner, "otra-fk-venta")
-	cajero := makeUser(t, owner, "cajero_fk_venta", "cajero")
-	sess := abrirCajaPrincipal(t, owner, cajero)
+	// Quien abre y el turno, de la MISMA empresa del pedido (#344): si no, lo que frena el insert es
+	// la llave de opened_by o del turno y el test pasa sin probar la que le toca.
+	cajero := makeUserIn(t, owner, otra, "cajero_fk_venta", "cajero")
+	var sess *int64
 	// El producto es de la empresa por default; el pedido, de `otra`.
 	prod := makeProduct(t, owner, "Hamburguesa", decimal.RequireFromString("150.00"), false)
 
@@ -63,8 +65,10 @@ func TestElEsquemaRechazaExtrasQueCruzanEmpresas(t *testing.T) {
 	ctx := context.Background()
 
 	otra := makeCompany(t, owner, "otra-fk-extra")
-	cajero := makeUser(t, owner, "cajero_fk_extra", "cajero")
-	sess := abrirCajaPrincipal(t, owner, cajero)
+	// Quien abre y el turno, de la MISMA empresa del pedido (#344): si no, lo que frena el insert es
+	// la llave de opened_by o del turno y el test pasa sin probar la que le toca.
+	cajero := makeUserIn(t, owner, otra, "cajero_fk_extra", "cajero")
+	var sess *int64
 	prod := productoDeEmpresa(t, owner, otra, "Papas otra")
 	opcion := optionID(t, owner, defaultCompanyID) // opción de la empresa por default
 
@@ -98,8 +102,10 @@ func TestElEsquemaRechazaUnPedidoConPlataformaAjena(t *testing.T) {
 	ctx := context.Background()
 
 	otra := makeCompany(t, owner, "otra-fk-plataforma")
-	cajero := makeUser(t, owner, "cajero_fk_plat", "cajero")
-	sess := abrirCajaPrincipal(t, owner, cajero)
+	// Quien abre y el turno, de la MISMA empresa del pedido (#344): si no, lo que frena el insert es
+	// la llave de opened_by o del turno y el test pasa sin probar la que le toca.
+	cajero := makeUserIn(t, owner, otra, "cajero_fk_plat", "cajero")
+	var sess *int64
 	plataforma := platformID(t, owner, defaultCompanyID, "Uber Eats")
 
 	if _, err := owner.Pool.Exec(ctx,
@@ -139,7 +145,7 @@ func TestElEsquemaRechazaMovimientosDeStockQueCruzanEmpresas(t *testing.T) {
 	ctx := context.Background()
 
 	otra := makeCompany(t, owner, "otra-fk-stock")
-	usuario := makeUser(t, owner, "gerente_fk_stock", "gerente")
+	usuario := makeUserIn(t, owner, otra, "gerente_fk_stock", "gerente") // de la empresa del movimiento (#344)
 	prod := makeProduct(t, owner, "Refresco", decimal.RequireFromString("30.00"), true)
 
 	if _, err := owner.Pool.Exec(ctx,
