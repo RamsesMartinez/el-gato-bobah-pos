@@ -24,6 +24,16 @@ function frase(m: string): string {
   return /[.!?]$/.test(s) ? s : `${s}.`;
 }
 
+// El 429 trae en Retry-After cuántos segundos faltan; el texto del servidor no es para quien opera.
+function motivo(e: unknown): string {
+  if (!(e instanceof ApiError)) return 'No se pudo mandar; vuelve a intentar.';
+  if (e.status === 429) {
+    const min = Math.max(1, Math.ceil((e.retryAfter ?? 60) / 60));
+    return `Ya se mandaron muchos reenvíos en la última hora; vuelve a intentar en ${min === 1 ? '1 minuto' : `${min} minutos`}.`;
+  }
+  return frase(e.message);
+}
+
 interface Props {
   titulo: string;
   // hoy: el día del NEGOCIO; topa el calendario y decide qué es «Ayer».
@@ -57,7 +67,7 @@ export function ReenviarPorCorreo({ titulo, hoy, cierreDelDia, deSiempre, onCerr
       const r = await reportesApi.reenviar(reporte, dia, destino === 'otro' ? otro.trim() : 'configured');
       setEnvio({ estado: 'enviado', texto: `Se mandó a ${lista(r.sentTo)}.` });
     } catch (e) {
-      setEnvio({ estado: 'error', texto: e instanceof ApiError ? frase(e.message) : 'No se pudo mandar; vuelve a intentar.' });
+      setEnvio({ estado: 'error', texto: motivo(e) });
     }
   };
   const chip = (activo: boolean, texto: string, onClick: () => void) => (
@@ -121,12 +131,11 @@ export function ReenviarPorCorreo({ titulo, hoy, cierreDelDia, deSiempre, onCerr
               {envio.texto
                 ? <Text flex="1" role="status" color={envio.estado === 'error' ? 'fg.error' : 'fg.success'}>{envio.texto}</Text>
                 : <Box flex="1" />}
-              {envio.estado === 'enviado'
-                ? <Button minH="48px" variant="outline" onClick={onCerrar}>Listo</Button>
-                : (
-                  <Button minH="48px" colorPalette="brand" loading={envio.estado === 'mandando'} loadingText="Mandando…"
-                    disabled={destino === 'siempre' && deSiempre !== null && deSiempre.length === 0} onClick={intentar}>Mandar</Button>
-                )}
+              {/* Mandado se queda en el mismo lugar y no hace nada: un segundo toque justo después de mandar
+                  no debe cerrar la hoja ni volver a mandar. Se cierra con la X o deslizando. */}
+              <Button minH="48px" colorPalette="brand" loading={envio.estado === 'mandando'} loadingText="Mandando…"
+                disabled={envio.estado === 'enviado' || (destino === 'siempre' && deSiempre !== null && deSiempre.length === 0)}
+                onClick={intentar}>{envio.estado === 'enviado' ? 'Mandado' : 'Mandar'}</Button>
             </HStack>
           </VStack>
         </Box>

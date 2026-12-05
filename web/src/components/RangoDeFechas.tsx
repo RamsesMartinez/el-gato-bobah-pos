@@ -37,8 +37,9 @@ interface Props {
 // constitución prohíbe para cualquier control cuyo desplegable pinte el sistema (decisión del dueño,
 // 2026-10-11). Los días posteriores a `hoy` no se pueden tocar.
 //
-// El ‹ mes › va primero (spec 103): con preset 'mes', `desde` dice qué mes es; con cualquier otro, el
-// chip ofrece el mes en curso.
+// El ‹ mes › va después de los atajos de la pantalla y antes de «Rango» (spec 103, maqueta «Selector
+// de mes», opción B): con preset 'mes', `desde` dice qué mes es; con cualquier otro, el chip ofrece el
+// mes en curso.
 export function RangoDeFechas({ presets, preset, onPreset, desde, hasta, onRango, hoy, conTodos }: Props) {
   const esRango = preset === 'rango';
   const motivo = esRango ? validarRango(desde, hasta, hoy) : null;
@@ -48,9 +49,10 @@ export function RangoDeFechas({ presets, preset, onPreset, desde, hasta, onRango
   return (
     <Box>
       <Wrap gap={2}>
-        <SelectorDeMes anio={Number(delChip.slice(0, 4))} mes={Number(delChip.slice(5, 7))} activo={preset === 'mes'}
-          hoy={hoy} onMes={(d, h) => { onRango(d, h); onPreset('mes'); }} />
-        {[...presets, { id: 'rango', label: 'Rango' }, ...(conTodos ? [{ id: 'todos', label: 'Todos' }] : [])].map((p) => (
+        {[...presets, { id: 'mes', label: '' }, { id: 'rango', label: 'Rango' }, ...(conTodos ? [{ id: 'todos', label: 'Todos' }] : [])].map((p) => p.id === 'mes' ? (
+          <SelectorDeMes key="mes" anio={Number(delChip.slice(0, 4))} mes={Number(delChip.slice(5, 7))} activo={preset === 'mes'}
+            hoy={hoy} onMes={(d, h) => { onRango(d, h); onPreset('mes'); }} />
+        ) : (
           <Button
             key={p.id}
             size="sm"

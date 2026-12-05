@@ -32,7 +32,7 @@ export function ReenviarDelCorte({ id }: { id: number }) {
       <Button size="sm" minH="44px" px={4} variant="outline" onClick={() => setAbierto(true)}>Reenviar resumen del {texto}</Button>
       {abierto && (
         <ReenviarPorCorreo titulo={`Reenviar resumen del ${texto}`} hoy={horaNegocio.diaDelNegocio(new Date())} cierreDelDia={dia}
-          deSiempre={verLista ? (correos.data?.emails ?? []) : null} onCerrar={() => setAbierto(false)} />
+          deSiempre={verLista && correos.data ? correos.data.emails : null} onCerrar={() => setAbierto(false)} />
       )}
     </>
   );

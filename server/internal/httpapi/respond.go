@@ -134,7 +134,7 @@ func Error(w http.ResponseWriter, err error) {
 	// destinatarios, 422 con el motivo; el servidor de correo rechazando a todos, 502.
 	case errors.Is(err, domain.ErrResendTooSoon):
 		status, code = http.StatusConflict, "RESEND_TOO_SOON"
-	case errors.Is(err, domain.ErrNoCloseThatDay), errors.Is(err, domain.ErrNoAlertsThatDay):
+	case errors.Is(err, domain.ErrNoCloseThatDay), errors.Is(err, domain.ErrNoAlertsThatDay), errors.Is(err, domain.ErrNoMorningAlerts):
 		status, code = http.StatusUnprocessableEntity, "NOTHING_TO_RESEND"
 	case errors.Is(err, domain.ErrNoResendRecipients):
 		status, code = http.StatusUnprocessableEntity, "NO_RECIPIENTS"

@@ -49,13 +49,25 @@ func (s *ReportResendService) Today(ctx context.Context) time.Time {
 }
 
 // Resend arma y manda el reporte. El evento de la bitácora se escribe en la transacción que lee los
-// datos y ANTES de mandar: si no se puede registrar, no sale nada.
-func (s *ReportResendService) Resend(ctx context.Context, r domain.ResendRequest) (*ResendResult, error) {
+// datos y ANTES de mandar: si no se puede registrar, no sale nada. `admit` (puede ser nil) decide si
+// este envío cabe en los topes: se llama cuando ya se sabe que hay algo que mandar, y si responde un
+// error no se registra ni se manda nada.
+func (s *ReportResendService) Resend(ctx context.Context, r domain.ResendRequest, admit func() error) (*ResendResult, error) {
+	// Con el correo apagado no se registra un reenvío que no va a salir. MailSender con una lista
+	// vacía no manda nada y solo dice si el correo está encendido.
+	if err := s.send(nil, mailtpl.Message{}); err != nil {
+		return nil, err
+	}
 	var jobs map[string]mailtpl.Message
 	err := s.store.WithTx(ctx, func(q *db.Queries) error {
 		var err error
 		if jobs, err = s.build(ctx, q, r); err != nil {
 			return err
+		}
+		if admit != nil {
+			if err := admit(); err != nil {
+				return err
+			}
 		}
 		// El día como número (20261128): entity_id es not null y así se filtra por fecha sin abrir el json.
 		day := int64(r.Date.Year()*10000 + int(r.Date.Month())*100 + r.Date.Day())
@@ -132,6 +144,9 @@ func (s *ReportResendService) build(ctx context.Context, q *db.Queries, r domain
 			items = append(items, mailItem{kind: n.Kind, name: n.ItemName, unit: n.UnitCode, query: n.QueryText, at: n.OpenedAt.In(loc),
 				by: n.OpenedByName, onHand: n.OnHandSeen.String(), min: n.MinSeen.String(), needsCount: n.NeedsCount, key: n.ItemKey,
 				warehouse: n.WarehouseLabel, warehouseID: n.WarehouseID})
+		}
+		if len(items) == 0 {
+			return nil, domain.ErrNoMorningAlerts
 		}
 		subject := fmt.Sprintf("Resumen de la mañana del %s: %d %s", r.Date.Format("02/01/2006"), len(items),
 			plural(len(items), "aviso abierto", "avisos abiertos"))

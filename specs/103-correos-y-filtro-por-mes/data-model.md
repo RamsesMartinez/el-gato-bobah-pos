@@ -52,12 +52,12 @@ se pierdan. No cierra ninguna puerta.
 Acción nueva `report.resent` (`domain.AuditReportResent`), `entity_type = 'report'`. Como
 `entity_id` es `not null`, lleva el día como número `AAAAMMDD` (se filtra por fecha sin abrir el
 json). `after = { report, date, requestedTo[] }` (los destinatarios pedidos: se escribe antes de
-mandar y el resultado aún no se conoce); `branch_id` = la sucursal de la sesión; el autor es la
+mandar y el resultado aún no se conoce); `branch_id` nulo (el reenvío es por empresa; resolver «la sucursal» con dos y sin selector truena dentro de la transacción); el autor es la
 persona del request. Entra en `AllAuditActions` (`TestAllAuditActionsIsTheWhitelistOfThePlan`) y
 en la cobertura de `audit_coverage_test.go`. `audit_events.after` ya está clasificada para el
 respaldo anónimo (se verifica en la implementación). Etiqueta en el front
-(`ACTION_LABELS`): «Reenvió un reporte por correo». Grupo de la bitácora: ninguno de los cinco
-existentes (no es dinero, cancelación, precio, caja ni asistencia); aparece en «Todo».
+(`ACTION_LABELS`): «Reenvió un reporte por correo». Grupo de la bitácora: caja (toda acción lleva grupo;
+el reporte más reenviado es el del cierre).
 
 ## Correo: el mensaje como tipo (sin tablas)
 

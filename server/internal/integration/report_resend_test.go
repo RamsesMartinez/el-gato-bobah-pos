@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/config"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/httpapi"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/mailtpl"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/realtime"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
 )
@@ -51,7 +53,7 @@ func TestResendStockAlertsOfAPastDay(t *testing.T) {
 	svc := resendService(k, k.app)
 	ctx := resendCtx(t, k.app, defaultCompanyID)
 
-	res, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13")})
+	res, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,14 +82,14 @@ func TestResendStockAlertsOfAPastDay(t *testing.T) {
 
 	t.Run("un día sin avisos no manda nada", func(t *testing.T) {
 		before := len(k.box.sent)
-		_, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-10")})
+		_, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-10")}, nil)
 		if !errors.Is(err, domain.ErrNoAlertsThatDay) || len(k.box.sent) != before {
 			t.Fatalf("err %v, correos %d → %d", err, before, len(k.box.sent))
 		}
 	})
 
 	t.Run("a un correo escrito, solo a ese", func(t *testing.T) {
-		res, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13"), To: "contador@ejemplo.mx"})
+		res, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13"), To: "contador@ejemplo.mx"}, nil)
 		if err != nil || len(res.SentTo) != 1 || res.SentTo[0] != "contador@ejemplo.mx" {
 			t.Fatalf("%v %v", res, err)
 		}
@@ -103,10 +105,10 @@ func TestResendMorningUsesWhatWasOpenThen(t *testing.T) {
 	svc := resendService(k, k.app)
 	ctx := resendCtx(t, k.app, defaultCompanyID)
 
-	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportMorning, Date: resendDay("2026-11-13")}); !errors.Is(err, domain.ErrNoAlertsThatDay) {
+	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportMorning, Date: resendDay("2026-11-13")}, nil); !errors.Is(err, domain.ErrNoMorningAlerts) {
 		t.Fatalf("la mañana del 13 trajo un aviso que se abrió en la noche: %v", err)
 	}
-	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportMorning, Date: resendDay("2026-11-14")}); err != nil {
+	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportMorning, Date: resendDay("2026-11-14")}, nil); err != nil {
 		t.Fatalf("la mañana del 14 no trajo el aviso abierto: %v", err)
 	}
 	if !strings.Contains(k.box.sent[len(k.box.sent)-1].html, "Leche reenvío") {
@@ -117,7 +119,7 @@ func TestResendMorningUsesWhatWasOpenThen(t *testing.T) {
 		resolved_reason = 'restocked' where id = $1`, notif, time.Date(2026, 11, 14, 7, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportMorning, Date: resendDay("2026-11-14"), To: "x@ejemplo.mx"}); !errors.Is(err, domain.ErrNoAlertsThatDay) {
+	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportMorning, Date: resendDay("2026-11-14"), To: "x@ejemplo.mx"}, nil); !errors.Is(err, domain.ErrNoMorningAlerts) {
 		t.Fatalf("un aviso cerrado antes de la mañana salió en el resumen: %v", err)
 	}
 }
@@ -127,7 +129,7 @@ func TestResendDailyCloseOfADayWithoutClose(t *testing.T) {
 	k := newMailerKit(t)
 	svc := resendService(k, k.app)
 	ctx := resendCtx(t, k.app, defaultCompanyID)
-	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportDailyClose, Date: resendDay("2026-11-13")}); !errors.Is(err, domain.ErrNoCloseThatDay) {
+	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportDailyClose, Date: resendDay("2026-11-13")}, nil); !errors.Is(err, domain.ErrNoCloseThatDay) {
 		t.Fatalf("un día sin cierre: %v", err)
 	}
 }
@@ -141,7 +143,7 @@ func TestResendStaysInItsCompany(t *testing.T) {
 	other := makeCompany(t, k.st, "reenvio-otra")
 	inTheThreeCases(t, defaultCompanyID, other, func(t *testing.T, s *store.Store, c context.Context) {
 		before := len(k.box.sent)
-		_, err := resendService(k, s).Resend(c, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13"), To: "fuga@ejemplo.mx"})
+		_, err := resendService(k, s).Resend(c, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13"), To: "fuga@ejemplo.mx"}, nil)
 		if err == nil || len(k.box.sent) != before {
 			t.Fatalf("el reenvío alcanzó los avisos de otra empresa: err %v, correos %d → %d", err, before, len(k.box.sent))
 		}
@@ -186,10 +188,50 @@ func TestResendReportHTTP(t *testing.T) {
 			t.Errorf("%s: %d, quería 400", bad, c)
 		}
 	}
+	// Un día sin cierre no deja el candado puesto: el reintento vuelve a decir lo mismo, no «ya se mandó».
+	sinCierre := `{"report":"daily_close","date":"2026-11-13","to":"dueno@ejemplo.mx"}`
+	for range 2 {
+		if c := post(gerente, sinCierre); c != http.StatusUnprocessableEntity {
+			t.Fatalf("día sin cierre: %d, quería 422 las dos veces", c)
+		}
+	}
 	if c := post(gerente, ok); c != http.StatusOK {
 		t.Fatalf("reenvío: %d", c)
 	}
 	if c := post(gerente, ok); c != http.StatusConflict {
 		t.Fatalf("toque doble: %d, quería 409", c)
+	}
+	// El tope por persona (10 por hora) cuenta solo lo que salió: los dos 422 y el 409 de arriba no
+	// gastaron cupo, así que caben 9 más y el siguiente responde 429 con cuánto esperar.
+	for i := range 9 {
+		if c := post(gerente, fmt.Sprintf(`{"report":"stock_alerts","date":"2026-11-13","to":"otro%d@ejemplo.mx"}`, i)); c != http.StatusOK {
+			t.Fatalf("envío %d dentro del tope: %d", i+2, c)
+		}
+	}
+	rec := do(t, r, http.MethodPost, "/api/v1/reports/resend", gerente, []byte(`{"report":"stock_alerts","date":"2026-11-13","to":"once@ejemplo.mx"}`), "application/json")
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("el envío 11 en una hora: %d (Retry-After %q), quería 429 con espera", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	// Rebotado por el tope, no deja candado: no es «ya se mandó».
+	if c := post(gerente, `{"report":"stock_alerts","date":"2026-11-13","to":"once@ejemplo.mx"}`); c != http.StatusTooManyRequests {
+		t.Fatalf("reintento tras el tope: %d, quería 429 otra vez", c)
+	}
+}
+
+// Con el correo apagado no queda en la bitácora un reenvío que no salió (revisión de código de la 103).
+func TestResendWithMailOffLeavesNoAuditEvent(t *testing.T) {
+	t.Parallel()
+	k := newMailerKit(t)
+	k.openAt(t, "Pan reenvío", k.block)
+	now := func() time.Time { return resendNow }
+	off := app.MailSender(func() bool { return false }, func(string, mailtpl.Message) error { return nil })
+	svc := app.NewReportResendService(k.app, now, off, app.NewNotificationMailer(k.app, now, off, "https://app.ejemplo.mx"), "https://app.ejemplo.mx")
+	ctx := resendCtx(t, k.app, defaultCompanyID)
+	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13")}, nil); !errors.Is(err, app.ErrMailDisabled) {
+		t.Fatalf("correo apagado: %v", err)
+	}
+	var n int
+	if err := k.st.Pool.QueryRow(context.Background(), `select count(*) from audit_events where action = 'report.resent'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("quedaron %d reenvíos en la bitácora sin que saliera nada (%v)", n, err)
 	}
 }

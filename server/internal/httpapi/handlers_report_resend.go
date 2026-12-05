@@ -1,10 +1,17 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+)
+
+// Topes del reenvío por hora: por persona y por empresa.
+const (
+	reportResendUserMax    = 10
+	reportResendCompanyMax = 30
 )
 
 // ResendReport reenvía por correo un reporte de un día (spec 103).
@@ -35,28 +42,39 @@ func (h *Handlers) ResendReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	userKey, companyKey := fmt.Sprintf("u:%d", u.ID), fmt.Sprintf("c:%d", u.CompanyID)
-	for _, l := range []struct {
-		rl  *rateLimiter
-		key string
-	}{{h.reportResendUser, userKey}, {h.reportResendCompany, companyKey}} {
-		if l.rl.blocked(ctx, l.key) {
-			tooManyRequests(w, l.rl.retryAfter(ctx, l.key))
-			return
-		}
-	}
-	// shortcut: el candado es «leer y luego marcar»; dos peticiones en el mismo milisegundo pasan las
-	// dos. El botón se deshabilita mientras viaja; si eso no basta, recordAndOver (falla cerrado).
+	// El candado del toque doble se toma con un INCR atómico (cierra si Redis falla): «leer y luego
+	// marcar» dejaba pasar dos peticiones simultáneas.
 	lock := domain.ResendLockKey(u.CompanyID, req)
-	if h.resendLocks.blocked(ctx, lock) {
+	if h.resendLocks.recordAndOver(ctx, lock, 1) {
 		Error(w, domain.ErrResendTooSoon)
 		return
 	}
-	h.resendLocks.record(ctx, lock)
-	h.reportResendUser.record(ctx, userKey)
-	h.reportResendCompany.record(ctx, companyKey)
-	res, err := h.reportResend.Resend(ctx, req)
+	// Los topes por persona y por empresa cuentan solo lo que de verdad va a salir: se cobran dentro
+	// del servicio, después de saber que el día tiene datos y antes de registrar y mandar. Un intento
+	// que responde «ese día no tiene cierre» no gasta cupo (prueba con usuario nuevo de la 103). Son
+	// INCR atómicos: una ráfaga en paralelo no rebasa el tope.
+	retry := 0
+	admit := func() error {
+		for _, l := range []struct {
+			rl  *rateLimiter
+			key string
+			max int
+		}{{h.reportResendUser, fmt.Sprintf("u:%d", u.ID), reportResendUserMax}, {h.reportResendCompany, fmt.Sprintf("c:%d", u.CompanyID), reportResendCompanyMax}} {
+			if l.rl.recordAndOver(ctx, l.key, l.max) {
+				retry = l.rl.retryAfter(ctx, l.key)
+				return domain.ErrTooManyRequests
+			}
+		}
+		return nil
+	}
+	res, err := h.reportResend.Resend(ctx, req, admit)
 	if err != nil {
+		// Un reenvío que no salió no deja el candado puesto: el reintento diría «ya se mandó».
+		h.resendLocks.reset(ctx, lock)
+		if errors.Is(err, domain.ErrTooManyRequests) {
+			tooManyRequests(w, retry)
+			return
+		}
 		Error(w, err)
 		return
 	}

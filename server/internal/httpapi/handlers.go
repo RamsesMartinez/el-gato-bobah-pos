@@ -167,7 +167,7 @@ type Deps struct {
 	StockOut *app.StockOutService
 	// Notifications: la campana, la configuración de alertas y los destinatarios (spec 084).
 	Notifications *app.NotificationsService
-	// ReportResend reenvía reportes por correo (spec 103). nil = la ruta responde 501.
+	// ReportResend reenvía reportes por correo (spec 103). nil = la ruta responde 400 («no disponible»).
 	ReportResend *app.ReportResendService
 }
 
@@ -181,8 +181,10 @@ type Handlers struct {
 	// listEmails acota «Enviarme por correo» de la lista de compra (spec 084): 5 por hora y persona.
 	listEmails *rateLimiter
 	// El reenvío de reportes (spec 103) se acota tres veces: por persona y por empresa (manda datos
-	// del negocio a un correo cualquiera), y un candado de 30 s por reporte, día y destino contra el
-	// toque doble y las dos tabletas.
+	// del negocio a un correo cualquiera), y un candado de 5 minutos por reporte, día y destino contra
+	// el toque doble y las dos tabletas. Dura más que el peor envío (hasta 10 destinatarios en serie, y
+	// cada uno puede tardar 30 s con un SMTP lento): con 30 s, un segundo toque repetía el correo a
+	// quien ya lo había recibido. Si el envío falla, el candado se suelta.
 	reportResend                                       *app.ReportResendService
 	reportResendUser, reportResendCompany, resendLocks *rateLimiter
 	stockOut                                           *app.StockOutService
@@ -307,9 +309,9 @@ func newHandlers(d Deps) *Handlers {
 		tokenWrites:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:token-writes:", 30, time.Hour),
 		listEmails:          newRateLimiter(d.Cfg.RedisURL, "ratelimit:shopping-list-email:", 5, time.Hour),
 		reportResend:        d.ReportResend,
-		reportResendUser:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-user:", 10, time.Hour),
-		reportResendCompany: newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-company:", 30, time.Hour),
-		resendLocks:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-lock:", 1, 30*time.Second),
+		reportResendUser:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-user:", reportResendUserMax, time.Hour),
+		reportResendCompany: newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-company:", reportResendCompanyMax, time.Hour),
+		resendLocks:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-lock:", 1, 5*time.Minute),
 		cfg:                 d.Cfg, version: d.Version, builtAt: d.BuiltAt, jwt: d.JWT, auth: d.Auth, users: d.Users,
 		menu: d.Menu, webSales: d.WebSales, publicMenu: d.PublicMenu, menuCache: d.MenuCache, suggest: d.Suggest, costing: d.Costing, orders: d.Orders, drafts: d.Drafts, accounts: d.Accounts,
 		backoffice: d.Backoffice, tips: d.Tips, cashConcepts: d.CashConcepts, terminals: d.Terminals, dailySummary: d.DailySummary, admin: d.Admin, settings: d.Settings, company: d.Company, reset: d.Reset, broker: d.Broker,

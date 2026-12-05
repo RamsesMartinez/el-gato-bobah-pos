@@ -24,6 +24,9 @@ var (
 	// correo vacío.
 	ErrNoCloseThatDay  = errors.New("ese día no tiene cierre")
 	ErrNoAlertsThatDay = errors.New("ese día no tuvo avisos")
+	// ErrNoMorningAlerts: a la hora del resumen de la mañana no había avisos abiertos. Distinto de
+	// ErrNoAlertsThatDay: el día pudo tener avisos que se abrieron después de esa hora.
+	ErrNoMorningAlerts = errors.New("esa mañana no había avisos abiertos, así que no hubo resumen")
 	// ErrNoResendRecipients: «a los de siempre» y el reporte no tiene destinatarios configurados.
 	ErrNoResendRecipients = errors.New("no hay destinatarios configurados para este reporte")
 	// ErrResendTooSoon: el mismo reporte, del mismo día y al mismo destino, se acaba de mandar.

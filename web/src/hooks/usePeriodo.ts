@@ -10,12 +10,16 @@ import { inicioDeMes } from '../domain/rangoDeFechas';
 export function usePeriodo(hoy: string, inicial: { preset: string; desde?: string; hasta?: string } = { preset: 'mes' }) {
   const [preset, setPreset] = useState(inicial.preset);
   const [fechas, setFechas] = useState({ desde: inicial.desde ?? '', hasta: inicial.hasta ?? '' });
-  const enCurso = preset === 'mes' && fechas.desde === '';
+  // El mes en curso, elegido o por omisión, termina siempre en el hoy de este render: elegido a mano
+  // guardaba `hasta` del momento, y con la pantalla abierta pasada la medianoche faltaba el día nuevo.
+  const enCurso = preset === 'mes' && (fechas.desde === '' || fechas.desde.slice(0, 7) === hoy.slice(0, 7));
+  const desde = enCurso ? inicioDeMes(hoy) : fechas.desde;
+  const hasta = enCurso ? hoy : fechas.hasta;
   return {
     preset,
     setPreset,
-    desde: enCurso ? inicioDeMes(hoy) : fechas.desde,
-    hasta: enCurso ? hoy : fechas.hasta,
+    desde,
+    hasta,
     setRango: (desde: string, hasta: string) => setFechas({ desde, hasta }),
   };
 }

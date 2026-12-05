@@ -13,6 +13,8 @@ import (
 const (
 	logoHeight   = 48
 	maxLogoWidth = 200
+	// maxLogoSide es el mismo tope que domain.MaxLogoSide (mailtpl no depende de domain).
+	maxLogoSide = 1024
 )
 
 // Logo es el logo de la empresa ya preparado para el correo: PNG sobre blanco y con su tamaño.
@@ -28,6 +30,15 @@ type Logo struct {
 // que no lee el CSS que le pondría fondo. Y lleva ancho y alto calculados: Outlook de escritorio usa
 // los atributos e ignora `width:auto`, y deforma un logo apaisado.
 func NewLogo(data []byte, mime string) *Logo {
+	// Las dimensiones se leen ANTES de decodificar: un encabezado que declare 60000×60000 haría que
+	// Decode reservara gigabytes. La subida ya topa a domain.MaxLogoSide, pero un logo pudo entrar a la
+	// columna por otra vía (un SQL de datos, un respaldo viejo), y esto corre desde /forgot sin sesión.
+	if mime == "image/png" || mime == "image/jpeg" {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || cfg.Width > maxLogoSide || cfg.Height > maxLogoSide {
+			return nil
+		}
+	}
 	var img image.Image
 	var err error
 	switch mime {

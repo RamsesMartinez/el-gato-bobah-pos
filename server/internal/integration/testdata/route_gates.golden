@@ -224,6 +224,7 @@ POST /api/v1/orders/{id}/quote admin,gerente,cajero,mesero
 POST /api/v1/orders/{id}/refund admin,gerente
 POST /api/v1/orders/{id}/status admin,gerente,cajero,mesero
 POST /api/v1/orders/{id}/write-off admin,gerente
+POST /api/v1/reports/resend admin,gerente
 POST /api/v1/roles admin
 POST /api/v1/roles/{id}/deactivate admin
 POST /api/v1/roles/{id}/reactivate admin

@@ -18,6 +18,9 @@ export function monthGrid(year: number, month: number): Array<string | null> {
 export function formatDay(value: string): string {
   if (!value) return '';
   const [y, m, d] = value.split('-').map(Number);
+  // Una fecha que no es fecha (una liga mal escrita: «2026-13-01», «ayer») se muestra tal cual: tronar
+  // aquí tumbaba la pantalla entera en vez de dejar que el aviso diga qué está mal.
+  if (!MONTH_NAMES[m - 1] || !Number.isInteger(d) || !Number.isInteger(y)) return value;
   return `${d} ${MONTH_NAMES[m - 1].slice(0, 3)} ${y}`;
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Box, Button, Flex, HStack, Text, VStack } from '@chakra-ui/react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
@@ -45,11 +45,13 @@ export function WasteTab() {
 
   const { data: totals = [] } = useQuery({
     queryKey: ['merma', 'por-motivo', range.from, range.to], queryFn: () => wasteApi.byReason(range.from, range.to),
-    enabled: ready,
+    // Con el rango a medias se queda lo que se veía (como Ventas): sin esto la lista quedaba vacía y
+    // decía «no se registró nada» de un periodo que nunca se consultó.
+    enabled: ready, placeholderData: keepPreviousData,
   });
   const { data: rows = [] } = useQuery({
     queryKey: ['merma', 'registros', range.from, range.to, reasonId], queryFn: () => wasteApi.list(range.from, range.to, reasonId),
-    enabled: ready,
+    enabled: ready, placeholderData: keepPreviousData,
   });
 
   return (
@@ -77,7 +79,7 @@ export function WasteTab() {
         })}
       </Flex>
       <Box flex="1" minH={0} overflowY="auto">
-        {rows.length === 0 && <Text color="fg.muted" py={3}>En este periodo no se registró nada.</Text>}
+        {ready && rows.length === 0 && <Text color="fg.muted" py={3}>En este periodo no se registró nada.</Text>}
         {rows.map((r) => (
           <Flex key={r.id} minH="52px" align="center" justify="space-between" gap={3} borderBottomWidth="1px">
             <Box minW={0}>

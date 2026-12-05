@@ -10,7 +10,9 @@ package mailtpl
 
 import (
 	"bytes"
+	"crypto/rand"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	htmltpl "html/template"
 	"regexp"
@@ -109,7 +111,17 @@ type pair struct {
 // fantasma de 600 px y estira el cuerpo a todo el ancho (research R10).
 var conditional = regexp.MustCompile(`<!--[\s\S]*?-->`)
 
-func marker(i int) string { return fmt.Sprintf("EGBMSO%04dEGB", i) }
+// markerSalt es aleatorio por proceso: un texto de una persona (un producto, un concepto) que imitara
+// el marcador cambiaría por el comentario en vez del marcador real.
+var markerSalt = func() string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}()
+
+func marker(i int) string { return fmt.Sprintf("EGBMSO%s%04dEGB", markerSalt, i) }
 
 func parse(name string) pair {
 	raw, err := files.ReadFile("templates/" + name + ".html.tmpl")
@@ -143,6 +155,9 @@ func (p pair) render(data any) (string, string, error) {
 	}
 	out := h.String()
 	for i, c := range p.keep {
+		if strings.Count(out, marker(i)) != 1 {
+			return "", "", fmt.Errorf("mailtpl: el marcador %d de Outlook no aparece exactamente una vez", i)
+		}
 		out = strings.Replace(out, marker(i), c, 1)
 	}
 	return out, strings.TrimLeft(t.String(), "\n"), nil

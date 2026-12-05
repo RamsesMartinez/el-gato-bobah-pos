@@ -2,7 +2,9 @@ package mailtpl
 
 import (
 	"bytes"
+	"encoding/binary"
 	"flag"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -149,6 +151,26 @@ func TestEveryTemplateUsesTheBase(t *testing.T) {
 	}
 }
 
+// Un concepto que imita el marcador de los comentarios de Outlook se queda como texto y los
+// comentarios llegan completos (revisión de código de la 103).
+func TestAConceptThatLooksLikeTheMarkerStaysText(t *testing.T) {
+	d := dailyClose()
+	d.CashOuts = append(d.CashOuts, CashOut{Concept: "EGBMSO0000EGB", Total: "1.00"})
+	m, err := RenderDailyClose(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(m.HTML(), "EGBMSO0000EGB") || !strings.Contains(m.HTML(), "<!--[if mso") {
+		t.Fatal("el texto de una persona se volvió comentario, o se perdieron los comentarios")
+	}
+	// Aun con el marcador real (aleatorio por proceso: nadie lo conoce), el correo no sale corrompido:
+	// se rechaza.
+	d.CashOuts = append(d.CashOuts, CashOut{Concept: marker(0), Total: "1.00"})
+	if _, err := RenderDailyClose(d); err == nil {
+		t.Fatal("un correo con el marcador repetido salió")
+	}
+}
+
 // Lo que escribió una persona (un concepto, un nombre) entra escapado, en el HTML del correo.
 func TestEmailsEscapeWhatPeopleWrote(t *testing.T) {
 	m, _ := RenderDailyClose(dailyClose())
@@ -258,6 +280,17 @@ func pngOf(w, h int, c color.Color) []byte {
 	return b.Bytes()
 }
 
+// hugeHeader es un PNG que declara 60000×60000 en su encabezado (el resto no importa: se rechaza
+// antes de leerlo).
+func hugeHeader() []byte {
+	b := pngOf(1, 1, color.Black)
+	binary.BigEndian.PutUint32(b[16:], 60000)
+	binary.BigEndian.PutUint32(b[20:], 60000)
+	// CRC del IHDR (tipo + datos) recalculado: sin él el PNG ya es inválido y la prueba no probaría nada.
+	binary.BigEndian.PutUint32(b[29:], crc32.ChecksumIEEE(b[12:29]))
+	return b
+}
+
 func TestNewLogo(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -271,6 +304,8 @@ func TestNewLogo(t *testing.T) {
 		{"webp no", []byte("RIFF"), "image/webp", true, 0, 0},
 		{"roto", []byte("no es png"), "image/png", true, 0, 0},
 		{"vacío", nil, "", true, 0, 0},
+		{"más de 1024 px por lado no se decodifica", pngOf(1100, 10, color.Black), "image/png", true, 0, 0},
+		{"un encabezado de 60000×60000 no se decodifica", hugeHeader(), "image/png", true, 0, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

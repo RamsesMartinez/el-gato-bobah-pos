@@ -58,6 +58,7 @@ export function SelectorDeMes({ anio, mes, activo, hoy, onMes }: {
             <SimpleGrid columns={4} gap={1}>
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                 <Button key={m} minH="44px" variant={activo && anioHoja === anio && m === mes ? 'solid' : 'outline'}
+                  colorPalette={activo && anioHoja === anio && m === mes ? undefined : 'gray'}
                   aria-label={`${nombreCortoDelMes(m)} ${anioHoja}`} disabled={mesBloqueado(anioHoja, m, hoy)}
                   onClick={() => elegir(anioHoja, m)}>
                   {nombreCortoDelMes(m)}

@@ -495,7 +495,13 @@ export function HistoryTab({ corteId, onCorte }: { corteId: number | null; onCor
     return (
       <Grid templateColumns="minmax(0, 1fr) minmax(0, 1fr)" gap={4} alignItems="start"
         css={{ [desde(ANCHO_PC)]: { gridTemplateColumns: 'minmax(520px, 2fr) minmax(0, 3fr)' } }}>
-        <VStack minW={0} align="stretch" gap={2}>{controles}{list}{paginacion}</VStack>
+        {/* Mismo alto que el detalle: la lista se desplaza dentro y la paginación queda a la vista
+            abajo, en 1280×854 (revisión de tableta de la 103). */}
+        <VStack minW={0} align="stretch" gap={2} maxH="calc(100dvh - 200px)">
+          {controles}
+          <Box flex="1" minH={0} overflowY="auto">{list}</Box>
+          {paginacion}
+        </VStack>
         <Box as="section" aria-label="Detalle del corte" minW={0} bg="bg.panel" borderRadius="lg" borderWidth="1px" p={4} maxH="calc(100dvh - 200px)" overflowY="auto">
           {detailId
             ? <>

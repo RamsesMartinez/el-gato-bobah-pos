@@ -702,11 +702,12 @@ func (q *Queries) MorningSendExists(ctx context.Context, periodKey string) (bool
 
 const morningSentAt = `-- name: MorningSentAt :many
 select sent_at::timestamptz from notification_email_sends
- where kind = 'morning' and period_key = $1 and status in ('sent', 'empty') and sent_at is not null
+ where kind = 'morning' and period_key = $1 and status = 'sent' and sent_at is not null
 `
 
-// Cuándo salió de verdad el resumen de la mañana de ese día. Solo cuenta un envío terminado: uno
-// `pending` o `failed` no tiene la hora real. Sin fila, quien llama usa la hora configurada.
+// Cuándo salió de verdad el resumen de la mañana de ese día. Solo un envío `sent` tiene la hora real
+// (`FinishNotificationSend` llena sent_at solo ahí); sin fila, quien llama usa la hora configurada. A
+// lo más una fila: la llave única es (company_id, kind, period_key).
 func (q *Queries) MorningSentAt(ctx context.Context, periodKey string) ([]time.Time, error) {
 	rows, err := q.db.Query(ctx, morningSentAt, periodKey)
 	if err != nil {

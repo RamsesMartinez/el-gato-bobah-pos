@@ -73,13 +73,15 @@ export function PanelDeAvisos({ abiertos, onClose }: { abiertos: NotificationVie
   const horaNegocio = useHoraDelNegocio();
   const [reenviar, setReenviar] = useState(false);
   const anchoDelRiel = useWideMenu() ? RAIL_WIDTH_WIDE : RAIL_WIDTH;
-  // La lista de siempre la ve quien configura el almacén (sus destinatarios viven ahí).
+  // La lista de siempre la ve quien configura el almacén (sus destinatarios viven ahí). Son los de
+  // «se acabó» y los de «no lo encuentran»: a los dos les llega el reenvío a «los de siempre».
   const verLista = can('inventory.configure', user);
   const destinatarios = useQuery({ queryKey: ['destinatarios'], queryFn: recipientsApi.get, enabled: reenviar && verLista });
-  const deSiempre = !verLista ? null : [
-    ...(destinatarios.data?.people ?? []).filter((p) => p.hasEmail && p.stock).map((p) => p.email),
-    ...(destinatarios.data?.extras ?? []).filter((e) => e.stock).map((e) => e.email),
-  ];
+  // Un correo puede estar en las dos listas (persona y extra): se muestra una vez.
+  const deSiempre = !verLista || !destinatarios.data ? null : [...new Set([
+    ...(destinatarios.data?.people ?? []).filter((p) => p.hasEmail && (p.stock || p.notFound)).map((p) => p.email),
+    ...(destinatarios.data?.extras ?? []).filter((e) => e.stock || e.notFound).map((e) => e.email),
+  ])];
   const cerradas = useQuery({ queryKey: ['avisos', 'closed'], queryFn: () => notificationsApi.list('closed'), enabled: tab === 'cerradas' });
   return (
     <DrawerRoot open placement="start" size="md" onOpenChange={(e) => { if (!e.open) onClose(); }}>

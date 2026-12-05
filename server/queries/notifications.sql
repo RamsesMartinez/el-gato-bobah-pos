@@ -335,7 +335,8 @@ select n.id, n.kind, n.warehouse_id, coalesce(n.item_key, 0)::bigint as item_key
  order by n.kind, n.opened_at;
 
 -- name: MorningSentAt :many
--- Cuándo salió de verdad el resumen de la mañana de ese día. Solo cuenta un envío terminado: uno
--- `pending` o `failed` no tiene la hora real. Sin fila, quien llama usa la hora configurada.
+-- Cuándo salió de verdad el resumen de la mañana de ese día. Solo un envío `sent` tiene la hora real
+-- (`FinishNotificationSend` llena sent_at solo ahí); sin fila, quien llama usa la hora configurada. A
+-- lo más una fila: la llave única es (company_id, kind, period_key).
 select sent_at::timestamptz from notification_email_sends
- where kind = 'morning' and period_key = sqlc.arg(period_key) and status in ('sent', 'empty') and sent_at is not null;
+ where kind = 'morning' and period_key = sqlc.arg(period_key) and status = 'sent' and sent_at is not null;

@@ -55,8 +55,7 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 	// Solo trabajo de BD (rápido) en el camino del request; el ENVÍO SMTP (lento, segundos) se
 	// dispara aparte para que /forgot responda en tiempo ~constante exista o no la cuenta/email
 	// → cierra el oráculo de temporización de enumeración (§5 anti-enumeración).
-	var toEmail string
-	var msg mailtpl.Message
+	var toEmail, name, link string
 	err = s.store.WithTenant(ctx, companyID, func(q *db.Queries) error {
 		u, err := q.GetUserByUsername(ctx, &username)
 		if err != nil {
@@ -78,12 +77,11 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 		}); err != nil {
 			return err
 		}
-		toEmail = *u.RecoveryEmail
-		msg, err = mailtpl.RenderPasswordReset(mailtpl.PasswordReset{Brand: MailBrand(ctx, q), PersonName: u.Name,
-			Link: fmt.Sprintf("%s/reset?token=%d.%s", s.baseURL, companyID, token)})
-		if err != nil {
-			return err
-		}
+		// Solo los datos: la marca (dos consultas y el logo decodificado) y el armado del correo van en
+		// la goroutine. Aquí, en el camino del request y solo en la rama «existe y tiene correo», abrían
+		// un oráculo de temporización de decenas de milisegundos (auditoría de la 103).
+		toEmail, name = *u.RecoveryEmail, u.Name
+		link = fmt.Sprintf("%s/reset?token=%d.%s", s.baseURL, companyID, token)
 		logging.SecurityEvent(ctx, "password_reset_requested", "user_id", u.ID)
 		return nil
 	})
@@ -95,8 +93,11 @@ func (s *ResetService) Request(ctx context.Context, slug, username string) error
 		// (si usara su ctx, se cancelaría al responder el 204). Término garantizado: mailer.Send
 		// está acotado por dial-timeout + deadline de conexión.
 		go func() { //nolint:gosec // G118: Background intencional; el envío desacoplado del request
-			if err := s.mail.Send(toEmail, msg); err != nil {
-				logging.SecurityEvent(context.Background(), "password_reset_email_failed", "error", err.Error())
+			bg, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := s.sendReset(bg, companyID, toEmail, name, link); err != nil {
+				// Solo el tipo: el rechazo del servidor de correo trae la dirección, y esto es bitácora.
+				logging.SecurityEvent(bg, "password_reset_email_failed", "error_type", fmt.Sprintf("%T", err))
 			}
 		}()
 	}
@@ -151,4 +152,20 @@ func (s *ResetService) Confirm(ctx context.Context, companyID int64, token, newP
 		logging.SecurityEvent(ctx, "password_reset_completed", "user_id", rt.UserID)
 		return nil
 	})
+}
+
+// sendReset arma el correo con la marca de la empresa y lo manda, fuera del request.
+func (s *ResetService) sendReset(ctx context.Context, companyID int64, to, name, link string) error {
+	var brand mailtpl.Brand
+	if err := s.store.WithTenant(ctx, companyID, func(q *db.Queries) error {
+		brand = MailBrand(ctx, q)
+		return nil
+	}); err != nil {
+		return err
+	}
+	msg, err := mailtpl.RenderPasswordReset(mailtpl.PasswordReset{Brand: brand, PersonName: name, Link: link})
+	if err != nil {
+		return err
+	}
+	return s.mail.Send(to, msg)
 }

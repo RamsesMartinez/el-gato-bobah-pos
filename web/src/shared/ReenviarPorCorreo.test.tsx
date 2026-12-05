@@ -74,4 +74,21 @@ describe('ReenviarPorCorreo', () => {
     soltar({ sentTo: ['ana@ejemplo.mx'], failed: 0 });
     expect(await screen.findByText('Se mandó a ana@ejemplo.mx.')).toBeTruthy();
   });
+
+  test('el tope por hora dice cuánto esperar', async () => {
+    api.reenviar.mockImplementation(() => Promise.reject(new ApiError(429, 'RATE_LIMITED', 'too many requests', 'r2', undefined, 1500)));
+    montar('2026-11-28');
+    fireEvent.click(screen.getByRole('button', { name: 'Mandar' }));
+    expect(await screen.findByText('Ya se mandaron muchos reenvíos en la última hora; vuelve a intentar en 25 minutos.')).toBeTruthy();
+  });
+
+  test('un segundo toque justo después de mandar no cierra la hoja', async () => {
+    const onCerrar = montar('2026-11-28');
+    fireEvent.click(screen.getByRole('button', { name: 'Mandar' }));
+    expect(await screen.findByText(/Se mandó a/)).toBeTruthy();
+    const mismo = screen.getByRole('button', { name: 'Mandado' });
+    fireEvent.click(mismo);
+    expect(onCerrar).not.toHaveBeenCalled();
+    expect(api.reenviar).toHaveBeenCalledTimes(1);
+  });
 });

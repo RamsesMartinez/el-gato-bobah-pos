@@ -12,7 +12,8 @@ import { Campana } from './Campana';
 import { FranjaDeAgotado, DURA_MS } from './FranjaDeAgotado';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), unread: vi.fn(), read: vi.fn(), bannerSeen: vi.fn(), resolve: vi.fn() }));
-vi.mock('../../api/notifications', async (orig) => ({ ...(await orig<object>()), notificationsApi: api }));
+const rec = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('../../api/notifications', async (orig) => ({ ...(await orig<object>()), notificationsApi: api, recipientsApi: rec }));
 const back = vi.hoisted(() => ({ articles: vi.fn(), warehouses: vi.fn(), warehouseNames: vi.fn() }));
 vi.mock('../../api/pos', () => ({ posApi: { businessSettings: vi.fn(() => Promise.resolve({ timezone: 'America/Mexico_City' })) } }));
 vi.mock('../../api/backoffice', async (orig) => ({ ...(await orig<object>()), backofficeApi: back }));
@@ -294,5 +295,18 @@ describe('aviso de caducados (spec 098)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Avisos, 2 sin leer' }));
     await screen.findByTestId('panel-de-avisos');
     expect(screen.queryByRole('button', { name: 'Reenviar por correo' })).toBeNull();
+  });
+
+  // Prueba con usuario nuevo de la 103: un correo que es persona y también extra salía dos veces.
+  test('«A los de siempre» no repite un correo que está en las dos listas', async () => {
+    useSessionStore.setState({ user: { ...useSessionStore.getState().user!, permissions: ['inventory.report_out', 'reports.resend', 'inventory.configure'] } });
+    rec.get.mockResolvedValue({
+      people: [{ email: 'ana@ejemplo.mx', hasEmail: true, stock: true, notFound: false }],
+      extras: [{ email: 'ana@ejemplo.mx', stock: true, notFound: true }, { email: 'luis@ejemplo.mx', stock: false, notFound: true }],
+    });
+    montar(<ConCampana />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Avisos, 2 sin leer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reenviar por correo' }));
+    expect(await screen.findByText('ana@ejemplo.mx y luis@ejemplo.mx')).toBeTruthy();
   });
 });

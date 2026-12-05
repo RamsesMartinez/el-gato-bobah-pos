@@ -867,6 +867,14 @@ describe('el periodo del histórico de cortes', () => {
     expect(historial).not.toHaveBeenCalledWith(expect.objectContaining({ from: '2026-02-31' }));
   });
 
+  // Revisión de código de la 103: un mes fuera de 1–12 o un texto tumbaban la pantalla al pintar la
+  // fecha en el botón.
+  test.each(['2026-13-01', 'ayer'])('una liga con «%s» no tumba la pantalla', async (malo) => {
+    const historial = await pintar(`/caja/historico?desde=${malo}&hasta=2026-03-01`);
+    expect(await screen.findByText('Esa fecha no existe. Revísala.')).toBeInTheDocument();
+    expect(historial).not.toHaveBeenCalledWith(expect.objectContaining({ from: malo }));
+  });
+
   test('«Todos» vuelve a todos los cortes', async () => {
     const historial = await pintar('/caja/historico');
     await userEvent.click(await screen.findByRole('button', { name: 'Todos' }));
