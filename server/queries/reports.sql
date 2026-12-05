@@ -41,15 +41,25 @@ with pagos as (
     join orders o on o.id = r.order_id
    where coalesce(r.business_date, o.business_date) between sqlc.arg(desde) and sqlc.arg(hasta)
    group by r.payment_method_id
+), rebotados as (
+  -- Pagos rebotados (spec 102): restan el día en que se supo; el pago sigue en su día. La misma regla
+  -- que SalesTotalsByMethod.
+  select op.payment_method_id, sum(op.amount) as rebotado
+    from order_payments op
+   where op.bounced_at is not null
+     and op.bounced_business_date between sqlc.arg(desde) and sqlc.arg(hasta)
+   group by op.payment_method_id
 )
 select pm.name as method,
        coalesce(p.payments, 0)::int as payments,
-       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0))::numeric(12,2) as total,
-       coalesce(d.devuelto, 0)::numeric(12,2) as refunds
+       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0) - coalesce(b.rebotado, 0))::numeric(12,2) as total,
+       coalesce(d.devuelto, 0)::numeric(12,2) as refunds,
+       coalesce(b.rebotado, 0)::numeric(12,2) as bounced
 from payment_methods pm
 left join pagos p on p.payment_method_id = pm.id
 left join devueltos d on d.payment_method_id = pm.id
-where p.payment_method_id is not null or d.payment_method_id is not null
+left join rebotados b on b.payment_method_id = pm.id
+where p.payment_method_id is not null or d.payment_method_id is not null or b.payment_method_id is not null
 order by total desc;
 
 -- name: RefundsByDay :many
@@ -76,7 +86,9 @@ select coalesce(u.name, 'Sin asignar') as employee,
 from order_payments op
 join orders o on o.id = op.order_id
 left join users u on u.id = op.received_by
-where o.status not in ('cancelada', 'reembolsada')
+-- La propina de un pago rebotado (spec 102) nunca llegó: no se reparte.
+where op.bounced_at is null
+  and o.status not in ('cancelada', 'reembolsada')
   and op.tip_amount > 0
   and o.business_date between $1 and $2
 group by u.id, u.name
@@ -87,7 +99,9 @@ select o.business_date,
        coalesce(sum(op.tip_amount), 0)::numeric(12,2) as tips
 from order_payments op
 join orders o on o.id = op.order_id
-where o.status not in ('cancelada', 'reembolsada')
+-- La propina de un pago rebotado (spec 102) nunca llegó: no se reparte.
+where op.bounced_at is null
+  and o.status not in ('cancelada', 'reembolsada')
   and op.tip_amount > 0
   and o.business_date between $1 and $2
 group by o.business_date

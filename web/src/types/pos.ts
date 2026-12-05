@@ -177,6 +177,10 @@ export interface PaymentView {
   voided: boolean;
   voidedAt?: string;
   voidReason?: string;
+  /** El pago rebotó (spec 102): sigue en la historia de la venta, pero ya no es dinero del pedido. */
+  bounced?: boolean;
+  bouncedAt?: string;
+  bounceReason?: string;
   methodId: number;
   methodName: string;
   // 'tarjeta' es la única con terminal. Opcional: una API anterior a la 036 no lo manda.

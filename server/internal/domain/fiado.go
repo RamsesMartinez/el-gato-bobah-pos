@@ -32,7 +32,62 @@ var (
 	ErrWriteOffPlatform = fmt.Errorf("%w: Los pedidos de plataforma los paga la plataforma", ErrConflict)
 	// ErrWrittenOffNoCharge: lo que faltaba ya se dio por perdido; cobrarlo lo contaría dos veces.
 	ErrWrittenOffNoCharge = fmt.Errorf("%w: Lo que faltaba de este pedido ya se dio por perdido", ErrConflict)
+	// ErrCancelWrittenOff: cancelar repondría inventario de una comida que salió y borraría la pérdida.
+	ErrCancelWrittenOff = fmt.Errorf("%w: Este pedido ya tiene una parte dada por perdida", ErrConflict)
 )
+
+// Pago rebotado (spec 102, dueño 2026-12-03).
+var (
+	ErrBouncePlatform        = fmt.Errorf("%w: Un pago de un pedido de plataforma no rebota: lo paga la plataforma", ErrConflict)
+	ErrBounceTouchesDrawer   = fmt.Errorf("%w: El efectivo no rebota: solo transferencias y otros pagos que no van al cajón", ErrConflict)
+	ErrPaymentAlreadyBounced = fmt.Errorf("%w: Ese pago ya se registró como rebotado", ErrConflict)
+	// ErrBounceAlreadyWrittenOff: hoy cabe una pérdida por pedido, con una fecha; sumar otra reescribiría
+	// el día de la primera.
+	// ponytail: un segundo rebote en el mismo pedido (cuenta dividida en dos transferencias) se rechaza
+	// y esa transferencia sigue contada como cobrada. Subida al mismo costo: una tabla de pérdidas por
+	// pedido rellenada desde orders.written_off_*.
+	ErrBounceAlreadyWrittenOff = fmt.Errorf("%w: Este pedido ya tiene una parte dada por perdida; solo se registra una por pedido", ErrConflict)
+	ErrBounceUncoversRefunds   = fmt.Errorf("%w: Lo cobrado por ese medio ya tiene devoluciones; sin ese pago quedarían sin cobro detrás", ErrConflict)
+	// ErrPaymentBounced: un pago rebotado ya no es dinero del pedido; no se devuelve ni se anula.
+	ErrPaymentBounced = fmt.Errorf("%w: Ese pago rebotó; ya no se puede devolver ni anular", ErrConflict)
+)
+
+// BounceInput es lo que decide un rebote. PaidLive es lo pagado sin rebotados, el pago incluido;
+// MethodPaid y MethodRefunded, lo vivo y lo devuelto por su medio.
+type BounceInput struct {
+	Status         string
+	Platform       bool
+	Total          decimal.Decimal
+	WrittenOff     decimal.Decimal
+	PaidLive       decimal.Decimal
+	Amount         decimal.Decimal
+	TouchesDrawer  bool
+	AlreadyBounced bool
+	MethodPaid     decimal.Decimal
+	MethodRefunded decimal.Decimal
+}
+
+// PaymentBounce decide si un pago se registra como rebotado y cuánto se da por perdido con él: lo que
+// el pedido queda debiendo sin ese pago. A diferencia de WriteOffRemainder, el pedido puede quedar sin
+// un solo pago vivo: el rebote es el antecedente de la pérdida.
+func PaymentBounce(in BounceInput) (decimal.Decimal, error) {
+	switch {
+	case in.Platform:
+		return decimal.Zero, ErrBouncePlatform
+	case in.Status != StatusEntregada:
+		return decimal.Zero, ErrWriteOffNotDelivered
+	case in.AlreadyBounced:
+		return decimal.Zero, ErrPaymentAlreadyBounced
+	case in.TouchesDrawer:
+		return decimal.Zero, ErrBounceTouchesDrawer
+	case in.WrittenOff.IsPositive():
+		return decimal.Zero, ErrBounceAlreadyWrittenOff
+	}
+	if VoidKeepsRefunds(in.MethodPaid.Sub(in.Amount), in.MethodRefunded) != nil {
+		return decimal.Zero, ErrBounceUncoversRefunds
+	}
+	return Owed(in.Total, in.PaidLive.Sub(in.Amount), decimal.Zero), nil
+}
 
 // «CANCELAR LO QUE FALTA» (dueño, 2026-10-09, opción A). Un entregado pagado a medias cuyo cliente se
 // fue: lo pagado SE QUEDA como venta —el dinero está en el cajón— y lo que falta se da por PERDIDO
@@ -95,8 +150,12 @@ func NoOwingOrders(orders []OwingOrder) error {
 	return fmt.Errorf("%w: %s. Cóbralos o cancélalos antes de cerrar", ErrUnpaidOrders, strings.Join(partes, ", "))
 }
 
-// CanCancelDelivered decide si un pedido entregado se puede cancelar: solo si debe todo.
-func CanCancelDelivered(total, paid decimal.Decimal) error {
+// CanCancelDelivered decide si un pedido entregado se puede cancelar: solo si debe todo y nada se
+// dio por perdido (tras un rebote puede no quedarle un solo pago vivo).
+func CanCancelDelivered(total, paid, writtenOff decimal.Decimal) error {
+	if writtenOff.IsPositive() {
+		return ErrCancelWrittenOff
+	}
 	if paid.IsPositive() {
 		if !PorCobrar(total, paid).IsPositive() {
 			return ErrCancelDeliveredPaid

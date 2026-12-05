@@ -190,7 +190,7 @@ select o.id, o.daily_number, o.folio_name, o.total, coalesce(p.pagado, 0)::numer
        o.written_off_amount
 from orders o
 left join lateral (
-  select sum(op.amount) as pagado from order_payments op where op.order_id = o.id
+  select sum(op.amount) as pagado from order_payments op where op.order_id = o.id and op.bounced_at is null
 ) p on true
 where o.status = 'entregada'
   and o.delivery_platform_id is null
@@ -309,7 +309,7 @@ select coalesce(sum(o.total - o.written_off_amount - coalesce(p.pagado, 0)), 0):
 from orders o
 left join lateral (
   select sum(op.amount) as pagado from order_payments op
-   where op.order_id = o.id
+   where op.order_id = o.id and op.bounced_at is null
      and (op.register_session_id is null or op.register_session_id = o.register_session_id)
 ) p on true
 where o.register_session_id = $1

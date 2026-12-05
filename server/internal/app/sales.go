@@ -102,6 +102,11 @@ type MethodTotals struct {
 	// RefundCount: cuántas devoluciones de este medio cayeron en el periodo; alimenta el tile de
 	// devoluciones del resumen.
 	RefundCount int `json:"refundCount"`
+	// Bounced y TipBounced: pagos de este medio que rebotaron en el periodo (spec 102), por el día en
+	// que se supo; ya restados de Total y de Tips. El pago sigue contado en su propio día.
+	Bounced     decimal.Decimal `json:"bounced"`
+	TipBounced  decimal.Decimal `json:"tipBounced"`
+	BounceCount int             `json:"bounceCount"`
 }
 
 // SalesSummaryView es el resumen de arriba. Agrega al de dominio el desglose por método y las
@@ -251,6 +256,10 @@ func (s *SalesService) Summary(ctx context.Context, f domain.SalesFilter) (*Sale
 	}
 	resumen := domain.SummarizeSales(totales, netos)
 	resumen.Pending = pendiente
+	for _, m := range metodos {
+		resumen.Bounced.Count += m.BounceCount
+		resumen.Bounced.Amount = resumen.Bounced.Amount.Add(m.Bounced)
+	}
 	// Lo perdido solo existe en pedidos de mostrador; la vista de pendientes de folio es de
 	// plataforma, así que ahí vale cero sin consulta gemela.
 	if !f.SoloSinFolio() {
@@ -327,7 +336,8 @@ func (s *SalesService) totalesPorMetodo(ctx context.Context, f domain.SalesFilte
 		for _, r := range rows {
 			out = append(out, MethodTotals{MethodID: r.MethodID, Method: r.Method, Payments: r.Pagos,
 				Total: domain.Round2(r.Total), Tips: domain.Round2(r.Propinas), Refunds: domain.Round2(r.Refunds),
-				TipRefunds: domain.Round2(r.TipRefunds), RefundCount: int(r.RefundCount)})
+				TipRefunds: domain.Round2(r.TipRefunds), RefundCount: int(r.RefundCount),
+				Bounced: domain.Round2(r.Bounced), TipBounced: domain.Round2(r.TipBounced), BounceCount: int(r.BounceCount)})
 		}
 		return out, nil
 	}
@@ -340,7 +350,8 @@ func (s *SalesService) totalesPorMetodo(ctx context.Context, f domain.SalesFilte
 	for _, r := range rows {
 		out = append(out, MethodTotals{MethodID: r.MethodID, Method: r.Method, Payments: r.Pagos,
 			Total: domain.Round2(r.Total), Tips: domain.Round2(r.Propinas), Refunds: domain.Round2(r.Refunds),
-			TipRefunds: domain.Round2(r.TipRefunds), RefundCount: int(r.RefundCount)})
+			TipRefunds: domain.Round2(r.TipRefunds), RefundCount: int(r.RefundCount),
+			Bounced: domain.Round2(r.Bounced), TipBounced: domain.Round2(r.TipBounced), BounceCount: int(r.BounceCount)})
 	}
 	return out, nil
 }

@@ -81,12 +81,12 @@ select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.compl
        -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
        -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
        coalesce(du.name, '') as discount_by_name,
-       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id)::numeric(10,2) as tips,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
        (select string_agg(distinct pm.name, ' + ' order by pm.name)
           from order_payments op join payment_methods pm on pm.id = op.payment_method_id
          where op.order_id = o.id) as methods,
        -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
-       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id)::numeric(10,2) as paid,
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
        -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
        -- propósito: con ` + "`" + `::timestamptz` + "`" + ` sqlc la tipa no nula y un pedido sin devoluciones revienta
        -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
@@ -202,12 +202,12 @@ select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.compl
        -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
        -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
        coalesce(du.name, '') as discount_by_name,
-       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id)::numeric(10,2) as tips,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
        (select string_agg(distinct pm.name, ' + ' order by pm.name)
           from order_payments op join payment_methods pm on pm.id = op.payment_method_id
          where op.order_id = o.id) as methods,
        -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
-       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id)::numeric(10,2) as paid,
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
        -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
        -- propósito: con ` + "`" + `::timestamptz` + "`" + ` sqlc la tipa no nula y un pedido sin devoluciones revienta
        -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
@@ -367,12 +367,12 @@ select o.id, o.daily_number, o.folio_name, o.business_date, o.opened_at, o.compl
        -- Quién aplicó el descuento. Sin esto el rastro solo se lee con un psql en la mano, y la
        -- decisión de no pedir rol para descontar se apoya justo en que el rastro sea consultable.
        coalesce(du.name, '') as discount_by_name,
-       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id)::numeric(10,2) as tips,
+       (select coalesce(sum(op.tip_amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as tips,
        (select string_agg(distinct pm.name, ' + ' order by pm.name)
           from order_payments op join payment_methods pm on pm.id = op.payment_method_id
          where op.order_id = o.id) as methods,
        -- Lo cobrado, para que el renglón diga cuánto falta sin abrir el pedido (spec 029).
-       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id)::numeric(10,2) as paid,
+       (select coalesce(sum(op.amount), 0) from order_payments op where op.order_id = o.id and op.bounced_at is null)::numeric(10,2) as paid,
        -- La última devolución, para que la marca del renglón diga CUÁNDO (spec 029). SIN cast a
        -- propósito: con ` + "`" + `::timestamptz` + "`" + ` sqlc la tipa no nula y un pedido sin devoluciones revienta
        -- el scan de la lista entera (AGENTS.md §1). Sin cast llega como valor suelto y el servicio
@@ -572,6 +572,7 @@ with filtrado as (
   select op.order_id, sum(op.amount) as pagado
   from order_payments op
   join filtrado f on f.id = op.order_id
+  where op.bounced_at is null
   group by op.order_id
 )
 select count(*)::int as pedidos,
@@ -617,6 +618,7 @@ with filtrado as (
   select op.order_id, sum(op.amount) as pagado
   from order_payments op
   join filtrado f on f.id = op.order_id
+  where op.bounced_at is null
   group by op.order_id
 )
 select count(*)::int as pedidos,
@@ -664,19 +666,34 @@ with pagos as (
    where coalesce(r.business_date, o.business_date) between $1 and $2
      and ($3::service_type is null or o.service_type = $3)
    group by r.payment_method_id
+), rebotados as (
+  -- Pagos rebotados (spec 102): restan el día en que se supo, como una devolución, y el pago sigue
+  -- contado en su día. En un periodo que cubre los dos, el peso rebotado suma cero aquí y vive en
+  -- «Perdido» (constitución III).
+  select op.payment_method_id, count(*) as rebotes, sum(op.amount) as rebotado, sum(op.tip_amount) as propina_rebotada
+    from order_payments op
+    join orders o on o.id = op.order_id
+   where op.bounced_at is not null
+     and op.bounced_business_date between $1 and $2
+     and ($3::service_type is null or o.service_type = $3)
+   group by op.payment_method_id
 )
 select pm.id as method_id, pm.name as method,
        coalesce(p.pagos, 0)::int as pagos,
-       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0))::numeric(12,2) as total,
-       (coalesce(p.propinas, 0) - coalesce(d.propina_devuelta, 0))::numeric(12,2) as propinas,
+       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0) - coalesce(b.rebotado, 0))::numeric(12,2) as total,
+       (coalesce(p.propinas, 0) - coalesce(d.propina_devuelta, 0) - coalesce(b.propina_rebotada, 0))::numeric(12,2) as propinas,
        coalesce(d.devuelto, 0)::numeric(12,2) as refunds,
        coalesce(d.devoluciones, 0)::int as refund_count,
        -- La propina devuelta va aparte: no es venta, y el corte la nombra igual (spec 029).
-       coalesce(d.propina_devuelta, 0)::numeric(12,2) as tip_refunds
+       coalesce(d.propina_devuelta, 0)::numeric(12,2) as tip_refunds,
+       coalesce(b.rebotado, 0)::numeric(12,2) as bounced,
+       coalesce(b.propina_rebotada, 0)::numeric(12,2) as tip_bounced,
+       coalesce(b.rebotes, 0)::int as bounce_count
 from payment_methods pm
 left join pagos p on p.payment_method_id = pm.id
 left join devueltos d on d.payment_method_id = pm.id
-where p.payment_method_id is not null or d.payment_method_id is not null
+left join rebotados b on b.payment_method_id = pm.id
+where p.payment_method_id is not null or d.payment_method_id is not null or b.payment_method_id is not null
 order by total desc
 `
 
@@ -695,6 +712,9 @@ type SalesTotalsByMethodRow struct {
 	Refunds     decimal.Decimal `json:"refunds"`
 	RefundCount int32           `json:"refund_count"`
 	TipRefunds  decimal.Decimal `json:"tip_refunds"`
+	Bounced     decimal.Decimal `json:"bounced"`
+	TipBounced  decimal.Decimal `json:"tip_bounced"`
+	BounceCount int32           `json:"bounce_count"`
 }
 
 // Desglose por medio de pago: lo COBRADO, que no es lo mismo que lo vendido (una venta mandada a
@@ -726,6 +746,9 @@ func (q *Queries) SalesTotalsByMethod(ctx context.Context, arg SalesTotalsByMeth
 			&i.Refunds,
 			&i.RefundCount,
 			&i.TipRefunds,
+			&i.Bounced,
+			&i.TipBounced,
+			&i.BounceCount,
 		); err != nil {
 			return nil, err
 		}
@@ -757,19 +780,35 @@ with pagos as (
      and coalesce(r.business_date, o.business_date) between $1 and $2
      and ($3::service_type is null or o.service_type = $3)
    group by r.payment_method_id
+), rebotados as (
+  -- Pagos rebotados (spec 102): restan el día en que se supo, como una devolución, y el pago sigue
+  -- contado en su día. En un periodo que cubre los dos, el peso rebotado suma cero aquí y vive en
+  -- «Perdido» (constitución III).
+  select op.payment_method_id, count(*) as rebotes, sum(op.amount) as rebotado, sum(op.tip_amount) as propina_rebotada
+    from order_payments op
+    join orders o on o.id = op.order_id
+   where op.bounced_at is not null
+     and o.delivery_platform_id is not null and o.platform_order_ref is null
+     and op.bounced_business_date between $1 and $2
+     and ($3::service_type is null or o.service_type = $3)
+   group by op.payment_method_id
 )
 select pm.id as method_id, pm.name as method,
        coalesce(p.pagos, 0)::int as pagos,
-       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0))::numeric(12,2) as total,
-       (coalesce(p.propinas, 0) - coalesce(d.propina_devuelta, 0))::numeric(12,2) as propinas,
+       (coalesce(p.cobrado, 0) - coalesce(d.devuelto, 0) - coalesce(b.rebotado, 0))::numeric(12,2) as total,
+       (coalesce(p.propinas, 0) - coalesce(d.propina_devuelta, 0) - coalesce(b.propina_rebotada, 0))::numeric(12,2) as propinas,
        coalesce(d.devuelto, 0)::numeric(12,2) as refunds,
        coalesce(d.devoluciones, 0)::int as refund_count,
        -- La propina devuelta va aparte: no es venta, y el corte la nombra igual (spec 029).
-       coalesce(d.propina_devuelta, 0)::numeric(12,2) as tip_refunds
+       coalesce(d.propina_devuelta, 0)::numeric(12,2) as tip_refunds,
+       coalesce(b.rebotado, 0)::numeric(12,2) as bounced,
+       coalesce(b.propina_rebotada, 0)::numeric(12,2) as tip_bounced,
+       coalesce(b.rebotes, 0)::int as bounce_count
 from payment_methods pm
 left join pagos p on p.payment_method_id = pm.id
 left join devueltos d on d.payment_method_id = pm.id
-where p.payment_method_id is not null or d.payment_method_id is not null
+left join rebotados b on b.payment_method_id = pm.id
+where p.payment_method_id is not null or d.payment_method_id is not null or b.payment_method_id is not null
 order by total desc
 `
 
@@ -788,6 +827,9 @@ type SalesTotalsByMethodSinFolioRow struct {
 	Refunds     decimal.Decimal `json:"refunds"`
 	RefundCount int32           `json:"refund_count"`
 	TipRefunds  decimal.Decimal `json:"tip_refunds"`
+	Bounced     decimal.Decimal `json:"bounced"`
+	TipBounced  decimal.Decimal `json:"tip_bounced"`
+	BounceCount int32           `json:"bounce_count"`
 }
 
 // Gemela de SalesTotalsByMethod con el predicado de pendientes LITERAL, en las dos ramas. Ver la
@@ -810,6 +852,9 @@ func (q *Queries) SalesTotalsByMethodSinFolio(ctx context.Context, arg SalesTota
 			&i.Refunds,
 			&i.RefundCount,
 			&i.TipRefunds,
+			&i.Bounced,
+			&i.TipBounced,
+			&i.BounceCount,
 		); err != nil {
 			return nil, err
 		}
