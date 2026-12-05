@@ -106,6 +106,11 @@ func TestOutlookConditionalsSurviveTheTemplate(t *testing.T) {
 		if !strings.Contains(m.HTML(), "<!--[if mso") {
 			t.Errorf("%s salió sin los comentarios condicionales de Outlook", name)
 		}
+		// Letra del sistema: una fuente web (MJML la mete sola si la pila nombra Roboto u Open Sans)
+		// no carga en Gmail y es justo el «diseño de IA» que se rechazó.
+		if strings.Contains(m.HTML(), "fonts.googleapis") || strings.Contains(m.HTML(), "@import") {
+			t.Errorf("%s carga una fuente web", name)
+		}
 		if strings.Contains(m.HTML(), "EGBMSO") {
 			t.Errorf("%s salió con un marcador sin restaurar", name)
 		}
@@ -189,6 +194,18 @@ func TestADayWithoutCashOutsSaysSoInAPhrase(t *testing.T) {
 	m, _ := RenderDailyClose(d)
 	if !strings.Contains(m.HTML(), "Sin salidas de efectivo.") || !strings.Contains(m.Text(), "Sin salidas de efectivo.") {
 		t.Error("un día sin salidas no lo dice")
+	}
+}
+
+// La lista de compra vacía lo dice en una frase, en HTML y en texto.
+func TestAnEmptyShoppingListSaysSo(t *testing.T) {
+	m, err := RenderStock(StockEmail{Brand: brand, Subject: "Lista de compra", Title: "0 cosas por comprar", HeroLabel: "Por comprar",
+		OpenURL: "https://pos.ejemplo.mx/almacen?tab=compra", Footer: "La pediste.", Empty: "No hay nada por comprar."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(m.HTML(), "No hay nada por comprar.") || !strings.Contains(m.Text(), "No hay nada por comprar.") {
+		t.Fatal("la lista vacía no lo dice")
 	}
 }
 

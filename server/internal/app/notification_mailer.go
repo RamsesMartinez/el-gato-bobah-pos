@@ -563,7 +563,8 @@ func (m *NotificationMailer) SendShoppingListTo(ctx context.Context, company, us
 		msg, err = mailtpl.RenderStock(mailtpl.StockEmail{Brand: MailBrand(ctx, q), Subject: "Lista de compra",
 			Period: fechaES(m.now().In(loc)) + " · agrupada por dónde se compra",
 			Title:  fmt.Sprintf("%d %s por comprar", len(lines), plural(len(lines), "cosa", "cosas")), HeroLabel: "Por comprar",
-			OpenURL: m.baseURL + "/almacen?tab=compra", Groups: gs, Footer: "La pediste desde Almacén › Lista de compra."})
+			OpenURL: m.baseURL + "/almacen?tab=compra", Groups: gs, Footer: "La pediste desde Almacén › Lista de compra.",
+			Empty: "No hay nada por comprar."})
 		return err
 	})
 	if err != nil {

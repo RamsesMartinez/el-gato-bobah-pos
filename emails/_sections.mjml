@@ -18,7 +18,7 @@
         </tr>{{end}}
         {{end}}
       </table>
-      {{else}}<p style="margin:0;font-size:15px;line-height:22px;color:#1F1F1F">{{.Empty}}</p>{{end}}
+      {{else}}<p class="tx" style="margin:0;font-size:15px;line-height:22px;color:#1F1F1F">{{.Empty}}</p>{{end}}
       {{if .Note}}<p class="mu" style="margin:10px 0 0;font-size:13px;line-height:18px;color:#5C5C5C">{{.Note}}</p>{{end}}
       {{end}}
     </mj-text>

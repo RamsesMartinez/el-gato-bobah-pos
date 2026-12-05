@@ -95,6 +95,9 @@ type StockEmail struct {
 	HeroLabel              string
 	OpenURL, Footer        string
 	Groups                 []Group
+	// Empty es la frase de cuando no hay nada (la lista de compra vacía); sin ella el correo quedaba
+	// con un «0» arriba y nada debajo.
+	Empty string
 }
 
 // Group es un tipo de aviso (o un lugar de compra) con sus artículos.
@@ -133,6 +136,9 @@ func RenderStock(e StockEmail) (Message, error) {
 		}
 		sections = append(sections, s)
 	}
+	if len(sections) == 0 && e.Empty != "" {
+		sections = append(sections, Section{Title: e.HeroLabel, Empty: e.Empty})
+	}
 	note := strings.Join(parts, " · ")
 	r := report{
 		Brand: e.Brand, Title: e.Title, Subtitle: e.Period, Preheader: note,
@@ -159,7 +165,7 @@ func RenderPasswordReset(p PasswordReset) (Message, error) {
 		hello = "Hola, " + p.PersonName + "."
 	}
 	r := report{
-		Brand: p.Brand, Title: "Elige una contraseña nueva", Subtitle: p.Brand.Name,
+		Brand: p.Brand, Title: "Elige una contraseña nueva",
 		Preheader:  "El enlace vale 1 hora.",
 		Intro:      []string{hello + " Pediste cambiar la contraseña de tu cuenta en " + p.Brand.Name + "."},
 		ButtonText: "Elegir contraseña nueva", ButtonURL: p.Link,
