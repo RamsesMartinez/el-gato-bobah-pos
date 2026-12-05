@@ -4,7 +4,7 @@ import type { ReceiptOrder } from '../types/pos';
 
 const pedido: ReceiptOrder = {
   folioName: 'Tigre',
-  id: 1, number: 14, status: 'abierta', serviceType: 'mostrador', customerName: 'Sánchez',
+  id: 1, number: 0, reference: 'CEN000261205K7M3PX', status: 'abierta', serviceType: 'mostrador', customerName: 'Sánchez',
   subtotal: '275',
   discount: '0', deliveryFee: '0', total: '275', currency: 'MXN', paid: true,
   openedAt: '2026-08-31T18:27:10Z',
@@ -24,8 +24,16 @@ describe('comanda de cocina', () => {
   const html = buildKitchenHtml(pedido);
 
   // Es el reemplazo de la libreta: quien cocina busca el número desde lejos.
-  it('el folio va grande y arriba', () => {
-    expect(html).toContain('#14');
+  it('el folio va grande y arriba, con la referencia debajo en negro (la térmica imprime a 1 bit)', () => {
+    expect(html).toContain('<div class="folio">Tigre</div>');
+    expect(html).toContain('<div class="num">CEN000261205K7M3PX</div>');
+    expect(html).toMatch(/\.num \{[^}]*color: #000/);
+    expect(html.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/#\d/);
+  });
+
+  it('sin nombre, la referencia es el folio grande', () => {
+    const sin = buildKitchenHtml({ ...pedido, folioName: '' });
+    expect(sin).toContain('<div class="folio">CEN000261205K7M3PX</div>');
   });
 
   it('lista lo que hay que preparar, con cantidades', () => {

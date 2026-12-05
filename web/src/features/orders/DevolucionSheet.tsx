@@ -7,6 +7,7 @@ import { montoDevolvible, porQueNoSeDevuelve, sePuedeDevolver } from '../../doma
 import { parseMonto, round2 } from '../../domain/numeros';
 import { money } from '../../utils/format';
 import type { BoardOrder } from '../../types/pos';
+import { orderRef } from '../../utils/orderRef';
 
 // 44 px es el mínimo con el que un dedo acierta a la primera.
 const TAP = '44px';
@@ -78,7 +79,7 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
               {soloCancelar ? 'Cancelar pedido' : cancelando ? 'Cancelar y devolver' : 'Devolver dinero'}
             </Text>
             <Text fontSize="sm" color="fg.muted">
-              {pedido.folioName || `#${pedido.number}`}
+              {pedido.folioName || orderRef(pedido)}
             </Text>
           </Box>
 

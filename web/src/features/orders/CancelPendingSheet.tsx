@@ -6,6 +6,7 @@ import { mensajeDeError } from '../../api/mensajes';
 import type { BoardOrder } from '../../types/pos';
 import { pendientes, renglonesDe } from './entrega';
 import { RemoveReasons } from '../../shared/RemoveReasons';
+import { orderRef } from '../../utils/orderRef';
 
 // 44 px es el mínimo con el que un dedo acierta a la primera.
 const TAP = '44px';
@@ -42,7 +43,7 @@ export function CancelPendingSheet({ order, onClose, onConfirm }: Props) {
 
   const pending = pendientes(order).length;
   const delivered = renglonesDe(order).filter((l) => Number(l.delivered) > 0).length;
-  const folio = order.folioName || `#${order.number}`;
+  const folio = order.folioName || orderRef(order);
 
   const confirm = async () => {
     if (!reason) return;

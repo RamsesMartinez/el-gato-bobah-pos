@@ -335,14 +335,16 @@ describe('pasar a otro pedido', () => {
 
   test('tras pasar a un pedido nuevo, la hoja ofrece cobrarlo', async () => {
     const u = userEvent.setup();
-    moveLines.mockResolvedValue({ from: view({ total: '201' }), to: view({ id: 9, number: 7, folioName: 'Aegean', total: '110', outstanding: '110' }) });
+    moveLines.mockResolvedValue({ from: view({ total: '201' }), to: view({ id: 9, number: 0, reference: 'CEN000261205K7M3PX', folioName: 'Aegean', total: '110', outstanding: '110' }) });
     pinta(<CobrarSheet pantalla="pos" order={board()} onClose={() => {}} onCobrado={() => {}} />);
     await openByProducts(u);
     await u.click(screen.getByRole('button', { name: 'Soju Original' }));
     await u.click(screen.getByRole('button', { name: /Pasar a otro pedido/ }));
     await u.click(await screen.findByRole('button', { name: /Pedido nuevo/ }));
     await u.click(screen.getByRole('button', { name: 'Pasar a un pedido nuevo' }));
-    expect(await screen.findByRole('button', { name: 'Cobrar #7' })).toBeInTheDocument();
+    // El aviso nombra el pedido nuevo y el botón dice «Cobrar» a secas (spec 104): sin «#N».
+    expect(await screen.findByText('Se abrió Aegean con lo que se pasó.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Cobrar' }).length).toBeGreaterThan(0);
     expect(moveLines.mock.calls[0][1].toOrderId).toBeNull();
   });
 

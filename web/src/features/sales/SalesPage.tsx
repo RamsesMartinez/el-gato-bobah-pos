@@ -18,6 +18,7 @@ import { AvisosDeCaja } from '../../shared/AvisosDeCaja';
 import { etiquetaEstado, etiquetaTipo } from '../../domain/etiquetasDeVenta';
 import { diaCortoYHora } from '../../utils/horaDelNegocio';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { orderRef } from '../../utils/orderRef';
 
 const PRESETS = [
   { id: 'hoy', label: 'Hoy' },
@@ -169,11 +170,12 @@ export function SalesPage() {
             options={OPCIONES_TIPO} placeholder="Todos los tipos"
             title="Filtrar por tipo de venta" clearable clearLabel="Todos los tipos" />
         </Box>
-        {/* Buscar pegando el folio del documento de pago. El rótulo nombra "de la plataforma"
-            porque en esta misma pantalla la columna "Folio" es otra cosa: el número del turno. */}
-        <Box flex="1 1 200px" minW="170px" maxW="280px">
-          <Input size="sm" minH="44px" aria-label="Buscar folio de la plataforma"
-            placeholder="Folio de la plataforma"
+        {/* Un solo cuadro: la referencia del pedido (o sus 6 del final, que es lo que muestra el
+            tablero), el número de un pedido anterior o el folio del documento de pago de la plataforma.
+            El servidor decide por la forma (spec 104). */}
+        <Box flex="1 1 220px" minW="200px" maxW="280px">
+          <Input size="sm" minH="44px" aria-label="Buscar referencia o folio de plataforma"
+            placeholder="Referencia o folio de plataforma"
             value={folio}
             onChange={(e) => { setFolio(e.target.value); if (e.target.value.trim()) setSoloPendientes(false); setPage(0); }}
             autoComplete="off" autoCapitalize="off" spellCheck={false} />
@@ -193,7 +195,8 @@ export function SalesPage() {
         <Table.Root size="sm" stickyHeader interactive>
           <Table.Header>
             <Table.Row>
-              <SortHead label="Folio" col={'folio' as SalesSort} sort={sort} dir={dir} onSort={ordenar} />
+              {/* Sin orden: la referencia termina en 6 al azar, y ordenar por ella no dice nada (spec 104). */}
+              <Table.ColumnHeader>Folio</Table.ColumnHeader>
               <SortHead label="Fecha" col={'fecha' as SalesSort} sort={sort} dir={dir} onSort={ordenar} />
               <SortHead label="Estado" col={'estado' as SalesSort} sort={sort} dir={dir} onSort={ordenar} />
               <SortHead label="Tipo" col={'tipo' as SalesSort} sort={sort} dir={dir} onSort={ordenar} />
@@ -206,8 +209,8 @@ export function SalesPage() {
             {items.map((v) => (
               <Table.Row key={v.id} cursor="pointer" onClick={() => setDetalle(v)}>
                 <Table.Cell>
-                  <Text fontWeight="700" lineHeight="1.2">{v.folioName || `#${v.dailyNumber}`}</Text>
-                  {v.folioName && <Text fontSize="xs" color="fg.muted">#{v.dailyNumber}</Text>}
+                  <Text fontWeight="700" lineHeight="1.2">{v.folioName || orderRef(v)}</Text>
+                  {v.folioName && orderRef(v) && <Text fontSize="xs" color="fg.muted">{orderRef(v)}</Text>}
                 </Table.Cell>
                 <Table.Cell whiteSpace="nowrap">{diaCortoYHora(v.openedAt, horaNegocio.zona)}</Table.Cell>
                 {/* Las marcas van como SEGUNDA línea de una celda que ya tiene una, para que el

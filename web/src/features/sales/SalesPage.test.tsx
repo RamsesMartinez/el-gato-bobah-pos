@@ -201,16 +201,15 @@ describe('SalesPage · el folio de la plataforma', () => {
     // truncado quitado. Eso se mide en el e2e a 1024×600 (renglón Y14 de la matriz de pantallas).
   });
 
-  it('el buscador se llama por la plataforma, no "folio" a secas', async () => {
+  it('el buscador dice qué acepta: la referencia del pedido o el folio de la plataforma', async () => {
     montar();
-    // En esta misma pantalla la columna "Folio" es el número del turno. Un buscador que dijera
-    // "Folio" mandaría a teclear el dato equivocado con el documento de pago en la mano.
-    expect(await screen.findByLabelText(/Buscar folio de la plataforma/i)).toBeInTheDocument();
+    // Un buscador que dijera "Folio" a secas mandaría a teclear el dato equivocado (spec 104).
+    expect(await screen.findByLabelText(/Buscar referencia o folio de plataforma/i)).toBeInTheDocument();
   });
 
   it('buscar un folio lo manda al servidor recortado', async () => {
     montar();
-    const buscador = await screen.findByLabelText(/Buscar folio de la plataforma/i);
+    const buscador = await screen.findByLabelText(/Buscar referencia o folio de plataforma/i);
     fireEvent.change(buscador, { target: { value: '  UBER-77  ' } });
     await waitFor(() => {
       expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ folio: 'UBER-77' }));
