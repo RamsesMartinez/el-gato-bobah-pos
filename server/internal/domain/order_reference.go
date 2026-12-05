@@ -14,6 +14,10 @@ import (
 // referencia por teléfono o al leerla de un ticket térmico.
 const referenceAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
+// ReferenceRandom es de donde salen los 6 al azar: crypto/rand. Es variable solo para que una prueba
+// de integración fuerce dos sufijos iguales y vea el reintento; nada más la cambia.
+var ReferenceRandom io.Reader = rand.Reader
+
 // La referencia es código de sucursal (6) + fecha AAMMDD + 6 al azar: identifica sucursal y día sin
 // revelar cuántos pedidos van, que era lo que hacía el «#N» por turno (spec 104).
 var (
@@ -39,7 +43,7 @@ func NewOrderReference(branchCode string, businessDate time.Time) (string, error
 	if err != nil {
 		return "", err
 	}
-	suffix, err := newSuffix(rand.Reader)
+	suffix, err := newSuffix(ReferenceRandom)
 	if err != nil {
 		return "", err
 	}

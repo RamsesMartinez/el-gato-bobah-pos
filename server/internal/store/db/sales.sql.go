@@ -430,6 +430,7 @@ left join users u on u.id = o.opened_by
 left join users du on du.id = o.discount_set_by
 where right(o.reference, 6) = $1::text
   and o.business_date between $2 and $3
+order by o.opened_at desc, o.id desc
 `
 
 type FindSalesByReferenceSuffixParams struct {

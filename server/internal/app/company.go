@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -98,7 +99,17 @@ func (s *CompanyService) SetBranchCode(ctx context.Context, branchID int64, code
 	if err != nil {
 		return BranchCodeView{}, err
 	}
-	row, err := s.store.QC(ctx).SetBranchCode(ctx, db.SetBranchCodeParams{ID: branchID, Code: c})
+	q := s.store.QC(ctx)
+	// Antes que el único de la base: un prefijo repetido no lo ve, y con dos altas a la vez gana uno
+	// (cambiar un código es raro y lo hace quien configura el negocio).
+	taken, err := q.BranchCodePrefixTaken(ctx, db.BranchCodePrefixTakenParams{ID: branchID, Code: c})
+	if err != nil {
+		return BranchCodeView{}, err
+	}
+	if taken {
+		return BranchCodeView{}, fmt.Errorf("%w: otra sucursal ya empieza sus referencias con %s", domain.ErrConflict, c+strings.Repeat("0", 6-len(c)))
+	}
+	row, err := q.SetBranchCode(ctx, db.SetBranchCodeParams{ID: branchID, Code: c})
 	if err != nil {
 		var pgErr *pgconn.PgError
 		switch {
@@ -109,5 +120,5 @@ func (s *CompanyService) SetBranchCode(ctx context.Context, branchID int64, code
 		}
 		return BranchCodeView{}, err
 	}
-	return BranchCodeView{ID: row.ID, Code: row.Code}, nil
+	return BranchCodeView{ID: row.ID, Name: row.Name, Code: row.Code, IsHeadquarters: row.IsHeadquarters, IsActive: row.IsActive}, nil
 }

@@ -11,8 +11,10 @@ const PERMITIDO = join('utils', 'orderRef.ts');
 const PROHIBIDO = [
   /#\$\{[^}]*\b(number|dailyNumber|numero)\b/,
   /#\{[^}]*\b(number|dailyNumber|numero)\b/,
-  /\b(Pedido|Venta|Ticket) #/,
-  /key=\{[^}]*\b(number|dailyNumber|numero)\b\s*\}/,
+  /['"`]#['"`]\s*\+/,
+  /\b(Pedido|Venta|Ticket|Comanda)( agregado)? #/,
+  /\b(Pedido|Venta|Ticket|Comanda)\b[^`]*\$\{[^}]*\b(order|pedido|sale|venta|lastOrder)\??\.(number|dailyNumber)\b/,
+  /key=\{[^}]*\b(number|dailyNumber|numero)\b[^}]*\}/,
 ];
 
 function fuentes(dir: string): string[] {

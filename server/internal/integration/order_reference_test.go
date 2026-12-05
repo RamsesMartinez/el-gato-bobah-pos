@@ -3,8 +3,10 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -262,4 +264,90 @@ func TestSalesFindsAnOrderByReferenceSuffixAndLegacyNumber(t *testing.T) {
 			}
 		}
 	})
+}
+
+// UN FOLIO DE PLATAFORMA CORTO SE SIGUE ENCONTRANDO (revisión de la spec 104): «4821» tiene la forma
+// de un número viejo y «234567» la de un final de referencia, pero si son el folio de un pedido de
+// plataforma, buscarlos tiene que devolver ese pedido y no una lista vacía.
+func TestAShortPlatformRefIsStillFoundInSales(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	cajero := makeUser(t, st, "cajero_folio_corto", "cajero")
+	prod := makeProduct(t, st, "Café folio corto", decimal.RequireFromString("40"), true)
+	abrirCajaPrincipal(t, st, cajero)
+	uber := platformID(t, st, defaultCompanyID, "Uber Eats")
+	svc := app.NewOrdersService(st, clock)
+	for _, folio := range []string{"4821", "234567"} {
+		o, err := svc.Create(ctx, app.CreateOrderCmd{
+			ClientUUID: uuid.New(), ServiceType: "domicilio", DeliveryPlatformID: &uber,
+			OpenedBy: cajero, PlatformOrderRef: &folio,
+			Lines: []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := filtroDePrueba()
+		f.Folio = folio
+		page, err := app.NewSalesService(st, clock).List(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, it := range page.Items {
+			found = found || it.ID == o.ID
+		}
+		if !found {
+			t.Errorf("buscar el folio de plataforma %q no encontró su pedido (%d resultados)", folio, len(page.Items))
+		}
+	}
+}
+
+// fixedBytes da siempre los mismos bytes: el sufijo sale igual en cada llamada.
+type fixedBytes struct{ b byte }
+
+func (f fixedBytes) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = f.b
+	}
+	return len(p), nil
+}
+
+// SI EL SUFIJO CHOCA, SE GENERA OTRO SIN QUE EL OPERADOR LO NOTE (FR-003); y si chocara cinco veces
+// seguidas lo dice en vez de reintentar sin fin. Sin `t.Parallel`: cambia la fuente de azar del paquete
+// y ninguna otra prueba debe correr con ella cambiada.
+func TestAReferenceCollisionIsRetriedWithAnotherSuffix(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	cajero := makeUser(t, st, "cajero_choque_ref", "cajero")
+	prod := makeProduct(t, st, "Café choque", decimal.RequireFromString("40"), true)
+	abrirCajaPrincipal(t, st, cajero)
+	svc := app.NewOrdersService(st, clock)
+	crear := func() (*app.OrderView, error) {
+		return svc.Create(ctx, app.CreateOrderCmd{
+			ClientUUID: uuid.New(), ServiceType: "mostrador", OpenedBy: cajero,
+			Lines: []domain.OrderLineInput{{ProductID: prod, Qty: decimal.RequireFromString("1")}},
+		})
+	}
+	original := domain.ReferenceRandom
+	t.Cleanup(func() { domain.ReferenceRandom = original })
+
+	domain.ReferenceRandom = fixedBytes{b: 7}
+	primero, err := crear()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// El mismo sufijo cinco veces seguidas: los cinco intentos chocan con el primero.
+	if _, err := crear(); err == nil || !strings.Contains(err.Error(), "chocaron") {
+		t.Fatalf("con cinco choques seguidos dio %v; quiere el error que lo nombra", err)
+	}
+	// El primer intento choca y el segundo sale con otro sufijo: el pedido se crea.
+	domain.ReferenceRandom = io.MultiReader(bytes.NewReader(bytes.Repeat([]byte{7}, 6)), original)
+	segundo, err := crear()
+	if err != nil {
+		t.Fatalf("un solo choque tumbó la venta: %v", err)
+	}
+	if *segundo.Reference == *primero.Reference {
+		t.Fatalf("dos pedidos con la referencia %s", *primero.Reference)
+	}
 }

@@ -505,7 +505,8 @@ left join delivery_platforms dp on dp.id = o.delivery_platform_id
 left join users u on u.id = o.opened_by
 left join users du on du.id = o.discount_set_by
 where right(o.reference, 6) = @suffix::text
-  and o.business_date between @desde and @hasta;
+  and o.business_date between @desde and @hasta
+order by o.opened_at desc, o.id desc;
 
 -- name: FindSalesByLegacyNumber :many
 -- El «#N» de un pedido anterior a la referencia, dentro del periodo (el número se repetía por turno).

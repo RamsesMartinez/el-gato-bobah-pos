@@ -39,7 +39,9 @@ const TAMANO_FOLIO = 46;
 export function tamanoDelFolio(nombre: string): number {
   const masLarga = nombre.split(/[\s-]+/).reduce((n, p) => Math.max(n, p.length), 0);
   if (masLarga === 0) return TAMANO_FOLIO;
-  return Math.max(18, Math.min(TAMANO_FOLIO, Math.floor(ANCHO_COMANDA / (AVANCE * masLarga))));
+  // Piso de 16: la referencia de 18 caracteres (spec 104) a 18 px medía 194 de 189 y perdía su final,
+  // que es lo que distingue al pedido.
+  return Math.max(16, Math.min(TAMANO_FOLIO, Math.floor(ANCHO_COMANDA / (AVANCE * masLarga))));
 }
 
 // `soloLineas` limita el papel a esos renglones: es la comanda de un AGREGADO.

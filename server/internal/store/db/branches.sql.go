@@ -9,6 +9,29 @@ import (
 	"context"
 )
 
+const branchCodePrefixTaken = `-- name: BranchCodePrefixTaken :one
+select exists (
+  select 1 from branches o
+  where o.id <> $1::bigint and rpad(o.code::text, 6, '0') = rpad(upper($2::text), 6, '0')
+    -- La empresa de la sucursal y no solo la de RLS: un owner (pruebas, scripts) vería todas.
+    and o.company_id = (select b.company_id from branches b where b.id = $1::bigint)
+)
+`
+
+type BranchCodePrefixTakenParams struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+}
+
+// ¿Otra sucursal de la empresa ya da el mismo prefijo de referencia? «CEN» y «CEN000» son códigos
+// distintos para el único, pero completados a 6 se leen igual en la referencia (spec 104).
+func (q *Queries) BranchCodePrefixTaken(ctx context.Context, arg BranchCodePrefixTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, branchCodePrefixTaken, arg.ID, arg.Code)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listBranchCodes = `-- name: ListBranchCodes :many
 select id, name, code::text as code, is_headquarters, is_active
 from branches
@@ -52,7 +75,7 @@ func (q *Queries) ListBranchCodes(ctx context.Context) ([]ListBranchCodesRow, er
 
 const setBranchCode = `-- name: SetBranchCode :one
 update branches set code = $1::text where id = $2
-returning id, code::text as code
+returning id, name, code::text as code, is_headquarters, is_active
 `
 
 type SetBranchCodeParams struct {
@@ -61,8 +84,11 @@ type SetBranchCodeParams struct {
 }
 
 type SetBranchCodeRow struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Code           string `json:"code"`
+	IsHeadquarters bool   `json:"is_headquarters"`
+	IsActive       bool   `json:"is_active"`
 }
 
 // Cambia el código de una sucursal. Lo pasa a mayúsculas el trigger y lo valida su check (0136); un
@@ -71,6 +97,12 @@ type SetBranchCodeRow struct {
 func (q *Queries) SetBranchCode(ctx context.Context, arg SetBranchCodeParams) (SetBranchCodeRow, error) {
 	row := q.db.QueryRow(ctx, setBranchCode, arg.Code, arg.ID)
 	var i SetBranchCodeRow
-	err := row.Scan(&i.ID, &i.Code)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Code,
+		&i.IsHeadquarters,
+		&i.IsActive,
+	)
 	return i, err
 }

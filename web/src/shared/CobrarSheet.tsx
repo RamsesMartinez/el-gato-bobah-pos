@@ -140,7 +140,7 @@ export function CobrarSheet({ order, onClose, onCobrado, pantalla }: Props) {
   //
   // Se guarda aquí y no se recalcula: al dividir la cuenta, el primer cobro crea el pedido y los
   // siguientes tienen que ir CONTRA ESE MISMO. También es a donde salta la hoja tras pasar productos
-  // a un pedido nuevo y tocar «Cobrar #N».
+  // a un pedido nuevo y tocar «Cobrar» en el aviso.
   const [pedidoCreado, setPedidoCreado] = useState<PedidoParaCobrar | null>(null);
   const [viendoPapel, setViendoPapel] = useState<false | { paymentId?: number }>(false);
   const [mode, setMode] = useState<SplitMode>('none');

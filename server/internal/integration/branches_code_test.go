@@ -46,6 +46,12 @@ func TestBranchCodeCanBeChangedWithinTheCompany(t *testing.T) {
 			t.Errorf("el código %q dio %v; quiere ErrValidation", malo, err)
 		}
 	}
+	// «NOR» y «NOR000» son códigos distintos, pero completados a 6 dan el mismo prefijo: la referencia
+	// dejaría de decir de qué sucursal es el pedido.
+	tercera, _ := addBranch(t, st, empresa, "TERCE")
+	if _, err := svc.SetBranchCode(ctx, tercera, "NOR000"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("NOR000 con NOR ya tomado dio %v; quiere ErrConflict (mismo prefijo de referencia)", err)
+	}
 	if _, err := svc.SetBranchCode(ctx, segunda, headquartersCode(t, st, empresa)); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("repetir el código de la matriz dio %v; quiere ErrConflict", err)
 	}
@@ -58,7 +64,7 @@ func TestBranchCodeCanBeChangedWithinTheCompany(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, b := range lista {
-		if b.ID == segunda && b.Code == "NOR" {
+		if b.ID == segunda && b.Code == "NOR" && b.Name != "" {
 			return
 		}
 	}

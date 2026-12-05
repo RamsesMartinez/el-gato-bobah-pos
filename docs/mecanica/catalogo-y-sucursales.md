@@ -151,9 +151,13 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   trigger de update (la columna es `citext` y su check acepta minúsculas, que tumbarían la referencia)
   y lo valida `domain.ValidBranchCode`. Las sucursales de antes recibieron uno derivado del nombre con
   `branch_code_from_name` (sin acentos, choque → final 2, 3…), que también usa `CreateCompany`.
+  **Dos códigos no pueden dar el mismo prefijo**: «CEN» y «CEN000» pasan el único de la base pero se
+  leen igual en la referencia; `SetBranchCode` y la derivación comparan completado a 6
+  (`BranchCodePrefixTaken`).
 - **Buscar en Ventas**: el mismo cuadro decide por la forma (`SalesFilter.SearchKind`): referencia
   completa (sin rango de fechas), sus 6 del final (lo que muestra el tablero), «#N» de 1 a 5 dígitos
-  (pedido anterior) o folio de plataforma.
+  (pedido anterior) o folio de plataforma. Las dos formas cortas buscan TAMBIÉN el folio de
+  plataforma: uno de DiDi de cuatro dígitos tiene la forma de un número viejo.
 - **Restaurar un respaldo y bajar la 0135 truena** (visto el 2026-12-05, no lo causó esta spec):
   `pg_restore` recrea las llaves al final y varias de antes (p. ej. `cash_concepts_category_fkey`)
   quedan atadas a los índices `*_id_company_key` que creó la 0135; su Down ya no los puede borrar. Las

@@ -434,6 +434,16 @@ func (s *SalesService) buscarPorFolio(ctx context.Context, f domain.SalesFilter,
 	var rows []db.ListSalesRow
 	// Spec 104: el mismo cuadro busca la referencia, sus 6 del final, el número de un pedido anterior
 	// o el folio de plataforma; decide la forma del texto (domain.SalesFilter.SearchKind).
+	porFolioDePlataforma := func() error {
+		found, err := q.FindSaleByPlatformRef(ctx, db.FindSaleByPlatformRefParams{
+			// El folio RECORTADO: la columna lo guarda así, y la comparación es una igualdad exacta.
+			Folio: ptrDe(f.FolioBuscado()), Desde: desde, Hasta: hasta,
+		})
+		for _, r := range found {
+			rows = append(rows, db.ListSalesRow(r))
+		}
+		return err
+	}
 	switch kind, value, number := f.SearchKind(); kind {
 	case domain.SearchByReference:
 		found, err := q.FindSaleByReference(ctx, &value)
@@ -443,36 +453,41 @@ func (s *SalesService) buscarPorFolio(ctx context.Context, f domain.SalesFilter,
 		for _, r := range found {
 			rows = append(rows, db.ListSalesRow(r))
 		}
-	case domain.SearchByReferenceSuffix:
-		found, err := q.FindSalesByReferenceSuffix(ctx, db.FindSalesByReferenceSuffixParams{Suffix: value, Desde: desde, Hasta: hasta})
+	case domain.SearchByReferenceSuffix, domain.SearchByLegacyNumber:
+		var err error
+		if kind == domain.SearchByReferenceSuffix {
+			var found []db.FindSalesByReferenceSuffixRow
+			found, err = q.FindSalesByReferenceSuffix(ctx, db.FindSalesByReferenceSuffixParams{Suffix: value, Desde: desde, Hasta: hasta})
+			for _, r := range found {
+				rows = append(rows, db.ListSalesRow(r))
+			}
+		} else {
+			var found []db.FindSalesByLegacyNumberRow
+			found, err = q.FindSalesByLegacyNumber(ctx, db.FindSalesByLegacyNumberParams{Number: number, Desde: desde, Hasta: hasta})
+			for _, r := range found {
+				rows = append(rows, db.ListSalesRow(r))
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
-		for _, r := range found {
-			rows = append(rows, db.ListSalesRow(r))
-		}
-	case domain.SearchByLegacyNumber:
-		found, err := q.FindSalesByLegacyNumber(ctx, db.FindSalesByLegacyNumberParams{Number: number, Desde: desde, Hasta: hasta})
-		if err != nil {
+		// Un folio de plataforma corto («4821», «234567») tiene la misma forma: se busca también, para
+		// no contestar una lista vacía con el pedido capturado.
+		if err := porFolioDePlataforma(); err != nil {
 			return nil, err
-		}
-		for _, r := range found {
-			rows = append(rows, db.ListSalesRow(r))
 		}
 	default:
-		found, err := q.FindSaleByPlatformRef(ctx, db.FindSaleByPlatformRefParams{
-			// El folio RECORTADO: la columna lo guarda así, y la comparación es una igualdad exacta.
-			Folio: ptrDe(value), Desde: desde, Hasta: hasta,
-		})
-		if err != nil {
+		if err := porFolioDePlataforma(); err != nil {
 			return nil, err
-		}
-		for _, r := range found {
-			rows = append(rows, db.ListSalesRow(r))
 		}
 	}
 	out := make([]SaleRow, 0, len(rows))
+	visto := map[int64]bool{}
 	for _, r := range rows {
+		if visto[r.ID] { // la misma venta por las dos formas de buscar
+			continue
+		}
+		visto[r.ID] = true
 		out = append(out, filaDeVenta(r))
 	}
 	return &SalesPage{Range: rango(f.Range), Items: out, Total: int64(len(out))}, nil

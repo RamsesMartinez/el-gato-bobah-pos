@@ -28,8 +28,8 @@ const compactar = (s: string) => s.replace(/\s+/g, '').toUpperCase();
 
 /** ¿Lo que escribió quien busca nombra este pedido? Contiene, desde 3 caracteres; o su número viejo. */
 export function matchesOrderRef(o: ConReferencia, q: string): boolean {
-  const t = compactar(q);
+  const t = compactar(q).replace(/^#/, '');
   if (o.reference && t.length >= 3 && o.reference.includes(t)) return true;
   const n = numeroViejo(o);
-  return n > 0 && String(n) === t.replace(/^#/, '');
+  return n > 0 && String(n) === t;
 }

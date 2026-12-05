@@ -23,7 +23,7 @@ describe('orderRef', () => {
 
 describe('matchesOrderRef', () => {
   it('encuentra por la referencia completa o por un pedazo, sin distinguir mayúsculas ni espacios', () => {
-    for (const q of [REF, 'cen000261205k7m3px', 'k7m3px', ' K7M ', 'cen000 261205']) {
+    for (const q of [REF, 'cen000261205k7m3px', 'k7m3px', ' K7M ', 'cen000 261205', '#K7M3PX']) {
       expect(matchesOrderRef({ reference: REF }, q)).toBe(true);
     }
   });

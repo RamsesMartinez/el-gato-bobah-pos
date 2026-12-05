@@ -21,6 +21,8 @@ test.describe('referencia del pedido', () => {
     await tarjeta.getByRole('button', { name: 'Abrir cuenta' }).click();
     await abrirTicket(page);
     await expect(page.getByText(o.reference).first()).toBeVisible({ timeout: 30_000 });
+    // En la pantalla del pedido, con su ticket abierto, no aparece ningún «#N».
+    await expect(page.locator('body')).not.toContainText(/#\d/);
   });
 
   test('R2 · Ventas encuentra el pedido por su referencia en minúsculas y por sus 6 del final', async ({ page }) => {
@@ -42,16 +44,17 @@ test.describe('referencia del pedido', () => {
     const { items } = await (await fetch(`${API}/branches`, { headers: cab })).json() as { items: { id: number; code: string }[] };
     const original = items[0].code;
     const nuevo = original === 'PRUEBA' ? 'PRUEB2' : 'PRUEBA';
-    await entrar(page);
-    await page.goto('/negocio');
-    await page.getByText('Sucursales', { exact: true }).first().click();
-    await page.getByRole('button', { name: 'Cambiar', exact: true }).first().click();
-    const dialogo = page.getByRole('dialog');
-    await dialogo.getByLabel('Código').fill(nuevo.toLowerCase());
-    await expect(dialogo.getByText(new RegExp(`^${nuevo}\\d{6}K7M3PX$`))).toBeVisible();
-    await dialogo.getByRole('button', { name: 'Guardar' }).click();
-    await expect(page.getByText(nuevo, { exact: true })).toBeVisible({ timeout: 30_000 });
+    // Todo dentro del try: si algo falla a medias, el código se devuelve igual.
     try {
+      await entrar(page);
+      await page.goto('/negocio');
+      await page.getByText('Sucursales', { exact: true }).first().click();
+      await page.getByRole('button', { name: 'Cambiar', exact: true }).first().click();
+      const dialogo = page.getByRole('dialog');
+      await dialogo.getByLabel('Código').fill(nuevo.toLowerCase());
+      await expect(dialogo.getByText(new RegExp(`^${nuevo}\\d{6}K7M3PX$`))).toBeVisible();
+      await dialogo.getByRole('button', { name: 'Guardar' }).click();
+      await expect(page.getByText(nuevo, { exact: true })).toBeVisible({ timeout: 30_000 });
       const despues = await pedidoPorApi(jwt);
       expect(despues.reference.startsWith(nuevo)).toBe(true);
       const leido = await (await fetch(`${API}/orders/${antes.id}`, { headers: cab })).json() as { reference: string };

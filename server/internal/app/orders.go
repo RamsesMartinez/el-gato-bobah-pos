@@ -1666,6 +1666,10 @@ func cerrarSiYaSeEntregoTodo(ctx context.Context, q *db.Queries, orderID int64, 
 //
 // Los pedidos nuevos guardan `daily_number = 0`: el número por turno ya no se muestra ni se cuenta.
 func insertOrderWithReference(ctx context.Context, q *db.Queries, p db.CreateOrderParams) (db.Order, error) {
+	if !p.BusinessDate.Valid {
+		// Sin fecha la referencia saldría con «010101» y el check la aceptaría: es un defecto de quien llama.
+		return db.Order{}, errors.New("crear un pedido sin fecha de negocio")
+	}
 	code, err := q.OrderBranchCode(ctx, db.OrderBranchCodeParams{BranchID: p.BranchID, SessionID: p.RegisterSessionID})
 	if err != nil {
 		return db.Order{}, fmt.Errorf("leer el código de la sucursal del pedido: %w", err)
@@ -1704,8 +1708,9 @@ func insertOrderWithReference(ctx context.Context, q *db.Queries, p db.CreateOrd
 // cuando el nombre existe para cantar el pedido, no para autorizarlo.
 func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessionID int64) (string, error) {
 	// Dos ventas del mismo turno no eligen nombre a la vez (spec 104: antes lo serializaba el contador
-	// del número por turno). Lo llaman crear, pasar renglones y aceptar de plataforma, todos ya con el
-	// turno tomado `for share`: este candado va siempre después de ése.
+	// del número por turno). Lo llaman crear (con el turno ya tomado `for share`) y pasar renglones
+	// (con el pedido de origen bloqueado); en los dos va al final, sin otro candado después que pueda
+	// cruzarse.
 	if err := q.LockSessionFolioNames(ctx, sessionID); err != nil {
 		return "", err
 	}

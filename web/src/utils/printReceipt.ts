@@ -197,7 +197,8 @@ function receiptShell(
   .logo { display: block; margin: 0 auto 4px; max-width: 40mm; max-height: 20mm; }
   .reprint { font-weight: bold; letter-spacing: 1px; margin: 4px 0; }
   /* La referencia (spec 104) en su renglón y más grande: el cliente la dicta para reclamar o
-     facturar. A 16 px sus 18 caracteres miden ~44 mm y caben en una línea también a 58 mm. */
+     facturar. A 16 px con 1 px entre letras sus 18 caracteres miden ~50 mm: una línea en el cuerpo de
+     80 mm. */
   .ref { font-size: 16px; letter-spacing: 1px; margin: 2px 0; }
 </style></head><body>
   ${business.logoDataUri ? `<img class="logo" src="${esc(business.logoDataUri)}" alt=""/>` : ''}

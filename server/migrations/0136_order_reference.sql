@@ -54,8 +54,10 @@ begin
     base := rpad(base, 3, '0');
   end if;
   candidate := base;
+  -- Por prefijo completado a 6 y no por código: «CEN» y «CEN000» chocarían en la referencia.
   while exists (select 1 from branches
-                 where company_id = p_company and code = candidate and id is distinct from p_self) loop
+                 where company_id = p_company and rpad(code::text, 6, '0') = rpad(candidate, 6, '0')
+                   and id is distinct from p_self) loop
     n := n + 1;
     candidate := left(base, 6 - length(n::text)) || n;
   end loop;

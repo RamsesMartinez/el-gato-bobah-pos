@@ -878,8 +878,9 @@ func (s *PedidosDePlataformaService) Rechazar(ctx context.Context, entranteID, u
 	return nil
 }
 
-// turnoDeLaTienda devuelve el turno abierto de la sucursal de la tienda, o nil si no hay turno. Es el turno de ESA sucursal y no «el» de la empresa: con dos, un pedido
-// de la tienda de una no puede caer en el corte de la otra.
+// turnoDeLaTienda devuelve el turno abierto de la sucursal de la tienda, o nil si no hay turno. Es el
+// turno de ESA sucursal y no «el» de la empresa: con dos, un pedido de la tienda de una no puede caer
+// en el corte de la otra.
 //
 // Aceptar NO exige turno abierto: la cocina no puede esperar a que alguien abra caja. Es la
 // decisión del dueño del 2026-09-16, y lo que la paga es que al ABRIR turno se vea de un vistazo
@@ -902,7 +903,7 @@ func (s *PedidosDePlataformaService) turnoDeLaTienda(ctx context.Context, q *db.
 	return &sess.ID, nil
 }
 
-// ReclamarHuerfanos le da turno a los pedidos que se aceptaron sin turno abierto. Ya no reciben
+// ReclamarPedidosDePlataformaHuerfanos le da turno a los pedidos que se aceptaron sin turno abierto. Ya no reciben
 // número (spec 104): su referencia nació al aceptarlos y no cambia.
 func ReclamarPedidosDePlataformaHuerfanos(ctx context.Context, q *db.Queries, sesionID int64, fecha pgtype.Date) error {
 	ids, err := q.ListOrphanPlatformOrders(ctx, db.ListOrphanPlatformOrdersParams{BusinessDate: fecha, SessionID: sesionID})

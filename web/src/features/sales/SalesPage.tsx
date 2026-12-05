@@ -175,7 +175,7 @@ export function SalesPage() {
             El servidor decide por la forma (spec 104). */}
         <Box flex="1 1 220px" minW="200px" maxW="280px">
           <Input size="sm" minH="44px" aria-label="Buscar referencia o folio de plataforma"
-            placeholder="Referencia o folio de plataforma"
+            placeholder="Referencia o folio"
             value={folio}
             onChange={(e) => { setFolio(e.target.value); if (e.target.value.trim()) setSoloPendientes(false); setPage(0); }}
             autoComplete="off" autoCapitalize="off" spellCheck={false} />

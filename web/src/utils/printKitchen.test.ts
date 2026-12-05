@@ -128,6 +128,11 @@ describe('el folio de la comanda cabe en el rollo', () => {
     return 0.6 * masLarga * tamanoDelFolio(nombre) <= 189;
   };
 
+  // Spec 104: sin nombre, el folio grande es la referencia de 18 caracteres, que no se parte.
+  it('la referencia de 18 caracteres cabe en el rollo de 58 mm', () => {
+    expect(cabe('CEN000261205K7M3PX')).toBe(true);
+  });
+
   it('los nombres cortos siguen saliendo del tamaño de siempre', () => {
     expect(tamanoDelFolio('Persa')).toBe(46);
     expect(tamanoDelFolio('Tigre')).toBe(46);
@@ -149,7 +154,7 @@ describe('el folio de la comanda cabe en el rollo', () => {
   // Un tamaño de cero o negativo dejaría el folio invisible, que es peor que cortado: el papel sale
   // sin con qué identificar el pedido.
   it('nunca baja de un tamaño legible', () => {
-    expect(tamanoDelFolio('Supercalifragilisticoespialidoso')).toBeGreaterThanOrEqual(18);
+    expect(tamanoDelFolio('Supercalifragilisticoespialidoso')).toBeGreaterThanOrEqual(16);
     expect(tamanoDelFolio('')).toBe(46);
   });
 });

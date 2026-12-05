@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { backofficeApi, type BranchCode } from '../../../api/backoffice';
 import { mensajeDeError } from '../../../api/mensajes';
 import { toaster } from '../../../components/ui/toaster';
+import { useHoraDelNegocio } from '../../../hooks/useHoraDelNegocio';
 import {
   DialogRoot, DialogBackdrop, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter,
 } from '../../../components/ui/dialog';
@@ -11,18 +12,17 @@ import {
 // Misma forma que domain.ValidBranchCode: el servidor es la barrera; esto solo apaga «Guardar».
 const FORMA = /^[A-Z0-9]{3,6}$/;
 
-// Cómo empezarán las referencias con ese código: completado a 6 con ceros, la fecha de hoy y un
-// final de ejemplo. Los 6 al azar los pone el servidor en cada pedido.
-function ejemplo(code: string): string {
-  const hoy = new Date();
-  const aammdd = `${String(hoy.getFullYear()).slice(2)}${String(hoy.getMonth() + 1).padStart(2, '0')}${String(hoy.getDate()).padStart(2, '0')}`;
-  return `${code.padEnd(6, '0')}${aammdd}K7M3PX`;
+// Cómo empezarán las referencias con ese código: completado a 6 con ceros, el día del negocio (no el
+// del reloj de la tableta) y un final de ejemplo. Los 6 al azar los pone el servidor en cada pedido.
+function ejemplo(code: string, dia: string): string {
+  return `${code.padEnd(6, '0')}${dia.slice(2).replaceAll('-', '')}K7M3PX`;
 }
 
 // BranchCodesSection (spec 104, maqueta «Sucursales» B): renglón por sucursal con su código y
 // «Cambiar», que abre un diálogo con el campo y la referencia de ejemplo en vivo. Se cambia rara vez.
 export function BranchCodesSection() {
   const qc = useQueryClient();
+  const hora = useHoraDelNegocio();
   const sucursales = useQuery({ queryKey: ['branch-codes'], queryFn: backofficeApi.branchCodes });
   const [editando, setEditando] = useState<BranchCode | null>(null);
   const [codigo, setCodigo] = useState('');
@@ -76,7 +76,7 @@ export function BranchCodesSection() {
               autoComplete="off" autoCapitalize="characters" spellCheck={false}
               value={codigo} onChange={(e) => { setCodigo(e.target.value); setError(''); }} />
             <Text fontSize="sm" color="fg.muted" mt={2}>De 3 a 6 letras o números. Así empezarán las referencias:</Text>
-            <Text fontFamily="mono" fontWeight="700" fontSize="lg">{ejemplo(limpio)}</Text>
+            <Text fontFamily="mono" fontWeight="700" fontSize="lg">{ejemplo(limpio, hora.diaDelNegocio(new Date()))}</Text>
             <Text fontSize="sm" color="fg.muted" mt={2}>Los pedidos anteriores conservan la suya.</Text>
             {error && <Text role="alert" fontSize="sm" color="fg.error" mt={2}>{error}</Text>}
           </DialogBody>
