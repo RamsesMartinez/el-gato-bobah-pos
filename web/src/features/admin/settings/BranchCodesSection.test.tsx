@@ -22,7 +22,7 @@ vi.mock('../../../api/backoffice', () => ({
 
 function pinta() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<Provider><QueryClientProvider client={qc}><BranchCodesSection /></QueryClientProvider></Provider>);
+  render(<Provider><QueryClientProvider client={qc}><BranchCodesSection /><Toaster /></QueryClientProvider></Provider>);
 }
 
 beforeEach(() => { setBranchCode.mockReset(); rechazo.current = null; });
