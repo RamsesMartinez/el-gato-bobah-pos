@@ -98,6 +98,20 @@ describe('la hoja «+N» con todas las cuentas', () => {
     expect(screen.queryByRole('button', { name: /^Gato 1\b/ })).toBeNull();
   });
 
+  // FR-010 (spec 104): quien opera pega o teclea la referencia del ticket, casi siempre en minúsculas.
+  test('con más de 8 filtra por la referencia, por su final o completa, sin distinguir mayúsculas', async () => {
+    const muchas = Array.from({ length: 9 }, (_, i) => cuenta({ key: `o:${i + 1}`, orderId: i + 1, number: 0,
+      reference: `CEN000261205AB${i}0QZ`, folioName: `Gato ${i + 1}` }));
+    muchas.push(cuenta({ key: 'o:77', orderId: 77, number: 0, reference: 'CEN000261205K7M3PX', folioName: 'Persa' }));
+    montar(muchas);
+    const buscar = await screen.findByRole('textbox', { name: /Buscar cuenta/ });
+    for (const q of ['k7m3px', 'cen000261205k7m3px', ' K7m3Px ']) {
+      fireEvent.change(buscar, { target: { value: q } });
+      expect(screen.getByRole('button', { name: /^Persa/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Gato 1\b/ })).toBeNull();
+    }
+  });
+
   test('tocar una la elige y cierra la hoja', async () => {
     const { onElegir, onClose } = montar();
     fireEvent.click(await screen.findByRole('button', { name: /^Siamés/ }));

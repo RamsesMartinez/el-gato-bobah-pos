@@ -434,6 +434,17 @@ recategorizar un producto reescribe el pasado de cualquier reporte por categorí
   que toca `web/` con la sección vacía es un hallazgo CRITICAL de `/speckit-analyze`.
 - **Los hooks de lefthook quedan verdes** antes de commitear o pushear. `--no-verify` no se usa: si un hook falla, se arregla la causa. (Qué corre cada hook: `AGENTS.md`.)
 - **Verificación de backend antes de dar algo por bueno**: `make api-build && make api-test`.
+- **«Hecho» nunca depende de validar algo en producción** (decidido el 2026-12-06). Una feature o
+  un arreglo está hecho cuando sus pruebas pasan en local y en CI, está mergeado a `main` y el job
+  de despliegue de CI terminó en verde (ese job ya espera `/readyz`). Ninguna tarea de `tasks.md`,
+  criterio de aceptación, cierre de issue ni respuesta al buzón puede quedar esperando a que algo se
+  pruebe, se mida o se confirme en producción después de subir. Lo que solo existe allá —los datos
+  de un cliente, el volumen real, una configuración de la VM— se reproduce antes con un respaldo
+  restaurado en local; si de verdad no se puede, se anota como seguimiento aparte, con su issue, y
+  no detiene el cierre. Una lectura de solo lectura **antes** de subir, para decidir si una migración
+  es segura, sí se permite: decide si se sube, no si está hecho. La revisión de salud tras la subida
+  es vigilancia: lo que encuentre es un defecto nuevo con su propio arreglo, no una tarea pendiente
+  de la feature.
 - Commits pequeños y enfocados.
 - **Cada commit va firmado y con autoría única.** Firma GPG verificable (`git log -1 --pretty=%G?` → `G`) y **un solo autor**: el dueño del repo. **Ningún trailer `Co-Authored-By`**, tampoco cuando el commit lo escribió un agente — la firma responde por quién hizo el cambio y un co-autor que no puede firmar la contradice. (Llave, `git config` y ajuste del harness: `AGENTS.md`.)
 
@@ -455,4 +466,4 @@ sección, **PATCH** si es redacción o una cita de código. Al enmendar, verific
 citados existan y que los subagentes de `.claude/agents/` y `.codex/agents/` sigan apuntando al
 principio correcto.
 
-**Version**: 1.31.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-05
+**Version**: 1.32.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-06
