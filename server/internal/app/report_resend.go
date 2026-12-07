@@ -49,19 +49,21 @@ func (s *ReportResendService) Today(ctx context.Context) time.Time {
 }
 
 // Resend arma y manda el reporte. El evento de la bitácora se escribe en la transacción que lee los
-// datos y ANTES de mandar: si no se puede registrar, no sale nada. `admit` (puede ser nil) decide si
-// este envío cabe en los topes: se llama cuando ya se sabe que hay algo que mandar, y si responde un
-// error no se registra ni se manda nada.
+// datos y ANTES de mandar: si no se puede registrar, no sale nada. Se manda dentro de esa misma
+// transacción para que, si el servidor de correo rechaza a todos, el evento se deshaga: la bitácora no
+// dice que se reenvió algo que no llegó a nadie. `admit` (puede ser nil) decide si este envío cabe en
+// los topes: se llama cuando ya se sabe que hay algo que mandar, y si responde un error no se registra
+// ni se manda nada.
 func (s *ReportResendService) Resend(ctx context.Context, r domain.ResendRequest, admit func() error) (*ResendResult, error) {
 	// Con el correo apagado no se registra un reenvío que no va a salir. MailSender con una lista
 	// vacía no manda nada y solo dice si el correo está encendido.
 	if err := s.send(nil, mailtpl.Message{}); err != nil {
 		return nil, err
 	}
-	var jobs map[string]mailtpl.Message
+	res := &ResendResult{SentTo: []string{}}
 	err := s.store.WithTx(ctx, func(q *db.Queries) error {
-		var err error
-		if jobs, err = s.build(ctx, q, r); err != nil {
+		jobs, err := s.build(ctx, q, r)
+		if err != nil {
 			return err
 		}
 		if admit != nil {
@@ -71,28 +73,30 @@ func (s *ReportResendService) Resend(ctx context.Context, r domain.ResendRequest
 		}
 		// El día como número (20261128): entity_id es not null y así se filtra por fecha sin abrir el json.
 		day := int64(r.Date.Year()*10000 + int(r.Date.Month())*100 + r.Date.Day())
-		return recordAudit(ctx, q, domain.AuditEvent{Action: domain.AuditReportResent, EntityType: "report", EntityID: day,
-			After: map[string]any{"report": r.Report, "date": r.Date.Format("2006-01-02"), "requestedTo": recipientsOf(jobs)}})
+		if err := recordAudit(ctx, q, domain.AuditEvent{Action: domain.AuditReportResent, EntityType: "report", EntityID: day,
+			After: map[string]any{"report": r.Report, "date": r.Date.Format("2006-01-02"), "requestedTo": recipientsOf(jobs)}}); err != nil {
+			return err
+		}
+		var last error
+		for _, to := range recipientsOf(jobs) {
+			if err := s.send([]string{to}, jobs[to]); err != nil {
+				if errors.Is(err, ErrMailDisabled) {
+					return err
+				}
+				last = err
+				res.Failed++
+				continue
+			}
+			res.SentTo = append(res.SentTo, to)
+		}
+		if len(res.SentTo) == 0 {
+			// Solo el tipo: el texto del rechazo trae la dirección y esto termina en la bitácora.
+			return fmt.Errorf("%w (%T)", domain.ErrMailRejected, last)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
-	}
-	res := &ResendResult{SentTo: []string{}}
-	var last error
-	for _, to := range recipientsOf(jobs) {
-		if err := s.send([]string{to}, jobs[to]); err != nil {
-			if errors.Is(err, ErrMailDisabled) {
-				return nil, err
-			}
-			last = err
-			res.Failed++
-			continue
-		}
-		res.SentTo = append(res.SentTo, to)
-	}
-	if len(res.SentTo) == 0 {
-		// Solo el tipo: el texto del rechazo trae la dirección y esto termina en la bitácora.
-		return nil, fmt.Errorf("%w (%T)", domain.ErrMailRejected, last)
 	}
 	return res, nil
 }
