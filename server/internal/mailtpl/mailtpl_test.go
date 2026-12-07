@@ -55,6 +55,43 @@ func cases() map[string]func() (Message, error) {
 			return RenderDailyClose(d)
 		},
 		"report_stock": func() (Message, error) { return RenderStock(stock()) },
+		// El resumen de la mañana y la lista de compra salen de la misma plantilla que los avisos, con
+		// otro título, otro pie y (la lista) grupos por lugar de compra y la frase de vacío: sin su
+		// referencia, un cambio en esas ramas pasaba sin que ninguna prueba lo notara (spec 103, FR-010).
+		"report_stock_morning": func() (Message, error) {
+			return RenderStock(StockEmail{
+				Brand: brand, Subject: "Resumen de la mañana: 2 avisos abiertos", Title: "2 avisos abiertos",
+				Period: "Viernes 4 de diciembre de 2026 · resumen de la mañana", HeroLabel: "Avisos",
+				OpenURL: "https://pos.ejemplo.mx/almacen?tab=compra",
+				Footer:  "Te llega porque recibes los avisos de inventario. Trae todo lo que sigue abierto esta mañana.",
+				Groups: []Group{
+					{Title: "Se acabó", Items: []Item{{Kind: "stock_out", Name: "Frijol negro", Detail: "Lo reportó Ana a las 21:40"}}},
+					{Title: "Bajo el mínimo", Items: []Item{{Kind: "stock_low", Name: "Crema <ácida>", Detail: "Hay 2 L · mínimo 6 L"}}},
+				},
+			})
+		},
+		"report_shopping_list": func() (Message, error) {
+			return RenderStock(StockEmail{
+				Brand: brand, Subject: "Lista de compra", Title: "3 cosas por comprar",
+				Period: "Viernes 4 de diciembre de 2026 · agrupada por dónde se compra", HeroLabel: "Por comprar",
+				OpenURL: "https://pos.ejemplo.mx/almacen?tab=compra", Footer: "La pediste desde Almacén › Lista de compra.",
+				Empty: "No hay nada por comprar.",
+				Groups: []Group{
+					{Title: "Mercado de la colonia", Items: []Item{
+						{Kind: "stock_out", Name: "Cebolla blanca", Buy: "2 × Bulto de 10 kg", Why: "se usan ~6 kg al día"},
+						{Kind: "stock_low", Name: "Chile serrano", Buy: "1 × Kilo"}}},
+					{Title: "Sin lugar de compra", Items: []Item{{Kind: "stock_low", Name: "Servilletas", Buy: "3 × Paquete de 500"}}},
+				},
+			})
+		},
+		"report_shopping_list_empty": func() (Message, error) {
+			return RenderStock(StockEmail{
+				Brand: brand, Subject: "Lista de compra", Title: "0 cosas por comprar",
+				Period: "Viernes 4 de diciembre de 2026 · agrupada por dónde se compra", HeroLabel: "Por comprar",
+				OpenURL: "https://pos.ejemplo.mx/almacen?tab=compra", Footer: "La pediste desde Almacén › Lista de compra.",
+				Empty: "No hay nada por comprar.",
+			})
+		},
 		"password_reset": func() (Message, error) {
 			return RenderPasswordReset(PasswordReset{Brand: brand, PersonName: "Mariana <b>López</b>", Link: "https://pos.ejemplo.mx/restablecer?t=EJEMPLO"})
 		},
