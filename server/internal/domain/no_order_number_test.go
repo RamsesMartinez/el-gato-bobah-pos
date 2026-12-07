@@ -19,6 +19,10 @@ import (
 // salvo los de `hashExceptions`, cada uno con su porqué.
 
 // hashBuilders son las formas de armar «#» + valor en Go, en una plantilla de correo y en SQL.
+//
+// shortcut: mira una línea a la vez; no ve un «#» que llega por argumento (`Sprintf("%s%d", "#", n)`)
+// ni uno pegado al final (`n + "#"`), y una línea con una excepción pasa completa. Si aparece una de
+// esas formas, ampliar la regex de su extensión.
 var hashBuilders = map[string]*regexp.Regexp{
 	".go":   regexp.MustCompile(`#%[0-9]*[dvsq]|"[^"\n]*#"\s*\+|'#'|Sprint\w*\("#"`),
 	".tmpl": regexp.MustCompile(`#\s*\{\{`),

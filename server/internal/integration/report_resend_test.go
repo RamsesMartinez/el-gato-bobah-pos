@@ -402,3 +402,71 @@ func TestResendRejectedByMailServerLeavesNoAuditEvent(t *testing.T) {
 		t.Fatalf("quedaron %d reenvíos en la bitácora sin que llegara ninguno (%v)", n, err)
 	}
 }
+
+// Si la petición se corta mientras corre el SMTP (el cliente cierra la pestaña), los correos ya
+// salieron: el evento tiene que quedar. Sin eso, el candado se suelta, el reintento vuelve a mandar a
+// todos y la bitácora no dice que salió ninguno (revisión de código del arreglo de arriba).
+func TestResendCutMidSendKeepsTheAuditEvent(t *testing.T) {
+	t.Parallel()
+	k := newMailerKit(t)
+	k.openAt(t, "Miel corte", k.block)
+	ctx, cancel := context.WithCancel(resendCtx(t, k.app, defaultCompanyID))
+	defer cancel()
+	now := func() time.Time { return resendNow }
+	send := func(to []string, m mailtpl.Message) error {
+		err := k.box.send(to, m)
+		if len(to) > 0 {
+			cancel()
+		}
+		return err
+	}
+	svc := app.NewReportResendService(k.app, now, send, app.NewNotificationMailer(k.app, now, send, "https://app.ejemplo.mx"), "https://app.ejemplo.mx")
+	if _, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13"), To: "corte@ejemplo.mx"}, nil); err != nil {
+		t.Fatalf("el correo salió y el reenvío respondió error: %v", err)
+	}
+	var n int
+	if err := k.st.Pool.QueryRow(context.Background(), `select count(*) from audit_events where action = 'report.resent'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("salió el correo y quedaron %d reenvíos en la bitácora (%v)", n, err)
+	}
+}
+
+// Con un destinatario rechazado y otro que sí recibe, el reenvío cuenta: queda el evento, responde a
+// quién llegó y cuántos rebotaron. Y si el correo se apaga a media lista, no queda evento.
+func TestResendPartialRejectionAndMailOffMidList(t *testing.T) {
+	t.Parallel()
+	k := newMailerKit(t)
+	k.openAt(t, "Canela parcial", k.block)
+	setEmail(t, k.st, makeUser(t, k.st, "gerente_rebota", "gerente"), "rebota2@ejemplo.mx")
+	k.box.failFor = "rebota2@ejemplo.mx"
+	svc := resendService(k, k.app)
+	ctx := resendCtx(t, k.app, defaultCompanyID)
+	res, err := svc.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13")}, nil)
+	if err != nil || res.Failed != 1 || len(res.SentTo) != 1 || res.SentTo[0] != "gerente084m@ejemplo.mx" {
+		t.Fatalf("rechazo parcial: %+v %v", res, err)
+	}
+	count := func() int {
+		var n int
+		if err := k.st.Pool.QueryRow(context.Background(), `select count(*) from audit_events where action = 'report.resent'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("con uno que sí recibió quedaron %d eventos; quería 1", n)
+	}
+
+	now := func() time.Time { return resendNow }
+	off := func(to []string, _ mailtpl.Message) error {
+		if len(to) == 0 {
+			return nil // el pre-chequeo dice que está encendido
+		}
+		return app.ErrMailDisabled
+	}
+	svcOff := app.NewReportResendService(k.app, now, off, app.NewNotificationMailer(k.app, now, off, "https://app.ejemplo.mx"), "https://app.ejemplo.mx")
+	if _, err := svcOff.Resend(ctx, domain.ResendRequest{Report: domain.ReportStockAlerts, Date: resendDay("2026-11-13"), To: "x@ejemplo.mx"}, nil); !errors.Is(err, app.ErrMailDisabled) {
+		t.Fatalf("correo apagado a media lista: %v", err)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("el correo se apagó a media lista y quedaron %d eventos; quería 1", n)
+	}
+}

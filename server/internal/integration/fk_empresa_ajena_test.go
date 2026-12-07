@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -153,7 +154,7 @@ func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 					}
 					// El mensaje puede repetir el id que se pidió («el insumo 7 no existe»): eso no
 					// revela nada; se compara sin él.
-					bodies[i] = itoa(res.Code) + " " + e.Code + " " + strings.ReplaceAll(e.Message, itoa(int(id)), "{id}")
+					bodies[i] = itoa(res.Code) + " " + e.Code + " " + regexp.MustCompile(`\b`+itoa(int(id))+`\b`).ReplaceAllString(e.Message, "{id}")
 					if strings.Contains(strings.ToLower(e.Message), "otra empresa") {
 						t.Errorf("id %d: el mensaje revela que existe en otra empresa: %s", id, e.Message)
 					}

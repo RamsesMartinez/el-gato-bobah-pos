@@ -61,6 +61,10 @@ func (s *ReportResendService) Resend(ctx context.Context, r domain.ResendRequest
 		return nil, err
 	}
 	res := &ResendResult{SentTo: []string{}}
+	// Sin la cancelación del request: si el cliente corta mientras corre el SMTP, los correos ya
+	// salieron y el COMMIT tiene que pasar; con el contexto cancelado se perdía el evento, se soltaba
+	// el candado y el reintento volvía a mandar a todos. El envío tiene sus propios plazos (mailer.go).
+	ctx = context.WithoutCancel(ctx)
 	err := s.store.WithTx(ctx, func(q *db.Queries) error {
 		jobs, err := s.build(ctx, q, r)
 		if err != nil {
