@@ -321,7 +321,9 @@ en [server/queries/expenses.sql](server/queries/expenses.sql) y las cinco de
   2026-10-17). Las pruebas —e2e, quickstart, usuario sin contexto, scripts que escriben— corren en
   local, y en el ambiente de pruebas (`app-dev`/`api-dev`) solo si el dueño lo pide; repetirlas en producción es
   redundante y escribe en los datos de un negocio que está operando. Tras una subida a `main`, lo que
-  se revisa es de solo lectura y sin sesión:
+  se revisa es de solo lectura y sin sesión, y es **vigilancia, no un criterio de «hecho»** (decidido
+  el 2026-12-06): si algo sale mal, es un defecto nuevo con su arreglo, no una tarea pendiente de la
+  feature:
   - `GET https://api.elgatobobah.com/healthz` → `{"status":"ok"}` (el proceso vive) y
     `GET /readyz` → `{"status":"ready"}` (además alcanza la base; 503 `db_down` si no).
   - El job de despliegue de CI en verde: la imagen lleva el SHA del commit, así que eso dice qué
@@ -579,8 +581,10 @@ la sesión que lo recibe hace TODO esto por su cuenta, en este orden:
 4. **Prueba con usuario nuevo** a 1280×854 (y en 2K) contra el `make start` del worktree, si hay pantalla.
 5. **Gates**: `make ci-local` verde antes de empujar.
 6. **PR a `develop`**, esperar su CI y mergear en verde; luego **PR de release `develop` → `main`**,
-   esperar su CI, mergear y seguir el deploy hasta `readyz` 200 en producción. Con autorización del
-   dueño para aprobar PR, no se le vuelve a preguntar.
+   esperar su CI y mergear; el job de despliegue en verde (que ya espera `readyz`) cierra el paso. Con
+   autorización del dueño para aprobar PR, no se le vuelve a preguntar. **Ningún paso de aquí espera
+   a validar algo en producción** (constitución, *Quality gates*): lo que no se pudo probar en local
+   se anota como seguimiento con su issue y no detiene el cierre.
 7. **Cerrar**: `make cerrar-worktree dir=… datos=1`, borrar la rama remota ya mergeada, y comentar y
    cerrar el issue con lo que entró y lo que quedó fuera.
 
