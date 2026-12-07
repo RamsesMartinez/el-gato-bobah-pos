@@ -1,0 +1,17 @@
+Fonda La Esquina
+
+0 cosas por comprar
+Viernes 4 de diciembre de 2026 · agrupada por dónde se compra
+
+Por comprar                                                    0
+
+Ver la lista de compra:
+https://pos.ejemplo.mx/almacen?tab=compra
+
+Por comprar
+===========
+No hay nada por comprar.
+
+--
+La pediste desde Almacén › Lista de compra.
+
