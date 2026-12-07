@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
@@ -91,8 +90,6 @@ func (s *CashConceptsService) Update(ctx context.Context, id int64, in ConceptUp
 		return CashConceptView{}, domain.ErrNotFound
 	case isUniqueViolation(err):
 		return CashConceptView{}, fmt.Errorf("%w: ya hay un concepto con ese nombre", domain.ErrConflict)
-	case isFKViolation(err):
-		return CashConceptView{}, fmt.Errorf("%w: esa categoría o proveedor no existe", domain.ErrValidation)
 	case err != nil:
 		return CashConceptView{}, err
 	}
@@ -131,9 +128,4 @@ func (s *CashConceptsService) Merge(ctx context.Context, fromID, intoID int64) e
 		}
 		return q.MoveCashOutsToConcept(ctx, db.MoveCashOutsToConceptParams{FromID: &fromID, IntoID: &intoID})
 	})
-}
-
-func isFKViolation(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "23503"
 }
