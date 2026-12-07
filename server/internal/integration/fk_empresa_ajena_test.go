@@ -53,6 +53,8 @@ func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 	aMethod := q(`select id::bigint from payment_methods where company_id = $1 and not affects_cash_drawer and delivery_platform_id is null order by id limit 1`, a)
 	aPlatform := q(`select id::bigint from delivery_platforms where company_id = $1 order by id limit 1`, a)
 	bPlatform := q(`select id::bigint from delivery_platforms where company_id = $1 order by id limit 1`, b)
+	bGroup := q(`insert into modifier_groups (company_id, name) values ($1, 'Grupo de B 344') returning id`, b)
+	bConcept := q(`insert into cash_concepts (company_id, name) values ($1, 'Concepto de B 344') returning id`, b)
 	pieza := q(`select id::bigint from units where code = 'pieza'`)
 	tok, err := jm.Issue(domain.User{ID: bAdmin, CompanyID: b, Name: "admin", Role: domain.RoleAdmin})
 	if err != nil {
@@ -73,6 +75,8 @@ func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 		// que buscan la referencia antes de escribir (bajo RLS, así que la ajena no aparece) responden
 		// su «no existe» de siempre; lo que se exige es que sea igual al de un id inexistente.
 		want string
+		// pathOf arma la ruta cuando el id va en ella y no en el cuerpo.
+		pathOf func(id int64) string
 	}
 	n := 0
 	uniq := func() int { n++; return n }
@@ -115,7 +119,24 @@ func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 		}, id: aIng, written: `select count(*) from expense_items where company_id = $1 and ingredient_id = $2`, want: "404 NOT_FOUND"},
 		{name: "terminal en sucursal ajena", path: "/api/v1/card-terminals", body: func(id int64) string {
 			return fmt.Sprintf(`{"branchId":%d,"name":"Terminal 344 %d"}`, id, uniq())
-		}, id: aBranch, written: `select count(*) from card_terminals where company_id = $1 and branch_id = $2`, want: "400 VALIDATION"},
+		}, id: aBranch, written: `select count(*) from card_terminals where company_id = $1 and branch_id = $2`},
+		{name: "movimiento de almacén de un insumo ajeno", path: "/api/v1/stock/movements", body: func(id int64) string {
+			return fmt.Sprintf(`{"itemType":"ingrediente","ingredientId":%d,"movementType":"ajuste","quantity":"1","reason":"prueba 344"}`, id)
+		}, id: aIng, written: `select count(*) from stock_movements where company_id = $1 and ingredient_id = $2`},
+		{name: "movimiento de almacén de un producto ajeno", path: "/api/v1/stock/movements", body: func(id int64) string {
+			return fmt.Sprintf(`{"itemType":"producto","productId":%d,"movementType":"ajuste","quantity":"1","reason":"prueba 344"}`, id)
+		}, id: aProd, written: `select count(*) from stock_movements where company_id = $1 and product_id = $2`},
+		{name: "grupo propio ligado a un producto ajeno", pathOf: func(id int64) string {
+			return "/api/v1/admin/products/" + itoa(int(id)) + "/groups"
+		}, body: func(int64) string {
+			return fmt.Sprintf(`{"groupId":%d,"title":"Grupo 344"}`, bGroup)
+		}, id: aProd, written: `select count(*) from product_modifier_groups where company_id = $1 and product_id = $2`},
+		{name: "concepto de caja con categoría ajena", path: "/api/v1/cash-concepts/" + itoa(int(bConcept)), method: http.MethodPatch, body: func(id int64) string {
+			return fmt.Sprintf(`{"name":"Concepto de B 344","categoryId":%d}`, id)
+		}, id: aExpCat, written: `select count(*) from cash_concepts where company_id = $1 and expense_category_id = $2`},
+		{name: "concepto de caja con proveedor ajeno", path: "/api/v1/cash-concepts/" + itoa(int(bConcept)), method: http.MethodPatch, body: func(id int64) string {
+			return fmt.Sprintf(`{"name":"Concepto de B 344","supplierId":%d}`, id)
+		}, id: aSup, written: `select count(*) from cash_concepts where company_id = $1 and supplier_id = $2`},
 	}
 
 	inTheThreeCases(t, a, b, func(t *testing.T, st *store.Store, _ context.Context) {
@@ -134,7 +155,9 @@ func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 				}
 				for i, id := range []int64{c.id, absent} {
 					path := c.path
-					if path == "" { // el extra cuelga del grupo en la ruta
+					if c.pathOf != nil {
+						path = c.pathOf(id)
+					} else if path == "" { // el extra cuelga del grupo en la ruta
 						path = "/api/v1/admin/groups/" + itoa(int(id)) + "/options"
 					}
 					res := do(t, r, method, path, tok, []byte(c.body(id)), "application/json")
