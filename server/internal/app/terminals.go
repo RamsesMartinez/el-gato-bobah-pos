@@ -59,8 +59,6 @@ func (s *TerminalsService) Create(ctx context.Context, branchID int64, name stri
 	switch {
 	case isUniqueViolation(err):
 		return TerminalView{}, fmt.Errorf("%w: ya hay una terminal con ese nombre en la sucursal", domain.ErrConflict)
-	case isFKViolation(err):
-		return TerminalView{}, fmt.Errorf("%w: esa sucursal no existe", domain.ErrValidation)
 	case err != nil:
 		return TerminalView{}, err
 	}
