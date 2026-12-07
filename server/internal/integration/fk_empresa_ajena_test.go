@@ -21,8 +21,25 @@ import (
 // FK desde una sesión de B y la fila de B quedaba apuntando a un registro de A. El #335 lo cerró solo
 // en el MCP. Lo que se espera por la pantalla: 422 REFERENCE_NOT_FOUND con el MISMO texto que un id
 // que no existe en ninguna empresa (no revela que existe en otra), y ninguna fila escrita.
+//
+// Aquí van solo las rutas donde la barrera es la FK compuesta; las que buscan la referencia antes de
+// escribir van en TestRESTForeignIDsRejectedBeforeTheFK.
 func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 	t.Parallel()
+	foreignIDRoutes(t, true)
+}
+
+// LAS RUTAS QUE BUSCAN LA REFERENCIA ANTES DE ESCRIBIR (#344): bajo RLS el id de otra empresa no
+// aparece y responden su «no existe» de siempre (404 o 400), que tiene que ser idéntico al de un id
+// inexistente y no dejar ninguna fila escrita.
+func TestRESTForeignIDsRejectedBeforeTheFK(t *testing.T) {
+	t.Parallel()
+	foreignIDRoutes(t, false)
+}
+
+// foreignIDRoutes corre los casos cuya barrera es la FK (byFK) o los que rechazan antes de llegar a ella.
+func foreignIDRoutes(t *testing.T, byFK bool) {
+	t.Helper()
 	owner := newTestStore(t)
 	ctx := context.Background()
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
@@ -138,6 +155,17 @@ func TestRESTForeignCompanyIDsAreRejected(t *testing.T) {
 			return fmt.Sprintf(`{"name":"Concepto de B 344","supplierId":%d}`, id)
 		}, id: aSup, written: `select count(*) from cash_concepts where company_id = $1 and supplier_id = $2`},
 	}
+
+	selected := cases[:0]
+	for _, c := range cases {
+		if (c.want == "") == byFK {
+			selected = append(selected, c)
+		}
+	}
+	if byFK && len(selected) < 10 {
+		t.Fatalf("solo %d rutas cuya barrera es la FK; el #344 pide al menos 10", len(selected))
+	}
+	cases = selected
 
 	inTheThreeCases(t, a, b, func(t *testing.T, st *store.Store, _ context.Context) {
 		// La ruta pone la empresa del token (B) en la conexión que le toque del pool de st: el caso
