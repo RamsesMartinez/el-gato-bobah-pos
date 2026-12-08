@@ -87,3 +87,10 @@ description: "Tareas del conector de DiDi Food"
 ## Implementation Strategy
 
 MVP = fases 1–3 (pedido que entra solo). Luego US2 (sin ella no se conecta en la vida real), US3, US4, pulido y subida.
+
+## Estado al 2026-12-08 (para retomar)
+
+- PR #440 a develop con CI verde salvo **CodeQL**: alerta 17 `go/weak-sensitive-data-hashing` en
+  `server/internal/domain/didi.go` (MD5 del cuerpo + App Secret). Es la firma que DiDi fija; falso
+  positivo como la 14 (SHA-1 de HIBP). Descartarla quedó fuera del permiso de la sesión: la descarta
+  el dueño y se sigue con T035 (merge a develop, release a main con respaldo y `readyz`).
