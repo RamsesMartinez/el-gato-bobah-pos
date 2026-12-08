@@ -263,12 +263,12 @@ function PlatformConnection({ platformId, platformName, onGuardado }: { platform
   const campoSecreto = didi ? 'App Secret' : 'Client Secret';
   // Con el nombre que se lee en el portal de la plataforma.
   const app = didi
-    ? estado?.environment === 'sandbox' ? 'prueba' : 'en directo'
+    ? estado?.environment === 'sandbox' ? 'de prueba («Prueba»)' : 'real («En directo»)'
     : estado?.environment === 'sandbox' ? 'Pruebas (Testing)' : 'Producción (Production)';
   const pasos = didi
     ? [
         'Entra a developer.didi-food.com con la cuenta de desarrollador del negocio.',
-        `Abre «Administración de aplicaciones» y elige tu app de entorno ${app}.`,
+        `Abre «Administración de aplicaciones» y elige tu app ${app}.`,
         'Copia el App ID y pégalo en su campo.',
         'Copia el App Secret y pégalo en su campo.',
         'Después conecta tu tienda abajo y autorízala en DiDi.',
@@ -346,6 +346,8 @@ function PlatformConnection({ platformId, platformName, onGuardado }: { platform
             spellCheck={false}
             aria-label={`${campoId} de ${platformName}`}
             placeholder={campoId}
+            // El App ID de DiDi es un número de 19 dígitos: teclado numérico en la tableta.
+            inputMode={didi ? 'numeric' : undefined}
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
             minH="44px"
@@ -516,11 +518,11 @@ function LlaveDePedidos({ platformId, platformName, soloRotacion = false }: { pl
         <HStack justify="space-between" wrap="wrap" gap={2} mt={2}>
           <Text fontSize="sm" color="fg.muted">
             {soloRotacion
-              ? 'Los pedidos firmados con el secreto anterior siguen entrando. Retíralo cuando DiDi ya use el nuevo.'
+              ? 'DiDi todavía puede mandar pedidos con el App Secret anterior. Retíralo cuando ya hayas cambiado el secreto en el portal de DiDi.'
               : 'La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.'}
           </Text>
           <Button minH="44px" variant="ghost" onClick={retirar}>
-            Retirar la anterior
+            {soloRotacion ? 'Retirar el anterior' : 'Retirar la anterior'}
           </Button>
         </HStack>
       )}
@@ -581,7 +583,7 @@ function LlaveDePedidos({ platformId, platformName, soloRotacion = false }: { pl
  * Una fila por app, no por tienda: las sucursales de una misma app comparten el acceso y la llave.
  * La llave de pedidos aparece solo con una tienda conectada: antes no hay pedidos que verificar.
  */
-function PlatformConnections({ apps, conexiones, onGuardado }: { apps: { id: number; name: string }[]; conexiones: ConexionDePlataforma[]; onGuardado: () => void }) {
+function PlatformConnections({ apps, conexiones, onGuardado, vuelta }: { apps: { id: number; name: string }[]; conexiones: ConexionDePlataforma[]; onGuardado: () => void; vuelta: number }) {
   const withStore = new Set(conexiones.map((c) => c.platformId));
   return (
     <VStack align="stretch" gap={0}>
@@ -589,7 +591,11 @@ function PlatformConnections({ apps, conexiones, onGuardado }: { apps: { id: num
       {apps.map((a) => (
         <Box key={a.id}>
           <PlatformConnection platformId={a.id} platformName={a.name} onGuardado={onGuardado} />
-          {withStore.has(a.id) && <LlaveDePedidos platformId={a.id} platformName={a.name} soloRotacion={esDiDi(a.name)} />}
+          {withStore.has(a.id) && (
+            // `vuelta` cambia al guardar credenciales: cambiar el secreto de DiDi abre una rotación
+            // que esta fila tiene que mostrar sin recargar.
+            <LlaveDePedidos key={vuelta} platformId={a.id} platformName={a.name} soloRotacion={esDiDi(a.name)} />
+          )}
         </Box>
       ))}
     </VStack>
@@ -709,6 +715,11 @@ export function PlataformasPage() {
   }, []);
 
   useEffect(cargar, [cargar]);
+  const [vuelta, setVuelta] = useState(0);
+  const trasGuardar = () => {
+    setVuelta((n) => n + 1);
+    cargar();
+  };
 
   // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
   // de confirmar: son decisiones manuales de una sesión completa y no se reconstruyen.
@@ -734,7 +745,7 @@ export function PlataformasPage() {
         {/* PRIMERO LA CONEXIÓN, DESPUÉS LA TIENDA: sin ella no hay lista de tiendas que elegir ni
             menú que comparar. Mientras falte, va arriba de todo; ya hecha, baja: se configura una
             vez y la tarea diaria es la comparación de menú. */}
-        {missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onGuardado={cargar} />}
+        {missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onGuardado={trasGuardar} vuelta={vuelta} />}
 
         {conexiones.length > 0 && <MenuDePlataformaPage />}
 
@@ -777,7 +788,7 @@ export function PlataformasPage() {
           </HStack>
         ))}
 
-        {!missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onGuardado={cargar} />}
+        {!missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onGuardado={trasGuardar} vuelta={vuelta} />}
 
         {porBorrar && (
           <Box borderWidth="1px" borderColor="border.error" borderRadius="md" p={4}>

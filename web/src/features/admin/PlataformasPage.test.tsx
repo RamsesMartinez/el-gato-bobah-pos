@@ -463,7 +463,7 @@ describe('DiDi (spec 105)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Dónde encontrar las credenciales de Didi/ }));
     const dialogo = await screen.findByRole('dialog');
     expect(dialogo.textContent).toMatch(/developer\.didi-food\.com/);
-    expect(dialogo.textContent).toMatch(/entorno prueba/);
+    expect(dialogo.textContent).toMatch(/app de prueba/);
     expect(dialogo.textContent?.toLowerCase()).not.toMatch(/uber|eats/);
   });
 
@@ -537,6 +537,22 @@ describe('DiDi (spec 105)', () => {
     expect(await screen.findByText('Falta autorizar en DiDi')).toBeInTheDocument();
   });
 
+  // Cambiar el secreto abre una rotación: la fila para retirar el anterior sale sin recargar.
+  it('al cambiar el App Secret aparece el anterior para retirarlo, sin recargar', async () => {
+    vi.mocked(api.getCredentialsState).mockImplementation(async (id: number) =>
+      id === 5 ? didiConectada : { available: false, configured: false, needsRecapture: false });
+    vi.mocked(api.listarConexiones).mockResolvedValue([tiendaDiDi]);
+    let rotando = false;
+    vi.mocked(api.saveCredentials).mockImplementation(async () => { rotando = true; });
+    vi.mocked(api.estadoDeLlave).mockImplementation(async () => ({ configured: true, rotating: rotando }));
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Cambiar credenciales/ }));
+    await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
+    await userEvent.type(screen.getByLabelText('App Secret de Didi'), 'otro-secreto-de-prueba-0123');
+    await userEvent.click(screen.getByRole('button', { name: /Comprobar y guardar/ }));
+    expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
+  });
+
   it('un acceso vencido no se ve como ligado', async () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConectada);
     vi.mocked(api.listarConexiones).mockResolvedValue([tiendaDiDi]);
@@ -561,7 +577,7 @@ describe('DiDi (spec 105)', () => {
 
     vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
     montar();
-    expect(await screen.findByRole('button', { name: /Retirar la anterior/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
     expect(screen.getByText('App Secret anterior de Didi')).toBeInTheDocument();
     // Su ayuda es la de la llave de webhooks de Uber: con DiDi no aplica.
     expect(screen.queryByRole('button', { name: /Dónde encontrar la llave/ })).not.toBeInTheDocument();

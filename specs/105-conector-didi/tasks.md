@@ -69,7 +69,7 @@ description: "Tareas del conector de DiDi Food"
 - [x] T030 [P] `scripts/didi-aviso-de-prueba.sh` y `make didi-aviso-de-prueba` (firma con el secreto del worktree, solo contra la API local)
 - [x] T031 [P] `docs/mecanica/plataformas.md`: sección DiDi (lo que no se ve); `docs/apis-de-plataformas.md` §3.3 con hechos del mundo
 - [x] T032 `cd server && go build ./... && go test ./...`; `make test-integration`; `cd web && bun run lint && bun run vitest run && bun run build`
-- [ ] T033 Prueba de usuario nuevo a 1024×600 contra el `make start` del worktree (subagente) y corrección de lo que encuentre
+- [x] T033 Prueba de usuario nuevo a 1024×600 contra el `make start` del worktree (subagente) y corrección de lo que encuentre
 - [x] T034 `/revision-de-codigo` y corrección con test de cada hallazgo
 - [ ] T035 `make ci-local` verde, PR a develop, merge con CI verde; release develop → main con respaldo previo y `readyz` 200
 
