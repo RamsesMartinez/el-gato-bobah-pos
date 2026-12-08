@@ -675,7 +675,7 @@ func (h *Handlers) PlatformAuthorizationLink(w http.ResponseWriter, r *http.Requ
 		Error(w, domain.ErrValidation)
 		return
 	}
-	u, err := h.credentials.EnlaceDeAutorizacion(r.Context(), id)
+	u, err := h.credentials.AuthorizationLink(r.Context(), id)
 	if err != nil {
 		Error(w, err)
 		return
@@ -693,7 +693,7 @@ func (h *Handlers) PlatformAuthorizationState(w http.ResponseWriter, r *http.Req
 		Error(w, domain.ErrValidation)
 		return
 	}
-	st, err := h.credentials.EstadoDeAutorizacion(r.Context(), id)
+	st, err := h.credentials.AuthorizationState(r.Context(), id)
 	if err != nil {
 		Error(w, err)
 		return

@@ -403,7 +403,7 @@ func main() {
 	readsErr := menusPlataforma.Esperar(tailCtx)
 	// Deja de agendar reintentos de aceptación de DiDi; un pedido que quedó pendiente sigue en «por
 	// aceptar» de las tabletas.
-	acceptErr := pedidosPlataforma.EsperarAceptaciones(tailCtx)
+	acceptErr := pedidosPlataforma.WaitAutoAccepts(tailCtx)
 	bgErr := waitGroupCtx(tailCtx, &fondo)
 	// Al final, los resúmenes de avisos de error pendientes: el último 500 de esta copia también
 	// cuenta. 5 s propios, dentro de los 30 que da el despliegue.
@@ -964,8 +964,15 @@ func platformClientFactories(cfg config.Config) map[string]app.PlatformClientFac
 // que generó el POS (external_store_id de la conexión).
 type didiClient struct{ c *didi.Client }
 
-func (d didiClient) LeerMenu(ctx context.Context, tienda string) ([]domain.ItemDePlataforma, error) {
-	return d.c.Menu(ctx, tienda)
+// La aserción en compilación existe porque el servicio pide el autorizador con una aserción de tipo
+// en tiempo de ejecución: un método renombrado dejaría a DiDi sin enlace sin que nada truene.
+var (
+	_ app.StoreAuthorizer = didiClient{}
+	_ app.StoreAuthorizer = simulatedDiDi{}
+)
+
+func (d didiClient) LeerMenu(ctx context.Context, shopID string) ([]domain.ItemDePlataforma, error) {
+	return d.c.Menu(ctx, shopID)
 }
 
 // ListarTiendas no aplica: en DiDi la tienda se liga con el enlace de autorización, no se elige.
@@ -978,23 +985,23 @@ func (d didiClient) TraerDetalleDePedido(context.Context, string) ([]byte, error
 	return nil, errors.New("didi: el aviso trae el pedido completo")
 }
 
-func (d didiClient) AceptarPedido(ctx context.Context, tienda, pedidoID, _ string) error {
-	return d.c.Confirm(ctx, tienda, pedidoID)
+func (d didiClient) AceptarPedido(ctx context.Context, shopID, orderID, _ string) error {
+	return d.c.Confirm(ctx, shopID, orderID)
 }
 
-func (d didiClient) RechazarPedido(ctx context.Context, tienda, pedidoID, motivo, expl string) error {
-	return d.c.Cancel(ctx, tienda, pedidoID, domain.DiDiCancelReason(motivo), expl)
+func (d didiClient) RechazarPedido(ctx context.Context, shopID, orderID, reason, explanation string) error {
+	return d.c.Cancel(ctx, shopID, orderID, domain.DiDiCancelReason(reason), explanation)
 }
 
 func (d didiClient) ClaseDeFallo(err error) domain.ClaseDeFallo { return didi.FailureKind(err) }
 
-func (d didiClient) EnlaceDeAutorizacion(ctx context.Context, tienda string) (string, error) {
-	u, err := d.c.AuthorizationURL(ctx, tienda)
+func (d didiClient) AuthorizationLink(ctx context.Context, shopID string) (string, error) {
+	u, err := d.c.AuthorizationURL(ctx, shopID)
 	return u, didiError(err)
 }
 
-func (d didiClient) EstadoDeTienda(ctx context.Context, tienda string) (bool, time.Time, error) {
-	_, exp, err := d.c.Token(ctx, tienda)
+func (d didiClient) StoreAccess(ctx context.Context, shopID string) (bool, time.Time, error) {
+	_, exp, err := d.c.Token(ctx, shopID)
 	switch {
 	case err == nil:
 		return true, exp, nil
@@ -1045,12 +1052,12 @@ func (simulatedDiDi) Verify(context.Context) error           { return nil }
 // paso de «Falta autorizar» antes de «Ligada».
 var simulatedLinked sync.Map
 
-func (simulatedDiDi) EnlaceDeAutorizacion(_ context.Context, tienda string) (string, error) {
-	simulatedLinked.Store(tienda, true)
+func (simulatedDiDi) AuthorizationLink(_ context.Context, shopID string) (string, error) {
+	simulatedLinked.Store(shopID, true)
 	return "https://didi-food.com/es-MX/store", nil
 }
-func (simulatedDiDi) EstadoDeTienda(_ context.Context, tienda string) (bool, time.Time, error) {
-	if _, ok := simulatedLinked.Load(tienda); !ok {
+func (simulatedDiDi) StoreAccess(_ context.Context, shopID string) (bool, time.Time, error) {
+	if _, ok := simulatedLinked.Load(shopID); !ok {
 		return false, time.Time{}, nil
 	}
 	return true, time.Now().Add(30 * 24 * time.Hour), nil

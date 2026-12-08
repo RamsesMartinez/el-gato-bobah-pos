@@ -104,11 +104,11 @@ function aFecha(v: string | Date | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-// diaDeVencimiento: un vencimiento como "7 ene", con año solo si no es el año en curso ("7 ene 2027").
+// formatExpiryDay: un vencimiento como "7 ene", con año solo si no es el año en curso ("7 ene 2027").
 // Sin año en una fecha del año que viene, un vencimiento lejano se leería como uno de este año.
-export function diaDeVencimiento(iso: string, ahora: Date = new Date()): string {
+export function formatExpiryDay(iso: string, now: Date = new Date()): string {
   const d = aFecha(iso);
   if (!d) return '';
-  const otroAnio = d.getFullYear() !== ahora.getFullYear();
-  return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', ...(otroAnio ? { year: 'numeric' } : {}) }).replace('.', '');
+  const otherYear = d.getFullYear() !== now.getFullYear();
+  return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}) }).replace('.', '');
 }

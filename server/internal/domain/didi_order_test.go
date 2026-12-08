@@ -37,18 +37,18 @@ func mustDiDi(t *testing.T, body string) DiDiOrder {
 
 func TestDiDiOrderOnlinePaid(t *testing.T) {
 	o := mustDiDi(t, didiOrder(`{"order_price":11000,"items_discount":0,"delivery_discount":0,"refund_price":0}`, "", ""))
-	if o.Pedido.ID != "5764607801871631353" {
-		t.Fatalf("el folio se corrompió: %q", o.Pedido.ID)
+	if o.Order.ID != "5764607801871631353" {
+		t.Fatalf("el folio se corrompió: %q", o.Order.ID)
 	}
-	if o.Pedido.FolioCorto != "28" || o.Pedido.Cliente != "Ana" || o.Pedido.TipoDeServicio != "domicilio" {
-		t.Fatalf("datos del pedido: %+v", o.Pedido)
+	if o.Order.FolioCorto != "28" || o.Order.Cliente != "Ana" || o.Order.TipoDeServicio != "domicilio" {
+		t.Fatalf("datos del pedido: %+v", o.Order)
 	}
-	if o.Pedido.Colocado.Unix() != 1765230000 {
+	if o.Order.Colocado.Unix() != 1765230000 {
 		t.Fatal("hora del pedido")
 	}
 	// El platillo lleva el precio CON sus opciones: así lo cobra DiDi (total_price) y así cuadra el
 	// renglón del POS, que no suma las opciones aparte.
-	r := o.Pedido.Renglones[0]
+	r := o.Order.Renglones[0]
 	if !r.PrecioUnitario.Equal(didiDec("110")) || !r.Cantidad.Equal(didiDec("1")) || len(r.Opciones) != 1 {
 		t.Fatalf("renglón: %+v", r)
 	}
@@ -141,7 +141,7 @@ func TestDiDiOrderQuantitiesAndOptions(t *testing.T) {
 	items := `[{"app_item_id":"crepa-1","name":"Crepa","sku_price":9000,"total_price":22000,"amount":2,
 	  "sub_item_list":[{"app_item_id":"plt","name":"Plátano","sku_price":1000,"amount":2,"sub_item_list":[]}]}]`
 	o := mustDiDi(t, didiOrder(`{"order_price":22000,"items_discount":0}`, items, ""))
-	r := o.Pedido.Renglones[0]
+	r := o.Order.Renglones[0]
 	if !r.Cantidad.Equal(didiDec("2")) || !r.PrecioUnitario.Equal(didiDec("110")) {
 		t.Fatalf("renglón: %s × %s", r.Cantidad, r.PrecioUnitario)
 	}
@@ -159,11 +159,11 @@ func TestDiDiOrderShapes(t *testing.T) {
 	  "price":{"order_price":5000},"receive_address":{"first_name":"privacy protection"},
 	  "order_items":[{"app_item_id":"x","name":"Té","sku_price":5000,"total_price":5000,"amount":1}]}`
 	o := mustDiDi(t, flat)
-	if o.Pedido.TipoDeServicio != "para_llevar" {
+	if o.Order.TipoDeServicio != "para_llevar" {
 		t.Fatal("fulfillment_mode 1 es para recoger")
 	}
-	if o.Pedido.Cliente != "" {
-		t.Fatalf("el nombre anonimizado no es un nombre: %q", o.Pedido.Cliente)
+	if o.Order.Cliente != "" {
+		t.Fatalf("el nombre anonimizado no es un nombre: %q", o.Order.Cliente)
 	}
 }
 

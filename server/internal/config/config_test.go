@@ -522,7 +522,7 @@ func TestValidate_DiDiEnv(t *testing.T) {
 }
 
 // Simular ante la DiDi de producción es confirmar aquí lo que DiDi va a cancelar sola.
-func TestValidate_SimulacionNoArrancaConDiDiDeProduccion(t *testing.T) {
+func TestValidate_SimulationDoesNotStartWithProductionDiDi(t *testing.T) {
 	c := base()
 	c.PlatformOrdersSimulated = true
 	c.DiDiEnv = "production"

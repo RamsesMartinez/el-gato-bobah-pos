@@ -31,7 +31,7 @@ description: "Tareas del conector de DiDi Food"
 
 - [x] T011 [US1] Test de integración (Postgres real, `appRoleStore`): `orderNew` firmado crea el entrante y la aceptación automática crea el pedido del POS con subtotal, descuento, quién paga, envío, total, pagos efectivo/en línea, folio, sucursal, bitácora `autoAccepted` en la misma transacción; un renglón emparejado va a su producto y uno sin pareja al genérico; repetido 5 veces no duplica; firma mala, tienda desconocida y `app_id` ajeno → no autenticado; `inTheThreeCases` en recepción y aceptación de fondo, en `server/internal/integration/didi_pedidos_test.go`
 - [x] T012 [US1] Test de regresión del reintento: un aviso que falló se reprocesa al reintentarse (Uber y DiDi) y dos reintentos concurrentes confirman una sola vez, en `server/internal/integration/didi_pedidos_test.go`
-- [x] T013 [US1] `RecibirAvisoDiDi` en `server/internal/app/pedidos_de_didi.go`: parsear, resolver tienda con firma MD5 y `app_id`, `AcquireTenant`, guardar/reclamar aviso, `orderNew` → entrante con plazo de 4 min 30 s
+- [x] T013 [US1] `ReceiveDiDiWebhook` en `server/internal/app/pedidos_de_didi.go`: parsear, resolver tienda con firma MD5 y `app_id`, `AcquireTenant`, guardar/reclamar aviso, `orderNew` → entrante con plazo de 4 min 30 s
 - [x] T014 [US1] Reclamo de aviso fallido compartido con Uber en `RecibirAviso` (`server/internal/app/pedidos_de_plataforma.go`)
 - [x] T015 [US1] Aceptación automática con reintentos (0, 5, 15, 30, 60, 120, 180 s), tenant fijado por intento, `WaitGroup` + `Esperar`, callback `OnAutoAccepted`, en `server/internal/app/pedidos_de_didi.go`
 - [x] T016 [US1] `Aceptar` con desglose de DiDi (subtotal, descuento, absorbente, envío, efectivo/en línea) y responsable configurado, en `server/internal/app/pedidos_de_plataforma.go`
@@ -45,7 +45,7 @@ description: "Tareas del conector de DiDi Food"
 
 - [x] T019 [US2] Test de integración: guardar credenciales de DiDi guarda también la llave de firma en la misma transacción; el mismo secreto no rota; un secreto nuevo deja el anterior de secundaria; alta de tienda de DiDi genera `app_shop_id`; enlace y estado bajo `inTheThreeCases`, en `server/internal/integration/didi_conexion_test.go`
 - [x] T020 [US2] `Save` de DiDi con llave de firma en transacción y ambiente por plataforma en `server/internal/app/platform_credentials.go`
-- [x] T021 [US2] Alta con `app_shop_id` generado, `EnlaceDeAutorizacion`, `EstadoDeAutorizacion` en `server/internal/app/menus_de_plataforma.go`; estado de autorización en `ListarConexiones`
+- [x] T021 [US2] Alta con `app_shop_id` generado, `AuthorizationLink`, `AuthorizationState` en `server/internal/app/menus_de_plataforma.go`; estado de autorización en `ListarConexiones`
 - [x] T021b [US2] Test de servicio de autorización: Uber no se liga con enlace (422), sin credenciales (409), enlace con el app_shop_id, en `server/internal/integration/didi_conexion_test.go`; el permiso lo cubre el test de rutas existente
 - [x] T022 [US2] Rutas `POST …/connections/{id}/authorization-link` y `GET …/authorization` en `server/internal/httpapi/handlers_menus_plataforma.go` y `router.go`
 - [x] T023 [P] [US2] Tests de pantalla (ayuda de DiDi sin «uber», rótulos App ID/App Secret, alta de DiDi sin elegir tienda, fila de tienda: autorizar / ya autoricé / fallo / ligada / vencida, llave solo en rotación) en `web/src/features/admin/PlataformasPage.test.tsx`

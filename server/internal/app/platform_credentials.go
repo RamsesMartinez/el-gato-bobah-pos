@@ -231,7 +231,7 @@ func (s *PlatformCredentialsService) saveSigningKeyInTx(ctx context.Context, q *
 	prev, err := q.GetWebhookKeyPrimary(ctx, platformID)
 	switch {
 	case err == nil:
-		if claro, derr := s.cipher.Decrypt(ctx, prev.KeyPrimaryEncrypted, aad); derr == nil && string(claro) == secret {
+		if clear, derr := s.cipher.Decrypt(ctx, prev.KeyPrimaryEncrypted, aad); derr == nil && string(clear) == secret {
 			return nil
 		}
 	case !errors.Is(err, pgx.ErrNoRows):
@@ -248,21 +248,21 @@ func (s *PlatformCredentialsService) saveSigningKeyInTx(ctx context.Context, q *
 	return err
 }
 
-// AutorizadorDeTienda es lo que una plataforma que liga su tienda con un enlace (DiDi) sabe hacer.
-type AutorizadorDeTienda interface {
-	EnlaceDeAutorizacion(ctx context.Context, tienda string) (string, error)
-	// EstadoDeTienda dice si la tienda tiene acceso y cuándo vence. Sin autorizar: (false, cero, nil).
-	EstadoDeTienda(ctx context.Context, tienda string) (bool, time.Time, error)
+// StoreAuthorizer es lo que una plataforma que liga su tienda con un enlace (DiDi) sabe hacer.
+type StoreAuthorizer interface {
+	AuthorizationLink(ctx context.Context, tienda string) (string, error)
+	// StoreAccess dice si la tienda tiene acceso y cuándo vence. Sin autorizar: (false, cero, nil).
+	StoreAccess(ctx context.Context, tienda string) (bool, time.Time, error)
 }
 
 // StoreAuthorizerFor devuelve el autorizador de la plataforma para la empresa del contexto, o
 // ErrValidation si esa plataforma no se liga con enlace (Uber).
-func (s *PlatformCredentialsService) StoreAuthorizerFor(ctx context.Context, platform string) (AutorizadorDeTienda, error) {
+func (s *PlatformCredentialsService) StoreAuthorizerFor(ctx context.Context, platform string) (StoreAuthorizer, error) {
 	c, err := s.clientFor(ctx, platform)
 	if err != nil {
 		return nil, err
 	}
-	a, ok := c.(AutorizadorDeTienda)
+	a, ok := c.(StoreAuthorizer)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s no liga la tienda con un enlace", domain.ErrValidation, platform)
 	}
@@ -354,15 +354,15 @@ func keyServiceError(ctx context.Context, what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// EstadoDeAutorizacion es lo que la pantalla sabe de una tienda que se liga con enlace (DiDi).
-type EstadoDeAutorizacion struct {
+// AuthorizationState es lo que la pantalla sabe de una tienda que se liga con enlace (DiDi).
+type AuthorizationState struct {
 	Linked    bool       `json:"linked"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
-// autorizadorDeLaConexion resuelve la tienda (bajo RLS) y el autorizador de su plataforma.
-func (s *PlatformCredentialsService) autorizadorDeLaConexion(ctx context.Context, conexionID int64) (AutorizadorDeTienda, string, error) {
-	c, err := s.store.QC(ctx).GetPlatformConnection(ctx, conexionID)
+// connectionAuthorizer resuelve la tienda (bajo RLS) y el autorizador de su plataforma.
+func (s *PlatformCredentialsService) connectionAuthorizer(ctx context.Context, connectionID int64) (StoreAuthorizer, string, error) {
+	c, err := s.store.QC(ctx).GetPlatformConnection(ctx, connectionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", domain.ErrNotFound
 	}
@@ -373,24 +373,24 @@ func (s *PlatformCredentialsService) autorizadorDeLaConexion(ctx context.Context
 	return a, c.ExternalStoreID, err
 }
 
-// EnlaceDeAutorizacion pide a la plataforma el enlace donde el gerente de la tienda la autoriza.
-func (s *PlatformCredentialsService) EnlaceDeAutorizacion(ctx context.Context, conexionID int64) (string, error) {
-	a, tienda, err := s.autorizadorDeLaConexion(ctx, conexionID)
+// AuthorizationLink pide a la plataforma el enlace donde el gerente de la tienda la autoriza.
+func (s *PlatformCredentialsService) AuthorizationLink(ctx context.Context, connectionID int64) (string, error) {
+	a, shopID, err := s.connectionAuthorizer(ctx, connectionID)
 	if err != nil {
 		return "", err
 	}
-	return a.EnlaceDeAutorizacion(ctx, tienda)
+	return a.AuthorizationLink(ctx, shopID)
 }
 
-// EstadoDeAutorizacion dice si la tienda ya está ligada y cuándo vence su acceso.
-func (s *PlatformCredentialsService) EstadoDeAutorizacion(ctx context.Context, conexionID int64) (EstadoDeAutorizacion, error) {
-	a, tienda, err := s.autorizadorDeLaConexion(ctx, conexionID)
+// AuthorizationState dice si la tienda ya está ligada y cuándo vence su acceso.
+func (s *PlatformCredentialsService) AuthorizationState(ctx context.Context, connectionID int64) (AuthorizationState, error) {
+	a, shopID, err := s.connectionAuthorizer(ctx, connectionID)
 	if err != nil {
-		return EstadoDeAutorizacion{}, err
+		return AuthorizationState{}, err
 	}
-	ok, exp, err := a.EstadoDeTienda(ctx, tienda)
+	ok, exp, err := a.StoreAccess(ctx, shopID)
 	if err != nil || !ok {
-		return EstadoDeAutorizacion{}, err
+		return AuthorizationState{}, err
 	}
-	return EstadoDeAutorizacion{Linked: true, ExpiresAt: &exp}, nil
+	return AuthorizationState{Linked: true, ExpiresAt: &exp}, nil
 }

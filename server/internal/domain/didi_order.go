@@ -23,7 +23,7 @@ import (
 // Fuera del total, y quedan en el crudo: propina (es del personal), cargo de servicio, pedido
 // mínimo y recargos, envío con repartidor de DiDi.
 type DiDiOrder struct {
-	Pedido      PedidoDePlataforma
+	Order       PedidoDePlataforma
 	Subtotal    decimal.Decimal
 	Discount    decimal.Decimal
 	DeliveryFee decimal.Decimal
@@ -106,7 +106,7 @@ func ParseDiDiOrder(data []byte) (DiDiOrder, error) {
 	if err != nil || id == "" {
 		return DiDiOrder{}, fmt.Errorf("%w: sin order_id entero", ErrPedidoIlegible)
 	}
-	folio, _ := exactID(in.OrderIndex)
+	orderRef, _ := exactID(in.OrderIndex)
 
 	lines, sumCents, err := didiLines(in.Items, true)
 	if err != nil {
@@ -163,15 +163,15 @@ func ParseDiDiOrder(data []byte) (DiDiOrder, error) {
 		o.Absorber = didiAbsorber(in.Promotions)
 	}
 
-	o.Pedido = PedidoDePlataforma{
-		ID: id, FolioCorto: folio, Cliente: didiCustomerName(in.ReceiveAddress.FirstName),
+	o.Order = PedidoDePlataforma{
+		ID: id, FolioCorto: orderRef, Cliente: didiCustomerName(in.ReceiveAddress.FirstName),
 		TipoDeServicio: "domicilio", Total: o.Total, Renglones: lines,
 	}
 	if in.FulfillmentMode == 1 {
-		o.Pedido.TipoDeServicio = "para_llevar"
+		o.Order.TipoDeServicio = "para_llevar"
 	}
 	if in.CreateTime > 0 {
-		o.Pedido.Colocado = time.Unix(in.CreateTime, 0).UTC()
+		o.Order.Colocado = time.Unix(in.CreateTime, 0).UTC()
 	}
 	return o, nil
 }

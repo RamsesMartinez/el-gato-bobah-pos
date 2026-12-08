@@ -291,17 +291,17 @@ export const saveCredentials = (platformId: number, body: { clientId: string; cl
 // --- La tienda de DiDi se liga con un enlace (spec 105) ---
 
 /** Si la tienda ya está ligada en DiDi y hasta cuándo dura su acceso. */
-export interface EstadoDeAutorizacion {
+export interface AuthorizationState {
   linked: boolean;
   expiresAt?: string;
 }
 
 /** El enlace de DiDi donde el gerente de la tienda la autoriza. Pedirlo no cambia nada en DiDi. */
-export const enlaceDeAutorizacion = (conexionId: number) =>
-  api.post<{ url: string }>(`${RAIZ}/connections/${conexionId}/authorization-link`, {}).then((r) => r.url);
+export const createAuthorizationLink = (connectionId: number) =>
+  api.post<{ url: string }>(`${RAIZ}/connections/${connectionId}/authorization-link`, {}).then((r) => r.url);
 
-export const estadoDeAutorizacion = (conexionId: number) =>
-  api.get<EstadoDeAutorizacion>(`${RAIZ}/connections/${conexionId}/authorization`);
+export const getAuthorizationState = (connectionId: number) =>
+  api.get<AuthorizationState>(`${RAIZ}/connections/${connectionId}/authorization`);
 
 /** DiDi liga la tienda con un enlace en vez de elegirla de una lista. */
-export const esDiDi = (nombre: string) => nombre.toLowerCase() === 'didi';
+export const isDiDi = (nombre: string) => nombre.toLowerCase() === 'didi';

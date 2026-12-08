@@ -164,37 +164,37 @@ func (n DiDiNotice) EventKey() string {
 	return k
 }
 
-// VerificanDiDi dice si firma es MD5(cuerpo crudo + secreto) bajo alguna de las dos llaves.
+// VerifyDiDi dice si firma es MD5(cuerpo crudo + secreto) bajo alguna de las dos llaves.
 //
 // Mismo cuidado que Verifican: comparación en tiempo constante y las dos llaves SIEMPRE, sin
 // cortocircuito. El cuerpo es el crudo: DiDi firma los bytes que mandó, y re-serializar cambia la
 // firma. DiDi no firma ningún sello de tiempo, así que esto no protege contra reenvío: eso lo hace
 // la llave de deduplicación.
-func (l LlavesDeFirma) VerificanDiDi(cuerpo []byte, firma string) bool {
-	recibida, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(firma)))
-	if err != nil || len(recibida) != md5.Size {
+func (l LlavesDeFirma) VerifyDiDi(body []byte, signature string) bool {
+	received, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(signature)))
+	if err != nil || len(received) != md5.Size {
 		return false
 	}
 	ok := false
-	for _, llave := range []string{l.Primaria, l.Secundaria} {
-		if llave == "" {
+	for _, key := range []string{l.Primaria, l.Secundaria} {
+		if key == "" {
 			continue
 		}
 		h := md5.New() //nolint:gosec // algoritmo de firma fijado por DiDi
-		h.Write(cuerpo)
-		h.Write([]byte(llave))
-		if subtle.ConstantTimeCompare(recibida, h.Sum(nil)) == 1 {
+		h.Write(body)
+		h.Write([]byte(key))
+		if subtle.ConstantTimeCompare(received, h.Sum(nil)) == 1 {
 			ok = true
 		}
 	}
 	return ok
 }
 
-// FirmarDiDiParaPrueba produce la firma que mandaría DiDi, para los avisos de prueba en local.
-func FirmarDiDiParaPrueba(cuerpo []byte, secreto string) string {
+// SignDiDiForTest produce la firma que mandaría DiDi, para los avisos de prueba en local.
+func SignDiDiForTest(body []byte, secret string) string {
 	h := md5.New() //nolint:gosec // algoritmo de firma fijado por DiDi
-	h.Write(cuerpo)
-	h.Write([]byte(secreto))
+	h.Write(body)
+	h.Write([]byte(secret))
 	return hex.EncodeToString(h.Sum(nil))
 }
 

@@ -76,13 +76,13 @@ func TestDiDiEventKey(t *testing.T) {
 		}
 		return n
 	}
-	nuevo := parse(`{"app_id":1,"app_shop_id":"s","type":"orderNew","data":{"order_id":77}}`)
+	isNew := parse(`{"app_id":1,"app_shop_id":"s","type":"orderNew","data":{"order_id":77}}`)
 	cancel := parse(`{"app_id":1,"app_shop_id":"s","type":"orderCancel","data":{"order_id":77}}`)
-	if nuevo.EventKey() == cancel.EventKey() {
+	if isNew.EventKey() == cancel.EventKey() {
 		t.Fatal("el aviso de cancelación se confundiría con el del pedido y se descartaría como repetido")
 	}
-	if nuevo.EventKey() != "orderNew:77" {
-		t.Fatalf("llave inesperada %q", nuevo.EventKey())
+	if isNew.EventKey() != "orderNew:77" {
+		t.Fatalf("llave inesperada %q", isNew.EventKey())
 	}
 	a := parse(`{"app_id":1,"app_shop_id":"s","type":"orderCancelApply","data":{"order_id":77,"apply_id":9}}`)
 	if a.EventKey() != "orderCancelApply:77:9" {
@@ -107,27 +107,27 @@ func TestDiDiSignature(t *testing.T) {
 	body := `{"app_id":1,"app_shop_id":"s","type":"orderNew","data":{"order_id":77}}`
 	k := LlavesDeFirma{Primaria: "nuevo-secreto-0123456789"}
 	good := didiSign(body, k.Primaria)
-	if !k.VerificanDiDi([]byte(body), good) {
+	if !k.VerifyDiDi([]byte(body), good) {
 		t.Fatal("una firma correcta no validó")
 	}
-	if !k.VerificanDiDi([]byte(body), strings.ToUpper(good)) {
+	if !k.VerifyDiDi([]byte(body), strings.ToUpper(good)) {
 		t.Fatal("la firma en mayúsculas es la misma firma")
 	}
-	if k.VerificanDiDi([]byte(body+" "), good) {
+	if k.VerifyDiDi([]byte(body+" "), good) {
 		t.Fatal("un cuerpo re-serializado (un espacio de más) validó con la firma del original")
 	}
-	if k.VerificanDiDi([]byte(body), "") {
+	if k.VerifyDiDi([]byte(body), "") {
 		t.Fatal("sin firma validó")
 	}
-	if k.VerificanDiDi([]byte(body), "zz") {
+	if k.VerifyDiDi([]byte(body), "zz") {
 		t.Fatal("una firma que no es hex validó")
 	}
 	// Secreto rotado: lo firmado con el anterior sigue entrando mientras no se retire.
 	rot := LlavesDeFirma{Primaria: "nuevo-secreto-0123456789", Secundaria: "viejo-secreto-0123456789"}
-	if !rot.VerificanDiDi([]byte(body), didiSign(body, rot.Secundaria)) {
+	if !rot.VerifyDiDi([]byte(body), didiSign(body, rot.Secundaria)) {
 		t.Fatal("tras rotar el secreto, un aviso firmado con el anterior se rechazó")
 	}
-	if (LlavesDeFirma{}).VerificanDiDi([]byte(body), didiSign(body, "")) {
+	if (LlavesDeFirma{}).VerifyDiDi([]byte(body), didiSign(body, "")) {
 		t.Fatal("sin llave capturada, la firma del secreto vacío validó")
 	}
 }

@@ -360,11 +360,11 @@ func (c *Client) Menu(ctx context.Context, shop string) ([]domain.ItemDePlatafor
 		if it.ID == "" {
 			continue
 		}
-		clase := domain.ItemOpcion
+		failKind := domain.ItemOpcion
 		if it.Separate {
-			clase = domain.ItemPlatillo
+			failKind = domain.ItemPlatillo
 		}
-		out = append(out, domain.ItemDePlataforma{ID: it.ID, Clase: clase, Nombre: it.Name, Centavos: it.Price, Activo: it.Status == 1})
+		out = append(out, domain.ItemDePlataforma{ID: it.ID, Clase: failKind, Nombre: it.Name, Centavos: it.Price, Activo: it.Status == 1})
 	}
 	for _, g := range d.Groups {
 		if g.ID == "" {

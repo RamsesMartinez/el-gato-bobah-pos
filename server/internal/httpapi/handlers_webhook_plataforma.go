@@ -48,7 +48,7 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 			didiReply(w, http.StatusRequestEntityTooLarge, "too large")
 			return
 		}
-		h.webhookDeDiDi(w, r, crudo)
+		h.didiWebhook(w, r, crudo)
 		return
 	}
 	if err != nil {
@@ -118,35 +118,35 @@ func plataformaDeRuta(s string) string {
 	}
 }
 
-// webhookDeDiDi responde con el formato que DiDi espera: JSON con `errno`. Con `errno 0` DiDi da el
+// didiWebhook responde con el formato que DiDi espera: JSON con `errno`. Con `errno 0` DiDi da el
 // aviso por entregado; con cualquier otra cosa lo reintenta (sección Webhooks).
 //
 // La confirmación del pedido ante DiDi NO se hace aquí: DiDi corta a los 6 s, y confirmar (token +
-// confirmar) puede tardar más. Se responde y AceptarSolo sigue en segundo plano.
-func (h *Handlers) webhookDeDiDi(w http.ResponseWriter, r *http.Request, crudo []byte) {
-	recibido, err := h.pedidosPlataforma.RecibirAvisoDiDi(r.Context(), app.AvisoDeDiDi{
-		Crudo: crudo, Firma: r.Header.Get("didi-header-sign"), ContentType: r.Header.Get("Content-Type"),
+// confirmar) puede tardar más. Se responde y AutoAccept sigue en segundo plano.
+func (h *Handlers) didiWebhook(w http.ResponseWriter, r *http.Request, raw []byte) {
+	received, err := h.pedidosPlataforma.ReceiveDiDiWebhook(r.Context(), app.DiDiWebhook{
+		Raw: raw, Signature: r.Header.Get("didi-header-sign"), ContentType: r.Header.Get("Content-Type"),
 	})
 	switch {
 	case err == nil:
-		if recibido.EntranteID > 0 {
-			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "platform.order.received"})
+		if received.IncomingID > 0 {
+			h.broker.Publish(received.CompanyID, realtime.Event{Type: "platform.order.received"})
 		}
-		if recibido.Cambio {
-			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "incoming.changed", Data: map[string]any{}})
+		if received.Changed {
+			h.broker.Publish(received.CompanyID, realtime.Event{Type: "incoming.changed", Data: map[string]any{}})
 		}
-		if recibido.PedidoCancelado > 0 {
-			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "order.updated", Data: map[string]any{"id": recibido.PedidoCancelado}})
+		if received.CancelledOrderID > 0 {
+			h.broker.Publish(received.CompanyID, realtime.Event{Type: "order.updated", Data: map[string]any{"id": received.CancelledOrderID}})
 		}
 		didiReply(w, http.StatusOK, "ok")
 		// Después de responder: el pedido ya está en la base y el aviso confirmado.
-		if recibido.EntranteID > 0 {
-			h.pedidosPlataforma.AceptarSolo(recibido.Empresa, recibido.EntranteID)
+		if received.IncomingID > 0 {
+			h.pedidosPlataforma.AutoAccept(received.CompanyID, received.IncomingID)
 		}
 	case errors.Is(err, domain.ErrFirmaInvalida):
 		// Mismo evento y misma respuesta que Uber para firma mala y tienda desconocida.
 		logging.SecurityEvent(r.Context(), "webhook_no_autenticado",
-			"platform", domain.DiDiPlatformName, "ip", clientIP(r), "bytes", len(crudo))
+			"platform", domain.DiDiPlatformName, "ip", clientIP(r), "bytes", len(raw))
 		didiReply(w, http.StatusUnauthorized, "unauthorized")
 	case errors.Is(err, domain.ErrValidation):
 		didiReply(w, http.StatusBadRequest, "bad request")
