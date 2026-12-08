@@ -304,4 +304,4 @@ export const estadoDeAutorizacion = (conexionId: number) =>
   api.get<EstadoDeAutorizacion>(`${RAIZ}/connections/${conexionId}/authorization`);
 
 /** DiDi liga la tienda con un enlace en vez de elegirla de una lista. */
-export const esDiDi = (nombre: string) => nombre.trim().toLowerCase() === 'didi';
+export const esDiDi = (nombre: string) => nombre.toLowerCase() === 'didi';

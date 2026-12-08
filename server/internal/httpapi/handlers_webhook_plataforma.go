@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -30,7 +31,10 @@ const maxBytesDeAviso = 64 << 10
 // único que hace falta saber para intentarlo.
 func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	plataforma := plataformaDeRuta(chi.URLParam(r, "plataforma"))
-	if plataforma == "" {
+	// DiDi apagado (DIDI_ENV vacío) es como si la ruta no existiera: un aviso firmado con
+	// credenciales que quedaron de cuando estaba prendido entraría y sonaría hasta vencer, sin cliente
+	// con qué confirmarlo.
+	if plataforma == "" || (plataforma == domain.DiDiPlatformName && !h.cfg.DiDiEnabled()) {
 		Error(w, domain.ErrNotFound)
 		return
 	}
@@ -148,7 +152,9 @@ func (h *Handlers) webhookDeDiDi(w http.ResponseWriter, r *http.Request, crudo [
 		didiReply(w, http.StatusBadRequest, "bad request")
 	default:
 		// errno ≠ 0 a propósito: DiDi reintenta, y el reintento se vuelve a procesar (el aviso quedó
-		// «fallido»). Confirmarlo perdería el pedido en silencio.
+		// «fallido»). Confirmarlo perdería el pedido en silencio. El error va al log (sin el cuerpo):
+		// un aviso que falla en bucle tiene que verse en algún lugar además de su fila.
+		slog.ErrorContext(r.Context(), "didi_webhook_failed", "error", err)
 		didiReply(w, http.StatusBadGateway, "retry")
 	}
 }

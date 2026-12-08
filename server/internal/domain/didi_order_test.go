@@ -169,11 +169,13 @@ func TestDiDiOrderShapes(t *testing.T) {
 
 func TestDiDiOrderUnreadable(t *testing.T) {
 	cases := map[string]string{
-		"no es JSON":      `x`,
-		"sin pedido":      `{"order_info":{"order_items":[{"app_item_id":"x","name":"Té","sku_price":1,"amount":1}]}}`,
-		"sin renglones":   didiOrder(`{"order_price":0}`, `[]`, ""),
-		"precio negativo": didiOrder(`{"order_price":-5}`, `[{"app_item_id":"x","name":"Té","sku_price":-5,"amount":1}]`, ""),
-		"folio flotante":  `{"order_id":5.7e18,"order_items":[{"app_item_id":"x","name":"Té","sku_price":1,"amount":1}]}`,
+		"no es JSON":              `x`,
+		"sin pedido":              `{"order_info":{"order_items":[{"app_item_id":"x","name":"Té","sku_price":1,"amount":1}]}}`,
+		"sin renglones":           didiOrder(`{"order_price":0}`, `[]`, ""),
+		"precio negativo":         didiOrder(`{"order_price":-5}`, `[{"app_item_id":"x","name":"Té","sku_price":-5,"amount":1}]`, ""),
+		"cantidad absurda":        didiOrder(`{"order_price":0}`, `[{"app_item_id":"x","name":"Té","sku_price":5000,"total_price":5000,"amount":9000000000000}]`, ""),
+		"precio que da la vuelta": didiOrder(`{"order_price":0}`, `[{"app_item_id":"x","name":"Té","sku_price":4611686018427387904,"amount":4}]`, ""),
+		"folio flotante":          `{"order_id":5.7e18,"order_items":[{"app_item_id":"x","name":"Té","sku_price":1,"amount":1}]}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

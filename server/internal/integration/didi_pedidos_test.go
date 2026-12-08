@@ -494,7 +494,7 @@ func TestLaPuertaPublicaDeDiDi(t *testing.T) {
 	td := conectarDiDi(t, owner, empresa, didiSecret)
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
 	svc := servicioDiDi(appRoleStore(t), &decisorFalso{})
-	h := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{}, JWT: jm, Broker: realtime.NewBroker(), PedidosPlataforma: svc})
+	h := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{DiDiEnv: "sandbox"}, JWT: jm, Broker: realtime.NewBroker(), PedidosPlataforma: svc})
 	r := httpapi.Router(config.Config{}, jm, h, owner)
 	pegar := func(cuerpo []byte, firma string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/didi", bytes.NewReader(cuerpo))
@@ -523,6 +523,16 @@ func TestLaPuertaPublicaDeDiDi(t *testing.T) {
 	if w := pegar([]byte(`no es json`), "x"); w.Code != http.StatusBadRequest {
 		t.Fatalf("cuerpo ilegible: %d", w.Code)
 	}
+	// Con DiDi apagado (DIDI_ENV vacío) la ruta no existe, aunque la empresa conserve credenciales.
+	hApagado := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{}, JWT: jm, Broker: realtime.NewBroker(), PedidosPlataforma: svc})
+	rApagado := httpapi.Router(config.Config{}, jm, hApagado, owner)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/didi", bytes.NewReader(bueno))
+	req.Header.Set("didi-header-sign", domain.FirmarDiDiParaPrueba(bueno, didiSecret))
+	wa := httptest.NewRecorder()
+	rApagado.ServeHTTP(wa, req)
+	if wa.Code != http.StatusNotFound {
+		t.Fatalf("con DiDi apagado el aviso entró: %d", wa.Code)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := svc.EsperarAceptaciones(ctx); err != nil {
@@ -543,7 +553,7 @@ func TestElAvisoDeDiDiRespondeAntesDeConfirmar(t *testing.T) {
 		fixedClients{deciders: map[string]app.DecisorDePedidos{domain.DiDiPlatformName: lentoDecisor}}, signingKeyCipher, "sandbox", clock)
 	svc.SetAutoAcceptSchedule([]time.Duration{0})
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
-	h := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{}, JWT: jm, Broker: realtime.NewBroker(), PedidosPlataforma: svc})
+	h := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{DiDiEnv: "sandbox"}, JWT: jm, Broker: realtime.NewBroker(), PedidosPlataforma: svc})
 	r := httpapi.Router(config.Config{}, jm, h, owner)
 	cuerpo := avisoDiDi(domain.DiDiOrderNew, td.shop, didiFolio, 1, 0, `[]`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/didi", bytes.NewReader(cuerpo))
@@ -591,4 +601,32 @@ func productoEn(t *testing.T, st *store.Store, empresa int64) int64 {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// UN PEDIDO GUARDADO CUYO AVISO FALLÓ SE VUELVE A ACEPTAR EN EL REINTENTO. Si el primer intento
+// guardó el entrante y murió antes de cerrar el aviso, el reintento de DiDi lo encuentra ya guardado:
+// sin esto devolvía «nada que aceptar» y el pedido esperaba a mano hasta que DiDi lo cancelara.
+func TestElReintentoDeUnPedidoYaGuardadoLoVuelveAAceptar(t *testing.T) {
+	t.Parallel()
+	owner := newTestStore(t)
+	ctx := context.Background()
+	empresa := makeCompany(t, owner, "didi-reintento")
+	td := conectarDiDi(t, owner, empresa, didiSecret)
+	svc := servicioDiDi(appRoleStore(t), &decisorFalso{})
+	cuerpo := avisoDiDi(domain.DiDiOrderNew, td.shop, didiFolio, 1, 0, `[]`)
+	primero, err := recibirDiDi(t, svc, cuerpo, didiSecret)
+	if err != nil || primero.EntranteID == 0 {
+		t.Fatalf("primer aviso: %+v %v", primero, err)
+	}
+	// El primer intento «murió»: el aviso quedó fallido y el entrante, pendiente.
+	if _, err := owner.Pool.Exec(ctx, `update platform_webhook_events set outcome = 'fallido', failure_kind = 'tiempo_agotado' where company_id = $1`, empresa); err != nil {
+		t.Fatal(err)
+	}
+	segundo, err := recibirDiDi(t, svc, cuerpo, didiSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if segundo.EntranteID != primero.EntranteID {
+		t.Fatalf("el reintento no volvió a pedir la aceptación del pedido pendiente: %+v", segundo)
+	}
 }

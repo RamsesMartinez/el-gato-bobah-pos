@@ -30,6 +30,7 @@ import { useMenu } from '../../hooks/useMenu';
 import { ApiError } from '../../api/client';
 import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
+import { diaDeVencimiento } from '../../utils/horaDelNegocio';
 
 /**
  * Las tiendas conectadas: alta, baja y el acceso a lo demás.
@@ -240,7 +241,7 @@ function Alta({ onListo }: { onListo: () => void }) {
  * EL SECRETO NO VUELVE A LA PANTALLA: el servidor solo dice cuál app (el Client ID no es secreto) y
  * si se puede usar. Con él se aceptan pedidos a nombre del negocio.
  */
-function PlatformConnection({ platformId, platformName }: { platformId: number; platformName: string }) {
+function PlatformConnection({ platformId, platformName, onGuardado }: { platformId: number; platformName: string; onGuardado?: () => void }) {
   const [estado, setEstado] = useState<CredentialsState | null>(null);
   const [editando, setEditando] = useState(false);
   const [clientId, setClientId] = useState('');
@@ -294,6 +295,8 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
       await saveCredentials(platformId, { clientId, clientSecret: secreto });
       cerrar();
       cargar();
+      // Las tiendas dependen de la conexión: la de DiDi esconde sus pasos mientras falte.
+      onGuardado?.();
     } catch (e) {
       // Lo tecleado SE QUEDA: corregir un campo no debe obligar a volver a copiar los dos.
       setError(rejectionMessage(e, platformName, app, campoId, campoSecreto));
@@ -480,19 +483,23 @@ function LlaveDePedidos({ platformId, platformName, soloRotacion = false }: { pl
     <Box borderBottomWidth="1px" py={3}>
       <HStack justify="space-between" wrap="wrap" gap={2}>
         <HStack gap={1}>
-          <Text fontWeight="semibold">Pedidos de {platformName}</Text>
+          <Text fontWeight="semibold">{soloRotacion ? `App Secret anterior de ${platformName}` : `Pedidos de ${platformName}`}</Text>
           <Text color={estado.configured && !estado.needsRecapture ? 'fg.muted' : 'orange.600'}>
             ·{' '}
-            {!estado.configured
-              ? 'Falta la llave para recibir pedidos'
-              : estado.needsRecapture
-                ? 'Hay que volver a poner la llave'
-                : 'Recibe pedidos'}
+            {soloRotacion
+              ? 'sigue activo'
+              : !estado.configured
+                ? 'Falta la llave para recibir pedidos'
+                : estado.needsRecapture
+                  ? 'Hay que volver a poner la llave'
+                  : 'Recibe pedidos'}
           </Text>
-          <IconButton aria-label="Dónde encontrar la llave" size="sm" minH="44px" minW="44px" variant="ghost"
-            onClick={() => setAyuda(true)}>
-            <LuCircleHelp />
-          </IconButton>
+          {!soloRotacion && (
+            <IconButton aria-label="Dónde encontrar la llave" size="sm" minH="44px" minW="44px" variant="ghost"
+              onClick={() => setAyuda(true)}>
+              <LuCircleHelp />
+            </IconButton>
+          )}
         </HStack>
         {!editando && canEdit && !soloRotacion && (
           <Button minH="44px" variant="outline" onClick={() => setEditando(true)}>
@@ -508,7 +515,9 @@ function LlaveDePedidos({ platformId, platformName, soloRotacion = false }: { pl
       {estado.rotating && !editando && canEdit && (
         <HStack justify="space-between" wrap="wrap" gap={2} mt={2}>
           <Text fontSize="sm" color="fg.muted">
-            La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.
+            {soloRotacion
+              ? 'Los pedidos firmados con el secreto anterior siguen entrando. Retíralo cuando DiDi ya use el nuevo.'
+              : 'La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.'}
           </Text>
           <Button minH="44px" variant="ghost" onClick={retirar}>
             Retirar la anterior
@@ -572,26 +581,19 @@ function LlaveDePedidos({ platformId, platformName, soloRotacion = false }: { pl
  * Una fila por app, no por tienda: las sucursales de una misma app comparten el acceso y la llave.
  * La llave de pedidos aparece solo con una tienda conectada: antes no hay pedidos que verificar.
  */
-function PlatformConnections({ apps, conexiones }: { apps: { id: number; name: string }[]; conexiones: ConexionDePlataforma[] }) {
+function PlatformConnections({ apps, conexiones, onGuardado }: { apps: { id: number; name: string }[]; conexiones: ConexionDePlataforma[]; onGuardado: () => void }) {
   const withStore = new Set(conexiones.map((c) => c.platformId));
   return (
     <VStack align="stretch" gap={0}>
       <Text fontWeight="bold">Conexión con las plataformas</Text>
       {apps.map((a) => (
         <Box key={a.id}>
-          <PlatformConnection platformId={a.id} platformName={a.name} />
+          <PlatformConnection platformId={a.id} platformName={a.name} onGuardado={onGuardado} />
           {withStore.has(a.id) && <LlaveDePedidos platformId={a.id} platformName={a.name} soloRotacion={esDiDi(a.name)} />}
         </Box>
       ))}
     </VStack>
   );
-}
-
-/** Fecha corta para quien opera; con año solo si no es el actual. */
-function fechaDeVencimiento(iso: string): string {
-  const d = new Date(iso);
-  const otroAnio = d.getFullYear() !== new Date().getFullYear();
-  return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', ...(otroAnio ? { year: 'numeric' } : {}) }).replace('.', '');
 }
 
 /**
@@ -611,21 +613,38 @@ function AutorizacionDeDiDi({ conexionId, conectada, onEmparejar }: { conexionId
   const vencida = estado !== null && estado !== 'error' && estado.linked && !!estado.expiresAt && new Date(estado.expiresAt) <= new Date();
   const ligada = estado !== null && estado !== 'error' && estado.linked && !vencida;
 
+  // La consulta más reciente es la que manda: una respuesta tardía de la consulta inicial no regresa
+  // a «Falta autorizar» una tienda que «Ya autoricé» acaba de ver ligada.
+  const consulta = useRef(0);
   useEffect(() => {
     if (!conectada) return;
-    estadoDeAutorizacion(conexionId).then(setEstado).catch(() => setEstado('error'));
+    const mia = ++consulta.current;
+    estadoDeAutorizacion(conexionId)
+      .then((e) => { if (consulta.current === mia) setEstado(e); })
+      .catch(() => { if (consulta.current === mia) setEstado('error'); });
   }, [conexionId, conectada]);
 
+  // El enlace se pide UNA vez por tienda sin autorizar (cuenta contra un límite por hora); si falla,
+  // «Ya autoricé» lo vuelve a intentar.
+  const [intentarEnlace, setIntentarEnlace] = useState(0);
+  const faltaAutorizar = conectada && estado !== null && !ligada;
   useEffect(() => {
-    if (!conectada || estado === null || ligada || enlace) return;
-    enlaceDeAutorizacion(conexionId).then(setEnlace).catch(() => setAviso('No se pudo preparar el enlace de DiDi. Recarga en un momento.'));
-  }, [conexionId, conectada, estado, ligada, enlace]);
+    if (!faltaAutorizar) return;
+    let vigente = true;
+    enlaceDeAutorizacion(conexionId)
+      .then((u) => { if (vigente) setEnlace(u); })
+      .catch(() => { if (vigente) setAviso('No se pudo preparar el enlace de DiDi. Toca «Ya autoricé» para reintentar.'); });
+    return () => { vigente = false; };
+  }, [conexionId, faltaAutorizar, intentarEnlace]);
 
   const comprobar = async () => {
     setConsultando(true);
     setAviso(null);
+    if (!enlace) setIntentarEnlace((n) => n + 1);
+    const mia = ++consulta.current;
     try {
       const e = await estadoDeAutorizacion(conexionId);
+      if (consulta.current !== mia) return;
       setEstado(e);
       if (!e.linked) setAviso('DiDi todavía no confirma la autorización. Termina el paso en DiDi y vuelve a intentar en medio minuto.');
     } catch {
@@ -646,7 +665,7 @@ function AutorizacionDeDiDi({ conexionId, conectada, onEmparejar }: { conexionId
     return (
       <HStack gap={2} wrap="wrap">
         <Text fontSize="sm" color="fg.muted">
-          Ligada{estado.expiresAt ? ` · el acceso vence el ${fechaDeVencimiento(estado.expiresAt)}` : ''}
+          Ligada{estado.expiresAt ? ` · el acceso vence el ${diaDeVencimiento(estado.expiresAt)}` : ''}
         </Text>
         <Button minH="44px" variant="outline" onClick={onEmparejar}>
           <LuLink2 /> Emparejar
@@ -715,7 +734,7 @@ export function PlataformasPage() {
         {/* PRIMERO LA CONEXIÓN, DESPUÉS LA TIENDA: sin ella no hay lista de tiendas que elegir ni
             menú que comparar. Mientras falte, va arriba de todo; ya hecha, baja: se configura una
             vez y la tarea diaria es la comparación de menú. */}
-        {missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} />}
+        {missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onGuardado={cargar} />}
 
         {conexiones.length > 0 && <MenuDePlataformaPage />}
 
@@ -746,6 +765,7 @@ export function PlataformasPage() {
               )}
               <Button
                 minH="44px"
+                ml={4}
                 variant="ghost"
                 colorPalette="red"
                 aria-label={`Desconectar ${c.platformName} ${c.label}`}
@@ -757,7 +777,7 @@ export function PlataformasPage() {
           </HStack>
         ))}
 
-        {!missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} />}
+        {!missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onGuardado={cargar} />}
 
         {porBorrar && (
           <Box borderWidth="1px" borderColor="border.error" borderRadius="md" p={4}>

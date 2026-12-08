@@ -123,6 +123,15 @@ func ParseDiDiOrder(data []byte) (DiDiOrder, error) {
 		}
 	}
 
+	for _, l := range lines {
+		if !ValidQty(l.Cantidad, MaxOrderQty, false) {
+			return DiDiOrder{}, fmt.Errorf("%w: cantidad fuera de rango", ErrPedidoIlegible)
+		}
+	}
+	// Un monto que no cabe en las columnas reventaría el insert, y el aviso fallaría para siempre.
+	if sumCents < 0 || !ValidMoney(deCentavos(sumCents), true) || !ValidMoney(deCentavos(p.DeliveryPrice), true) {
+		return DiDiOrder{}, fmt.Errorf("%w: monto fuera de rango", ErrPedidoIlegible)
+	}
 	o := DiDiOrder{OrderPriceMismatch: p.OrderPrice != 0 && p.OrderPrice != sumCents}
 	o.Subtotal = deCentavos(sumCents)
 	discount := min(p.ItemsDiscount, sumCents)
@@ -197,6 +206,10 @@ func didiLines(items []didiItem, top bool) ([]RenglonDePlataforma, int64, error)
 				for _, s := range it.SubItems {
 					unit += s.SkuPrice * max(s.Amount, 1)
 				}
+			}
+			// Antes de multiplicar: un int64 que da la vuelta saldría como un subtotal plausible y falso.
+			if qty > 10_000 || unit > 1_000_000_000 {
+				return nil, 0, fmt.Errorf("%w: cantidad o precio fuera de rango", ErrPedidoIlegible)
 			}
 			sum += unit * qty
 		}

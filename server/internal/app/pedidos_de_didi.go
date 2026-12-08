@@ -71,6 +71,10 @@ func (s *PedidosDePlataformaService) RecibirAvisoDiDi(ctx context.Context, in Av
 	// El app_id del aviso tiene que ser el de la app que capturó ESTA empresa. La firma ya lo
 	// autentica; esto cierra el caso de un secreto repetido entre dos apps.
 	cred, err := s.store.QC(ctx).GetPlatformCredentialByName(ctx, domain.DiDiPlatformName)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		// La base, no un ataque: se reintenta.
+		return AvisoDiDiRecibido{}, fmt.Errorf("leer las credenciales de DiDi: %w", err)
+	}
 	if err != nil || cred.ClientID != aviso.AppID {
 		logging.SecurityEvent(ctx, "webhook_app_ajena", "platform", domain.DiDiPlatformName)
 		return AvisoDiDiRecibido{}, domain.ErrFirmaInvalida
@@ -136,8 +140,16 @@ func (s *PedidosDePlataformaService) registrarPedidoDiDi(ctx context.Context, co
 		return 0, domain.FalloMapeoImposible, err
 	}
 	if !nuevo {
-		// Ya estaba: otro aviso del mismo pedido, o la cancelación llegó antes. Nada que confirmar.
-		return 0, "", nil
+		// Ya estaba. Si sigue PENDIENTE (un intento anterior lo guardó y murió antes de aceptarlo,
+		// o el aviso falló al cerrarse), se vuelve a intentar aceptar: sin esto, el reintento de DiDi
+		// lo dejaba esperando a mano hasta que DiDi lo cancelara. Cancelado o ya decidido: nada.
+		ent, err := s.store.QC(ctx).GetIncomingOrderByExternalID(ctx, db.GetIncomingOrderByExternalIDParams{
+			ConnectionID: conexion, ExternalOrderID: o.Pedido.ID,
+		})
+		if err != nil || ent.State != db.PlatformOrderStatePendiente {
+			return 0, "", nil
+		}
+		return ent.ID, "", nil
 	}
 	return id, "", nil
 }

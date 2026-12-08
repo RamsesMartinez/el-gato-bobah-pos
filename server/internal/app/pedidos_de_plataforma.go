@@ -742,8 +742,12 @@ func (s *PedidosDePlataformaService) Aceptar(ctx context.Context, entranteID, us
 // pedido aceptado solo de uno que alguien aceptó en la ventana de reintento.
 func (s *PedidosDePlataformaService) aceptar(ctx context.Context, entranteID, usuarioID int64, solo bool) (PedidoAceptado, error) {
 	ent, err := s.store.QC(ctx).GetIncomingOrder(ctx, entranteID)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return PedidoAceptado{}, fmt.Errorf("%w: ese pedido no existe", domain.ErrNotFound)
+	}
+	if err != nil {
+		// Un fallo de la base NO es «no existe»: la aceptación automática se rendiría por él.
+		return PedidoAceptado{}, fmt.Errorf("leer el pedido entrante: %w", err)
 	}
 	if err := s.sigueDecidible(ent); err != nil {
 		return PedidoAceptado{}, err
@@ -890,7 +894,7 @@ func (s *PedidosDePlataformaService) aceptar(ctx context.Context, entranteID, us
 		// cliente en la aplicación.
 		for _, ev := range []domain.AuditEvent{
 			{Action: "order.created", After: map[string]any{"total": total, "platformRef": ent.ExternalOrderID, "acceptedBy": usuarioID, "autoAccepted": solo}},
-			{Action: "payment.charged", After: map[string]any{"methodId": metodo, "amount": total, "reference": ent.ExternalOrderID}},
+			{Action: "payment.charged", After: map[string]any{"methodId": metodo, "amount": total, "reference": ent.ExternalOrderID, "cash": dinero.cash, "cashMethodId": metodoEfectivo}},
 		} {
 			oid, branch := ord.ID, ord.BranchID
 			ev.ActorKind, ev.ActorLabel = domain.ActorPlatform, ent.PlatformName
