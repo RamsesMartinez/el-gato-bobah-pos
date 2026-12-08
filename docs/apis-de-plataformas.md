@@ -331,6 +331,24 @@ Uber sí reconoce por escrito la categoría de "restaurant partners with self-bu
 - **Precios en la unidad más chica:** 123.45 pesos llega como `12345` [D]. El POS maneja `float64` en pesos con `Round2` ([server/internal/domain/money.go](../server/internal/domain/money.go)): toda esa frontera es fuente de error de redondeo y se aísla y se prueba.
 - **Documentación solo en inglés**, aunque el país esté soportado.
 
+**Lo que se confirmó al construir el conector (spec 105, 2026-12-08)**
+
+| Hecho | Nivel |
+| --- | --- |
+| La documentación completa se lee en el portal; DiDi la declara confidencial, así que el repositorio la cita por nombre de sección y no la copia | [D] |
+| Un solo webhook para todos los eventos, distinguidos por `type` (`orderNew`, `orderCancel`, `orderFinish`, `orderPartialCancel`, `deliveryStatus`, `orderCancelApply`, `orderRefundApply`, `shopStatus`…); DiDi advierte que agregará tipos | [D] |
+| Respuesta esperada: JSON `{"errno":0,"errmsg":"ok"}` en menos de 6 s; cualquier otra cosa se reintenta. `orderCancelApply` se repite 6 veces cada 2 min y `orderRefundApply` 25 veces cada hora | [D] |
+| `orderNew` trae el pedido completo (misma estructura que *Get Order Details*); no hay que pedir el detalle aparte. El cuerpo trae `app_id`, `app_shop_id`, `type`, `timestamp` y `data` (objeto o texto con JSON); el formato puede ser formulario si se configura | [D] |
+| `app_shop_id` es el identificador de la tienda **del lado del POS**: lo elige el integrador y la tienda se liga a él con el enlace de *Get Authorization Web Page* que abre su gerente o superadmin en DiDi. La cuenta de desarrollador no tiene que ser la de la tienda | [D] |
+| «Sólo las aplicaciones en el mismo entorno pueden asociarse con una tienda»: la app de prueba se liga a tiendas de prueba y la tienda real solo a la app «en directo». El host de la API es el mismo para las dos | [D, portal] |
+| Token por tienda: *Get Authtoken* (lectura sin efectos, error 10102 al vencer) y *Refresh Authtoken* (enfriamiento de 2 min); límite de 1 llamada cada 30 s; vigencia 30 días con vencimiento aleatorio | [D] |
+| Comprobar App ID y App Secret sin tienda: *Get Authtoken* responde 14105/14106 con credenciales malas y 10101 («la tienda no tiene token») con buenas | [D] + [I] |
+| Precios en la unidad mínima (centavos en México); `total_price` del renglón = (precio del platillo + opciones) × cantidad; la cantidad de una opción es por unidad del platillo | [D] |
+| Efectivo: `pay_type` 2; lo que paga el repartidor de DiDi a la tienda es `shop_paid_money`, que se llena hasta que DiDi asigna repartidor; con reparto propio, `customer_need_paying_money`. Confirmar el cobro en efectivo es otra llamada (*Confirm Cash Payment*) | [D] |
+| Promociones: cada una trae `promo_discount` (lo que vio el cliente) y `shop_subside_price` (lo que paga la tienda); DiDi pide no deducir quién paga por el `promo_type` | [D] |
+| Pedidos de prueba: 5 por minuto; el sandbox manda `orderNew`, `orderFinish` y `orderCancel`; el reparto de DiDi no se puede probar en sandbox (usa reparto propio) | [D] |
+| Obligatorio antes de producción según DiDi: token (get y refresh), `orderNew`, efectivo, reparto propio y de DiDi, promociones, lectura de precios y responder todos los avisos | [D] |
+
 ---
 
 ## 4. La vía middleware

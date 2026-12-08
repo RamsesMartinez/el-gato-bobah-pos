@@ -45,12 +45,12 @@ permiso `platforms.configure`, limitado con el contador de lecturas de plataform
 200 { "url": "https://didi-food.com/es-MX/store/ui-sdk/authorization?..." }
 ```
 
-Errores: 422 `VALIDATION` si la plataforma no se liga con enlace (Uber); 409
+Errores: 422 `VALIDATION` si la plataforma no se liga con enlace (Uber); 412
 `PLATFORM_NOT_CONFIGURED` sin credenciales; 502 `PLATFORM_UNAVAILABLE` si DiDi no responde.
 
 ## 4. Estado de la autorización
 
-`GET /api/v1/admin/platform-menus/connections/{id}/authorization` — mismo permiso y límite.
+`GET /api/v1/admin/platform-menus/connections/{id}/authorization` — mismo permiso, sin el límite de lecturas (12 por hora): la pantalla lo pide al abrir y el cliente de DiDi guarda el token vigente.
 
 ```json
 200 { "linked": true,  "expiresAt": "2027-01-07T18:20:00Z" }

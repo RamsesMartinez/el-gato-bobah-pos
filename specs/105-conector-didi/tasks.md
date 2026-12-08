@@ -66,8 +66,8 @@ description: "Tareas del conector de DiDi Food"
 
 ## Phase 7: Polish
 
-- [ ] T030 [P] `scripts/didi-aviso-de-prueba.sh` y `make didi-aviso-de-prueba` (firma con el secreto del worktree, solo contra la API local)
-- [ ] T031 [P] `docs/mecanica/plataformas.md`: sección DiDi (lo que no se ve); `docs/apis-de-plataformas.md` §3.3 con hechos del mundo
+- [x] T030 [P] `scripts/didi-aviso-de-prueba.sh` y `make didi-aviso-de-prueba` (firma con el secreto del worktree, solo contra la API local)
+- [x] T031 [P] `docs/mecanica/plataformas.md`: sección DiDi (lo que no se ve); `docs/apis-de-plataformas.md` §3.3 con hechos del mundo
 - [ ] T032 `cd server && go build ./... && go test ./...`; `make test-integration`; `cd web && bun run lint && bun run vitest run && bun run build`
 - [ ] T033 Prueba de usuario nuevo a 1024×600 contra el `make start` del worktree (subagente) y corrección de lo que encuentre
 - [ ] T034 `/revision-de-codigo` y corrección con test de cada hallazgo
