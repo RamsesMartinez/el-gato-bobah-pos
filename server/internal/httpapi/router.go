@@ -794,11 +794,13 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						r.Delete("/exclusions/{externalId}", h.DeletePlatformItemExclusion)
 						r.Put("/local-exclusions", h.SetLocalItemExclusion)
 						r.Delete("/local-exclusions", h.DeleteLocalItemExclusion)
-						// La tienda de DiDi se liga con un enlace (spec 105). Hablan con DiDi: mismo
-						// contador que las lecturas.
+						// La tienda de DiDi se liga con un enlace (spec 105). Pedir el enlace habla con
+						// DiDi: mismo contador que las lecturas. El estado NO lleva ese contador (12 por
+						// hora): la pantalla lo pide al abrir, y a DiDi no le llega más de una petición de
+						// token cada 30 s por tienda porque el cliente guarda el token vigente.
 						if h.credentials != nil {
 							r.With(rateLimitUser(h.platformMenuReads)).Post("/authorization-link", h.PlatformAuthorizationLink)
-							r.With(rateLimitUser(h.platformMenuReads)).Get("/authorization", h.PlatformAuthorizationState)
+							r.Get("/authorization", h.PlatformAuthorizationState)
 						}
 					})
 					// La llave con la que se verifica la firma de los pedidos que llegan (spec 021).

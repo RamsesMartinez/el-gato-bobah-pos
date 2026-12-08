@@ -277,6 +277,8 @@ export interface CredentialsState {
   needsRecapture: boolean;
   updatedAt?: string;
   updatedBy?: string;
+  /** La llave de los pedidos ES el secreto de la app (DiDi): se guarda con él y no se pide aparte. */
+  keyFromCredentials?: boolean;
 }
 
 export const getCredentialsState = (platformId: number) =>
@@ -285,3 +287,21 @@ export const getCredentialsState = (platformId: number) =>
 /** Se comprueban con la plataforma antes de guardarse: si no las acepta, no se guarda nada. */
 export const saveCredentials = (platformId: number, body: { clientId: string; clientSecret: string }) =>
   api.put<void>(`${RAIZ}/credentials/${platformId}`, body);
+
+// --- La tienda de DiDi se liga con un enlace (spec 105) ---
+
+/** Si la tienda ya está ligada en DiDi y hasta cuándo dura su acceso. */
+export interface EstadoDeAutorizacion {
+  linked: boolean;
+  expiresAt?: string;
+}
+
+/** El enlace de DiDi donde el gerente de la tienda la autoriza. Pedirlo no cambia nada en DiDi. */
+export const enlaceDeAutorizacion = (conexionId: number) =>
+  api.post<{ url: string }>(`${RAIZ}/connections/${conexionId}/authorization-link`, {}).then((r) => r.url);
+
+export const estadoDeAutorizacion = (conexionId: number) =>
+  api.get<EstadoDeAutorizacion>(`${RAIZ}/connections/${conexionId}/authorization`);
+
+/** DiDi liga la tienda con un enlace en vez de elegirla de una lista. */
+export const esDiDi = (nombre: string) => nombre.trim().toLowerCase() === 'didi';

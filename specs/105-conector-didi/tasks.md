@@ -48,8 +48,8 @@ description: "Tareas del conector de DiDi Food"
 - [x] T021 [US2] Alta con `app_shop_id` generado, `EnlaceDeAutorizacion`, `EstadoDeAutorizacion` en `server/internal/app/menus_de_plataforma.go`; estado de autorización en `ListarConexiones`
 - [x] T021b [US2] Test de servicio de autorización: Uber no se liga con enlace (422), sin credenciales (409), enlace con el app_shop_id, en `server/internal/integration/didi_conexion_test.go`; el permiso lo cubre el test de rutas existente
 - [x] T022 [US2] Rutas `POST …/connections/{id}/authorization-link` y `GET …/authorization` en `server/internal/httpapi/handlers_menus_plataforma.go` y `router.go`
-- [ ] T023 [P] [US2] Tests de pantalla (ayuda de DiDi sin «uber», rótulos App ID/App Secret, alta de DiDi sin elegir tienda, fila de tienda: autorizar / ya autoricé / fallo / ligada / vencida, llave solo en rotación) en `web/src/features/admin/PlataformasPage.test.tsx`
-- [ ] T024 [US2] API y pantalla en `web/src/api/plataformas.ts` y `web/src/features/admin/PlataformasPage.tsx`
+- [x] T023 [P] [US2] Tests de pantalla (ayuda de DiDi sin «uber», rótulos App ID/App Secret, alta de DiDi sin elegir tienda, fila de tienda: autorizar / ya autoricé / fallo / ligada / vencida, llave solo en rotación) en `web/src/features/admin/PlataformasPage.test.tsx`
+- [x] T024 [US2] API y pantalla en `web/src/api/plataformas.ts` y `web/src/features/admin/PlataformasPage.tsx`
 
 ## Phase 5: User Story 3 — DiDi cancela (P2)
 
