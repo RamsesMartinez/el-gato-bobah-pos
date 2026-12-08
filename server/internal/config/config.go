@@ -93,6 +93,11 @@ type Config struct {
 	// integración está apagada y el POS arranca igual. No tiene default porque adivinarlo es elegir
 	// por el operador entre la tienda de pruebas y la que factura.
 	UberEatsEnv string `env:"UBER_EATS_ENV" envDefault:""`
+	// DiDiEnv elige con cuál app de DiDi Food habla este despliegue: "sandbox" (la app de prueba, que
+	// solo se liga a tiendas de prueba) o "production" (la app «en directo», la de la tienda real).
+	// DiDi no deja ligar una tienda a una app de otro entorno, así que cada despliegue habla con una
+	// sola. Vacío = DiDi apagado: subir el conector a producción no conecta nada (spec 105).
+	DiDiEnv string `env:"DIDI_ENV" envDefault:""`
 	// PlatformOrdersSimulated: SOLO DESARROLLO (spec 093). Aceptar y rechazar un pedido de plataforma
 	// se confirman sin hablar con la plataforma, para poder probar la alerta de punta a punta en
 	// local, donde no hay credenciales ni pedidos de prueba. Validate se niega a arrancar con él
@@ -146,6 +151,9 @@ func (c Config) MediaEnabled() bool { return c.MediaS3Endpoint != "" }
 
 // UberEatsEnabled reports whether this deployment talks to Uber Eats at all.
 func (c Config) UberEatsEnabled() bool { return c.UberEatsEnv != "" }
+
+// DiDiEnabled reports whether this deployment talks to DiDi Food at all.
+func (c Config) DiDiEnabled() bool { return c.DiDiEnv != "" }
 
 // DocExtractEnabled reports whether purchase-document extraction is configured.
 func (c Config) DocExtractEnabled() bool { return c.AnthropicAPIKey != "" }
@@ -284,8 +292,11 @@ func Validate(c Config) error {
 	// el dinero nunca llega.
 	// Y también si habla con la Uber de producción: APP_ENV vale «development» cuando falta, y un
 	// contenedor arrancado a mano sin él no debe poder fingir decisiones ante la tienda que factura.
-	if c.PlatformOrdersSimulated && (c.Env != "development" || c.UberEatsEnv == "production") {
-		return errors.New("PLATFORM_ORDERS_SIMULATED solo se permite con APP_ENV=development y sin UBER_EATS_ENV=production")
+	if c.DiDiEnv != "" && c.DiDiEnv != "sandbox" && c.DiDiEnv != "production" {
+		return errors.New(`DIDI_ENV debe ser "sandbox" o "production" (o vacío para apagar la integración)`)
+	}
+	if c.PlatformOrdersSimulated && (c.Env != "development" || c.UberEatsEnv == "production" || c.DiDiEnv == "production") {
+		return errors.New("PLATFORM_ORDERS_SIMULATED solo se permite con APP_ENV=development y sin UBER_EATS_ENV ni DIDI_ENV de producción")
 	}
 	if err := validateCredentialsCipher(c); err != nil {
 		return err

@@ -10,16 +10,16 @@ description: "Tareas del conector de DiDi Food"
 
 ## Phase 1: Setup
 
-- [ ] T001 Test de config: `DIDI_ENV` acepta `sandbox`/`production`/vacío y rechaza otro valor; `PLATFORM_ORDERS_SIMULATED` no arranca con `DIDI_ENV=production`, en `server/internal/config/config_test.go`
-- [ ] T001b `DIDI_ENV` y `DiDiEnabled()` en `server/internal/config/config.go`
-- [ ] T002 [P] Agregar `DIDI_ENV=` comentado a `deploy/.env.example`
+- [x] T001 Test de config: `DIDI_ENV` acepta `sandbox`/`production`/vacío y rechaza otro valor; `PLATFORM_ORDERS_SIMULATED` no arranca con `DIDI_ENV=production`, en `server/internal/config/config_test.go`
+- [x] T001b `DIDI_ENV` y `DiDiEnabled()` en `server/internal/config/config.go`
+- [x] T002 [P] Agregar `DIDI_ENV=` comentado a `deploy/.env.example`
 
 ## Phase 2: Foundational (dominio y cliente, bloquean todo)
 
 - [x] T003 [P] Tests del sobre: ids de 64 bits exactos (número, texto, `data` en texto), formulario, rechazos, llave de deduplicación, firma MD5 con rotación, motivos de cancelación en `server/internal/domain/didi_test.go`
 - [x] T004 Sobre, llave, firma y motivos en `server/internal/domain/didi.go`
-- [ ] T005 [P] Tests de la regla del pedido y del dinero (R6): en línea, efectivo con reparto de DiDi (`shop_paid_money`), efectivo sin monto (= total), efectivo mayor que el total (acotado), entrega de la tienda con envío, promoción de tienda / de DiDi / mixta, propina y envío de DiDi fuera del total, opciones por unidad, precio del platillo con sus opciones, pedido sin renglones ilegible, `fulfillment_mode` para recoger, nombre «privacy protection» vacío, `order_info` anidado o plano, en `server/internal/domain/didi_order_test.go`
-- [ ] T006 `ParseDiDiOrder` y `DiDiOrder` en `server/internal/domain/didi_order.go`
+- [x] T005 [P] Tests de la regla del pedido y del dinero (R6): en línea, efectivo con reparto de DiDi (`shop_paid_money`), efectivo sin monto (= total), efectivo mayor que el total (acotado), entrega de la tienda con envío, promoción de tienda / de DiDi / mixta, propina y envío de DiDi fuera del total, opciones por unidad, precio del platillo con sus opciones, pedido sin renglones ilegible, `fulfillment_mode` para recoger, nombre «privacy protection» vacío, `order_info` anidado o plano, en `server/internal/domain/didi_order_test.go`
+- [x] T006 `ParseDiDiOrder` y `DiDiOrder` en `server/internal/domain/didi_order.go`
 - [ ] T007 [P] Tests del cliente con httptest: token (get, vencido 10102 → refresh → get), caché hasta 10 min antes de vencer, una sola petición de token a la vez por tienda y no más de una cada 30 s, comprobar credenciales (14105/14106 rechazo; 10101 aceptado), confirmar (con token vencido: olvidar y reintentar una vez), cancelar con `reason_id`, enlace de autorización, leer menú, errores sin URL ni secreto, transporte que rechaza rutas fuera de la lista, en `server/internal/didi/didi_test.go`; test AST de rutas permitidas en `server/internal/didi/sin_escrituras_test.go`
 - [ ] T008 Cliente en `server/internal/didi/didi.go` y transporte acotado en `server/internal/didi/transport.go`
 - [ ] T009 `DecisorDePedidos.AceptarPedido/RechazarPedido` reciben la tienda: `server/internal/app/pedidos_de_plataforma.go`, `incoming_orders.go` (simulado), `server/cmd/api/main.go` (`uberClient`); `GetIncomingOrder` con `external_store_id` en `server/queries/pedidos_de_plataforma.sql`; `make sqlc`
