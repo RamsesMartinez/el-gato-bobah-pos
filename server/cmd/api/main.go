@@ -1040,10 +1040,19 @@ func (simulatedDiDi) RechazarPedido(context.Context, string, string, string, str
 }
 func (simulatedDiDi) ClaseDeFallo(error) domain.ClaseDeFallo { return domain.FalloRespuestaInvalida }
 func (simulatedDiDi) Verify(context.Context) error           { return nil }
-func (simulatedDiDi) EnlaceDeAutorizacion(context.Context, string) (string, error) {
+
+// simulatedLinked: la tienda simulada queda ligada al pedir su enlace, para que en local se vea el
+// paso de «Falta autorizar» antes de «Ligada».
+var simulatedLinked sync.Map
+
+func (simulatedDiDi) EnlaceDeAutorizacion(_ context.Context, tienda string) (string, error) {
+	simulatedLinked.Store(tienda, true)
 	return "https://didi-food.com/es-MX/store", nil
 }
-func (simulatedDiDi) EstadoDeTienda(context.Context, string) (bool, time.Time, error) {
+func (simulatedDiDi) EstadoDeTienda(_ context.Context, tienda string) (bool, time.Time, error) {
+	if _, ok := simulatedLinked.Load(tienda); !ok {
+		return false, time.Time{}, nil
+	}
 	return true, time.Now().Add(30 * 24 * time.Hour), nil
 }
 
