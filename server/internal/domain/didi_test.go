@@ -140,3 +140,10 @@ func TestDiDiCancelReason(t *testing.T) {
 		}
 	}
 }
+
+func TestNewDiDiShopID(t *testing.T) {
+	a, b := NewDiDiShopID(), NewDiDiShopID()
+	if a == b || len(a) != 27 || !strings.HasPrefix(a, "egb") || strings.ContainsAny(a, " ") {
+		t.Fatalf("ids %q %q", a, b)
+	}
+}

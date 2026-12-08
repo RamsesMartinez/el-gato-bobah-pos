@@ -28,3 +28,12 @@ select pc.company_id, pc.delivery_platform_id, pc.client_id, pc.client_secret_en
   from platform_credentials pc
   join delivery_platforms p on p.id = pc.delivery_platform_id
  where p.name = $1;
+
+-- name: GetPlatformCredentialActor :one
+-- Quién capturó las credenciales de la plataforma: es quien responde por los pedidos que se aceptan
+-- solos (spec 105). Corre bajo RLS con la empresa del aviso ya fijada.
+select pc.company_id, pc.updated_by, u.is_active
+  from platform_credentials pc
+  join delivery_platforms p on p.id = pc.delivery_platform_id
+  join users u on u.id = pc.updated_by
+ where p.name = $1;

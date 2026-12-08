@@ -39,6 +39,14 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	// evitar. MaxBytesReader corta el cuerpo y hace que el Read devuelva error.
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytesDeAviso)
 	crudo, err := io.ReadAll(r.Body)
+	if plataforma == domain.DiDiPlatformName {
+		if err != nil {
+			didiReply(w, http.StatusRequestEntityTooLarge, "too large")
+			return
+		}
+		h.webhookDeDiDi(w, r, crudo)
+		return
+	}
 	if err != nil {
 		JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "cuerpo demasiado grande"})
 		return
@@ -99,7 +107,58 @@ func plataformaDeRuta(s string) string {
 	switch s {
 	case "uber-eats":
 		return "Uber Eats"
+	case "didi":
+		return domain.DiDiPlatformName
 	default:
 		return ""
 	}
+}
+
+// webhookDeDiDi responde con el formato que DiDi espera: JSON con `errno`. Con `errno 0` DiDi da el
+// aviso por entregado; con cualquier otra cosa lo reintenta (sección Webhooks).
+//
+// La confirmación del pedido ante DiDi NO se hace aquí: DiDi corta a los 6 s, y confirmar (token +
+// confirmar) puede tardar más. Se responde y AceptarSolo sigue en segundo plano.
+func (h *Handlers) webhookDeDiDi(w http.ResponseWriter, r *http.Request, crudo []byte) {
+	recibido, err := h.pedidosPlataforma.RecibirAvisoDiDi(r.Context(), app.AvisoDeDiDi{
+		Crudo: crudo, Firma: r.Header.Get("didi-header-sign"), ContentType: r.Header.Get("Content-Type"),
+	})
+	switch {
+	case err == nil:
+		if recibido.EntranteID > 0 {
+			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "platform.order.received"})
+		}
+		if recibido.Cambio {
+			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "incoming.changed", Data: map[string]any{}})
+		}
+		if recibido.PedidoCancelado > 0 {
+			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "order.updated", Data: map[string]any{"id": recibido.PedidoCancelado}})
+		}
+		didiReply(w, http.StatusOK, "ok")
+		// Después de responder: el pedido ya está en la base y el aviso confirmado.
+		if recibido.EntranteID > 0 {
+			h.pedidosPlataforma.AceptarSolo(recibido.Empresa, recibido.EntranteID)
+		}
+	case errors.Is(err, domain.ErrFirmaInvalida):
+		// Mismo evento y misma respuesta que Uber para firma mala y tienda desconocida.
+		logging.SecurityEvent(r.Context(), "webhook_no_autenticado",
+			"platform", domain.DiDiPlatformName, "ip", clientIP(r), "bytes", len(crudo))
+		didiReply(w, http.StatusUnauthorized, "unauthorized")
+	case errors.Is(err, domain.ErrValidation):
+		didiReply(w, http.StatusBadRequest, "bad request")
+	default:
+		// errno ≠ 0 a propósito: DiDi reintenta, y el reintento se vuelve a procesar (el aviso quedó
+		// «fallido»). Confirmarlo perdería el pedido en silencio.
+		didiReply(w, http.StatusBadGateway, "retry")
+	}
+}
+
+// didiReply escribe la respuesta que DiDi entiende. El errno de un error es el código HTTP: DiDi
+// solo distingue 0 de lo demás.
+func didiReply(w http.ResponseWriter, status int, msg string) {
+	errno := 0
+	if status != http.StatusOK {
+		errno = status
+	}
+	JSON(w, status, map[string]any{"errno": errno, "errmsg": msg})
 }

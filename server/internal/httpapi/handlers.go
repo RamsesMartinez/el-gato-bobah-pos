@@ -288,6 +288,14 @@ func NewHandlers(d Deps) *Handlers {
 			h.broker.Publish(companyID, realtime.Event{Type: "menu.updated"})
 		})
 	}
+	// La aceptación automática de DiDi (spec 105) crea el pedido fuera de un handler: avisa a las
+	// tabletas con los mismos eventos que la aceptación desde la tableta.
+	if h.pedidosPlataforma != nil && h.broker != nil {
+		h.pedidosPlataforma.OnAutoAccepted(func(empresa, entranteID int64, p app.PedidoAceptado) {
+			h.broker.Publish(empresa, realtime.Event{Type: "order.created", Data: p})
+			h.publishIncomingDecided(empresa, entranteID)
+		})
+	}
 	return h
 }
 

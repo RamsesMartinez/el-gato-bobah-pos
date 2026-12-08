@@ -22,32 +22,32 @@ description: "Tareas del conector de DiDi Food"
 - [x] T006 `ParseDiDiOrder` y `DiDiOrder` en `server/internal/domain/didi_order.go`
 - [x] T007 [P] Tests del cliente con httptest: token (get, vencido 10102 → refresh → get), caché hasta 10 min antes de vencer, una sola petición de token a la vez por tienda y no más de una cada 30 s, comprobar credenciales (14105/14106 rechazo; 10101 aceptado), confirmar (con token vencido: olvidar y reintentar una vez), cancelar con `reason_id`, enlace de autorización, leer menú, errores sin URL ni secreto, transporte que rechaza rutas fuera de la lista, en `server/internal/didi/didi_test.go`; lista de rutas permitidas fija en `server/internal/didi/transport_test.go`
 - [x] T008 Cliente en `server/internal/didi/didi.go` y transporte acotado en `server/internal/didi/transport.go`
-- [ ] T009 `DecisorDePedidos.AceptarPedido/RechazarPedido` reciben la tienda: `server/internal/app/pedidos_de_plataforma.go`, `incoming_orders.go` (simulado), `server/cmd/api/main.go` (`uberClient`); `GetIncomingOrder` con `external_store_id` en `server/queries/pedidos_de_plataforma.sql`; `make sqlc`
-- [ ] T010 Consultas nuevas en `server/queries/pedidos_de_plataforma.sql` (`ReclaimWebhookEvent`, `GetWebhookEventIDByKey`, `InsertCancelledIncomingOrder`, `GetIncomingOrderForCancel`) y `server/queries/platform_credentials.sql` (`GetPlatformCredentialActor`); `make sqlc`
+- [x] T009 `DecisorDePedidos.AceptarPedido/RechazarPedido` reciben la tienda: `server/internal/app/pedidos_de_plataforma.go`, `incoming_orders.go` (simulado), `server/cmd/api/main.go` (`uberClient`); `GetIncomingOrder` con `external_store_id` en `server/queries/pedidos_de_plataforma.sql`; `make sqlc`
+- [x] T010 Consultas nuevas en `server/queries/pedidos_de_plataforma.sql` (`ReclaimWebhookEvent`, `GetWebhookEventIDByKey`, `InsertCancelledIncomingOrder`, `GetIncomingOrderForCancel`) y `server/queries/platform_credentials.sql` (`GetPlatformCredentialActor`); `make sqlc`
 
 ## Phase 3: User Story 1 — un pedido de DiDi entra solo (P1) 🎯 MVP
 
 **Independent Test**: aviso `orderNew` firmado → `errno 0`, pedido en cocina, cobrado, con folio de DiDi; repetido no duplica.
 
-- [ ] T011 [US1] Test de integración (Postgres real, `appRoleStore`): `orderNew` firmado crea el entrante y la aceptación automática crea el pedido del POS con subtotal, descuento, quién paga, envío, total, pagos efectivo/en línea, folio, sucursal, bitácora `autoAccepted` en la misma transacción; un renglón emparejado va a su producto y uno sin pareja al genérico; repetido 5 veces no duplica; firma mala, tienda desconocida y `app_id` ajeno → no autenticado; `inTheThreeCases` en recepción y aceptación de fondo, en `server/internal/integration/didi_pedidos_test.go`
-- [ ] T012 [US1] Test de regresión del reintento: un aviso que falló se reprocesa al reintentarse (Uber y DiDi) y dos reintentos concurrentes confirman una sola vez, en `server/internal/integration/didi_pedidos_test.go`
-- [ ] T013 [US1] `RecibirAvisoDiDi` en `server/internal/app/pedidos_de_didi.go`: parsear, resolver tienda con firma MD5 y `app_id`, `AcquireTenant`, guardar/reclamar aviso, `orderNew` → entrante con plazo de 4 min 30 s
-- [ ] T014 [US1] Reclamo de aviso fallido compartido con Uber en `RecibirAviso` (`server/internal/app/pedidos_de_plataforma.go`)
-- [ ] T015 [US1] Aceptación automática con reintentos (0, 5, 15, 30, 60, 120, 180 s), tenant fijado por intento, `WaitGroup` + `Esperar`, callback `OnAutoAccepted`, en `server/internal/app/pedidos_de_didi.go`
-- [ ] T016 [US1] `Aceptar` con desglose de DiDi (subtotal, descuento, absorbente, envío, efectivo/en línea) y responsable configurado, en `server/internal/app/pedidos_de_plataforma.go`
-- [ ] T016b [US1] Test de handler: cuerpo de respuesta exacto por caso del contrato, 401 sin delatar tienda, y que la respuesta sale antes de que termine la confirmación ante un DiDi lento, en `server/internal/httpapi/webhook_didi_test.go`
-- [ ] T017 [US1] Webhook: `didi` en `plataformaDeRuta`, rama DiDi con respuestas `errno` y eventos, arranque de la aceptación automática, en `server/internal/httpapi/handlers_webhook_plataforma.go`
-- [ ] T018 [US1] Cableado en `server/cmd/api/main.go`: fábrica `Didi` con `didiClient`, simulado de desarrollo, ambiente por plataforma, espera del apagado
+- [x] T011 [US1] Test de integración (Postgres real, `appRoleStore`): `orderNew` firmado crea el entrante y la aceptación automática crea el pedido del POS con subtotal, descuento, quién paga, envío, total, pagos efectivo/en línea, folio, sucursal, bitácora `autoAccepted` en la misma transacción; un renglón emparejado va a su producto y uno sin pareja al genérico; repetido 5 veces no duplica; firma mala, tienda desconocida y `app_id` ajeno → no autenticado; `inTheThreeCases` en recepción y aceptación de fondo, en `server/internal/integration/didi_pedidos_test.go`
+- [x] T012 [US1] Test de regresión del reintento: un aviso que falló se reprocesa al reintentarse (Uber y DiDi) y dos reintentos concurrentes confirman una sola vez, en `server/internal/integration/didi_pedidos_test.go`
+- [x] T013 [US1] `RecibirAvisoDiDi` en `server/internal/app/pedidos_de_didi.go`: parsear, resolver tienda con firma MD5 y `app_id`, `AcquireTenant`, guardar/reclamar aviso, `orderNew` → entrante con plazo de 4 min 30 s
+- [x] T014 [US1] Reclamo de aviso fallido compartido con Uber en `RecibirAviso` (`server/internal/app/pedidos_de_plataforma.go`)
+- [x] T015 [US1] Aceptación automática con reintentos (0, 5, 15, 30, 60, 120, 180 s), tenant fijado por intento, `WaitGroup` + `Esperar`, callback `OnAutoAccepted`, en `server/internal/app/pedidos_de_didi.go`
+- [x] T016 [US1] `Aceptar` con desglose de DiDi (subtotal, descuento, absorbente, envío, efectivo/en línea) y responsable configurado, en `server/internal/app/pedidos_de_plataforma.go`
+- [x] T016b [US1] Test de handler: cuerpo de respuesta exacto por caso del contrato, 401 sin delatar tienda, y que la respuesta sale antes de que termine la confirmación ante un DiDi lento, en `server/internal/integration/didi_pedidos_test.go`
+- [x] T017 [US1] Webhook: `didi` en `plataformaDeRuta`, rama DiDi con respuestas `errno` y eventos, arranque de la aceptación automática, en `server/internal/httpapi/handlers_webhook_plataforma.go`
+- [x] T018 [US1] Cableado en `server/cmd/api/main.go`: fábrica `Didi` con `didiClient`, simulado de desarrollo, ambiente por plataforma, espera del apagado
 
 ## Phase 4: User Story 2 — conectar DiDi desde Plataformas (P1)
 
 **Independent Test**: en local simulado, credenciales → tienda → enlace → «Ya autoricé» → «Ligada · vence …».
 
-- [ ] T019 [US2] Test de integración: guardar credenciales de DiDi guarda también la llave de firma en la misma transacción; el mismo secreto no rota; un secreto nuevo deja el anterior de secundaria; alta de tienda de DiDi genera `app_shop_id`; enlace y estado bajo `inTheThreeCases`, en `server/internal/integration/didi_conexion_test.go`
-- [ ] T020 [US2] `Save` de DiDi con llave de firma en transacción y ambiente por plataforma en `server/internal/app/platform_credentials.go`
-- [ ] T021 [US2] Alta con `app_shop_id` generado, `EnlaceDeAutorizacion`, `EstadoDeAutorizacion` en `server/internal/app/menus_de_plataforma.go`; estado de autorización en `ListarConexiones`
-- [ ] T021b [US2] Test de handler de las rutas de autorización: permiso `platforms.configure`, 422 para una tienda de Uber, 409 sin credenciales, en `server/internal/httpapi/didi_authorization_test.go`
-- [ ] T022 [US2] Rutas `POST …/connections/{id}/authorization-link` y `GET …/authorization` en `server/internal/httpapi/handlers_menus_plataforma.go` y `router.go`
+- [x] T019 [US2] Test de integración: guardar credenciales de DiDi guarda también la llave de firma en la misma transacción; el mismo secreto no rota; un secreto nuevo deja el anterior de secundaria; alta de tienda de DiDi genera `app_shop_id`; enlace y estado bajo `inTheThreeCases`, en `server/internal/integration/didi_conexion_test.go`
+- [x] T020 [US2] `Save` de DiDi con llave de firma en transacción y ambiente por plataforma en `server/internal/app/platform_credentials.go`
+- [x] T021 [US2] Alta con `app_shop_id` generado, `EnlaceDeAutorizacion`, `EstadoDeAutorizacion` en `server/internal/app/menus_de_plataforma.go`; estado de autorización en `ListarConexiones`
+- [x] T021b [US2] Test de servicio de autorización: Uber no se liga con enlace (422), sin credenciales (409), enlace con el app_shop_id, en `server/internal/integration/didi_conexion_test.go`; el permiso lo cubre el test de rutas existente
+- [x] T022 [US2] Rutas `POST …/connections/{id}/authorization-link` y `GET …/authorization` en `server/internal/httpapi/handlers_menus_plataforma.go` y `router.go`
 - [ ] T023 [P] [US2] Tests de pantalla (ayuda de DiDi sin «uber», rótulos App ID/App Secret, alta de DiDi sin elegir tienda, fila de tienda: autorizar / ya autoricé / fallo / ligada / vencida, llave solo en rotación) en `web/src/features/admin/PlataformasPage.test.tsx`
 - [ ] T024 [US2] API y pantalla en `web/src/api/plataformas.ts` y `web/src/features/admin/PlataformasPage.tsx`
 
@@ -55,14 +55,14 @@ description: "Tareas del conector de DiDi Food"
 
 **Independent Test**: `orderNew` + `orderCancel` → pedido del POS cancelado con «Cancelado en DiDi»; cancelación antes del pedido → no se confirma.
 
-- [ ] T025 [US3] Tests de integración: pendiente → cancelado; desconocido → fila cancelada y el `orderNew` tardío no confirma ni crea pedido; aceptado → pedido del POS cancelado con devolución por método; entregado → intacto con aviso procesado, en `server/internal/integration/didi_pedidos_test.go`
-- [ ] T026 [US3] `orderCancel` en `server/internal/app/pedidos_de_didi.go` usando `OrdersService.CancelarConDevolucion`
-- [ ] T027 [US3] (test en T003 y T007) Rechazo desde la tableta manda `reason_id` de DiDi (`didiClient.RechazarPedido`) en `server/cmd/api/main.go`
+- [x] T025 [US3] Tests de integración: pendiente → cancelado; desconocido → fila cancelada y el `orderNew` tardío no confirma ni crea pedido; aceptado → pedido del POS cancelado con devolución por método; entregado → intacto con aviso procesado, en `server/internal/integration/didi_pedidos_test.go`
+- [x] T026 [US3] `orderCancel` en `server/internal/app/pedidos_de_didi.go` usando `OrdersService.CancelarConDevolucion`
+- [x] T027 [US3] (test en T003 y T007) Rechazo desde la tableta manda `reason_id` de DiDi (`didiClient.RechazarPedido`) en `server/cmd/api/main.go`
 
 ## Phase 6: User Story 4 — avisos guardados sin procesar (P3)
 
-- [ ] T028 [US4] Test: `orderRefundApply`, `orderFinish` y tipo inventado se guardan crudos con desenlace `ignorado` y responden `errno 0`, en `server/internal/integration/didi_pedidos_test.go`
-- [ ] T029 [US4] Rama por omisión en `server/internal/app/pedidos_de_didi.go`
+- [x] T028 [US4] Test: `orderRefundApply`, `orderFinish` y tipo inventado se guardan crudos con desenlace `ignorado` y responden `errno 0`, en `server/internal/integration/didi_pedidos_test.go`
+- [x] T029 [US4] Rama por omisión en `server/internal/app/pedidos_de_didi.go`
 
 ## Phase 7: Polish
 

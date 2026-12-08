@@ -3,6 +3,7 @@ package domain
 import (
 	"bytes"
 	"crypto/md5" //nolint:gosec // la firma la fija DiDi (MD5 del cuerpo + secreto); no es una elección nuestra
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -210,4 +211,18 @@ func DiDiCancelReason(platformCode string) int {
 	default:
 		return 1080
 	}
+}
+
+// DiDiPlatformName es como se llama DiDi en `delivery_platforms` (semilla 0010). Es la llave con la
+// que se encuentra su fábrica de cliente y su regla de dinero.
+const DiDiPlatformName = "Didi"
+
+// NewDiDiShopID genera el app_shop_id de una tienda nueva: «egb» + 24 hex (96 bits aleatorios). DiDi
+// acepta letras y números sin espacios. Es lo único que identifica la tienda en un aviso antes de
+// verificar la firma, así que no se deriva de nada adivinable (ni el id de la conexión ni la empresa).
+func NewDiDiShopID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:]) // desde Go 1.24 no devuelve error: si la fuente falla, el proceso se detiene
+
+	return "egb" + hex.EncodeToString(b[:])
 }

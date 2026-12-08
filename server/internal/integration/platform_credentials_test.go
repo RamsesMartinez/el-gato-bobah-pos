@@ -59,7 +59,7 @@ func testCredentialsService(t *testing.T, st *store.Store, cif app.Cipher, rejec
 	t.Helper()
 	var built atomic.Int32
 	return app.NewPlatformCredentialsService(st, cif,
-		map[string]app.PlatformClientFactory{"Uber Eats": fakeFactory(&built, rejection)}, "sandbox"), &built
+		map[string]app.PlatformClientFactory{"Uber Eats": fakeFactory(&built, rejection)}, map[string]string{"Uber Eats": "sandbox"}), &built
 }
 
 const (
