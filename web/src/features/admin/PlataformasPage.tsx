@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, HStack, IconButton, Input, Text, VStack } from '@chakra-ui/react';
-import { LuCircleHelp, LuKeyRound, LuLink2, LuPlug, LuPlus, LuTrash2 } from 'react-icons/lu';
+import { LuCircleHelp, LuExternalLink, LuKeyRound, LuLink2, LuPlug, LuPlus, LuRefreshCw, LuTrash2 } from 'react-icons/lu';
 import { useNavigate } from 'react-router';
 import { Page } from '../../components/Page';
 import { Picker, type PickerOption } from '../../components/Picker';
 import {
   borrarConexion,
   crearConexion,
+  createAuthorizationLink,
+  isDiDi,
+  getAuthorizationState,
   getCredentialsState,
   estadoDeLlave,
   saveCredentials,
@@ -17,6 +20,7 @@ import {
   tiendasDisponibles,
   type ConexionDePlataforma,
   type CredentialsState,
+  type AuthorizationState,
   type EstadoDeLlave,
   type TiendaDePlataforma,
 } from '../../api/plataformas';
@@ -26,6 +30,7 @@ import { useMenu } from '../../hooks/useMenu';
 import { ApiError } from '../../api/client';
 import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
+import { formatExpiryDay } from '../../utils/horaDelNegocio';
 
 /**
  * Las tiendas conectadas: alta, baja y el acceso a lo demás.
@@ -73,15 +78,20 @@ function Alta({ onListo }: { onListo: () => void }) {
   // seguidas puede hacer que la primera respuesta llegue al final y deje en pantalla las tiendas de
   // la otra app, con sus nombres, listas para conectarse a la equivocada.
   const pedidoPara = useRef('');
+  // DiDi no se elige de una lista: el sistema le pone su identificador y la tienda se autoriza en
+  // DiDi después, desde «Tus tiendas».
+  const didi = isDiDi(plataformas.find((p) => p.value === platformId)?.label ?? '');
   const elegirPlataforma = (id: string) => {
     setPlatformId(id);
     setStoreId('');
+    setLabel('');
+    setError(null);
     setManual(false);
     setTiendas(null);
     setFallaTiendas(false);
     setNoAccess(false);
     pedidoPara.current = id;
-    if (!id) return;
+    if (!id || isDiDi(plataformas.find((p) => p.value === id)?.label ?? '')) return;
     tiendasDisponibles(Number(id))
       .then((s) => {
         if (pedidoPara.current === id) setTiendas(s);
@@ -100,13 +110,13 @@ function Alta({ onListo }: { onListo: () => void }) {
     setGuardando(true);
     setError(null);
     try {
-      await crearConexion({ platformId: Number(platformId), externalStoreId: storeId.trim(), label: label.trim() });
+      await crearConexion({ platformId: Number(platformId), externalStoreId: didi ? '' : storeId.trim(), label: label.trim() });
       setPlatformId('');
       setStoreId('');
       setLabel('');
       onListo();
     } catch {
-      setError('No se pudo dar de alta. Revisa que la tienda no esté registrada ya.');
+      setError(didi ? 'No se pudo dar de alta. Intenta de nuevo en un momento.' : 'No se pudo dar de alta. Revisa que la tienda no esté registrada ya.');
     } finally {
       setGuardando(false);
     }
@@ -126,7 +136,12 @@ function Alta({ onListo }: { onListo: () => void }) {
           title="Plataforma de reparto"
           size="lg"
         />
-        {platformId && (
+        {platformId && didi && (
+          <Text fontSize="sm" color="fg.muted">
+            Después de conectarla, autoriza la tienda en DiDi desde «Tus tiendas».
+          </Text>
+        )}
+        {platformId && !didi && (
           <VStack align="stretch" gap={1}>
             <Text fontSize="sm" color="fg.muted">
               ¿Cuál de tus tiendas?
@@ -204,7 +219,7 @@ function Alta({ onListo }: { onListo: () => void }) {
           minH="44px"
           onClick={guardar}
           loading={guardando}
-          disabled={!platformId || !storeId.trim() || !label.trim() || yaConectada}
+          disabled={!platformId || (!didi && !storeId.trim()) || !label.trim() || yaConectada}
           alignSelf="flex-start"
         >
           <LuPlus /> Conectar
@@ -226,7 +241,7 @@ function Alta({ onListo }: { onListo: () => void }) {
  * EL SECRETO NO VUELVE A LA PANTALLA: el servidor solo dice cuál app (el Client ID no es secreto) y
  * si se puede usar. Con él se aceptan pedidos a nombre del negocio.
  */
-function PlatformConnection({ platformId, platformName }: { platformId: number; platformName: string }) {
+function PlatformConnection({ platformId, platformName, onSaved }: { platformId: number; platformName: string; onSaved?: () => void }) {
   const [estado, setEstado] = useState<CredentialsState | null>(null);
   const [editando, setEditando] = useState(false);
   const [clientId, setClientId] = useState('');
@@ -242,8 +257,29 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
   }, [platformId]);
   useEffect(cargar, [cargar]);
 
-  // Con el nombre en inglés al lado: es lo que se lee en el tablero de la plataforma.
-  const app = estado?.environment === 'sandbox' ? 'Pruebas (Testing)' : 'Producción (Production)';
+  // Cada plataforma nombra sus credenciales a su manera; se muestran como las escribe su portal.
+  const didi = isDiDi(platformName);
+  const idLabel = didi ? 'App ID' : 'Client ID';
+  const secretLabel = didi ? 'App Secret' : 'Client Secret';
+  // Con el nombre que se lee en el portal de la plataforma.
+  const app = didi
+    ? estado?.environment === 'sandbox' ? 'de prueba («Prueba»)' : 'real («En directo»)'
+    : estado?.environment === 'sandbox' ? 'Pruebas (Testing)' : 'Producción (Production)';
+  const steps = didi
+    ? [
+        'Entra a developer.didi-food.com con la cuenta de desarrollador del negocio.',
+        `Abre «Administración de aplicaciones» y elige tu app ${app}.`,
+        'Copia el App ID y pégalo en su campo.',
+        'Copia el App Secret y pégalo en su campo.',
+        'Después conecta tu tienda abajo y autorízala en DiDi.',
+      ]
+    : [
+        'Entra a developer.uber.com con la cuenta del negocio.',
+        `Abre tu app de la suite Eats Marketplace de tipo ${app}.`,
+        'Revisa que tenga activados los permisos eats.store y eats.order.',
+        'Copia el Client ID y pégalo en su campo.',
+        'Copia el Client Secret. Solo se muestra al generarlo: si no lo guardaste, genera uno nuevo.',
+      ];
 
   const cerrar = () => {
     setClientId('');
@@ -259,9 +295,11 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
       await saveCredentials(platformId, { clientId, clientSecret: secreto });
       cerrar();
       cargar();
+      // Las tiendas dependen de la conexión: la de DiDi esconde sus pasos mientras falte.
+      onSaved?.();
     } catch (e) {
       // Lo tecleado SE QUEDA: corregir un campo no debe obligar a volver a copiar los dos.
-      setError(rejectionMessage(e, platformName, app));
+      setError(rejectionMessage(e, platformName, app, idLabel, secretLabel));
     } finally {
       setGuardando(false);
     }
@@ -274,7 +312,7 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
     ? 'Falta conectar'
     : estado.needsRecapture
       ? 'Las credenciales guardadas no sirven en este sistema · vuelve a capturarlas'
-      : `Conectada · Client ID termina en ${(estado.clientId ?? '').slice(-4)}`;
+      : `Conectada · ${idLabel} termina en ${(estado.clientId ?? '').slice(-4)}`;
   const action = !estado.configured ? `Conectar con ${platformName}` : estado.needsRecapture ? 'Volver a capturar' : 'Cambiar credenciales';
 
   return (
@@ -302,22 +340,24 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
         <VStack align="stretch" gap={2} mt={2}>
           {/* Etiqueta a la vista y no solo placeholder: al pegar, el placeholder desaparece y ya no
               se sabe cuál campo es cuál. Los nombres van en inglés porque así los muestra el tablero. */}
-          <Text fontSize="sm" color="fg.muted">Client ID</Text>
+          <Text fontSize="sm" color="fg.muted">{idLabel}</Text>
           <Input
             autoComplete="off"
             spellCheck={false}
-            aria-label={`Client ID de ${platformName}`}
-            placeholder="Client ID"
+            aria-label={`${idLabel} de ${platformName}`}
+            placeholder={idLabel}
+            // El App ID de DiDi es un número de 19 dígitos: teclado numérico en la tableta.
+            inputMode={didi ? 'numeric' : undefined}
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
             minH="44px"
           />
-          <Text fontSize="sm" color="fg.muted">Client Secret</Text>
+          <Text fontSize="sm" color="fg.muted">{secretLabel}</Text>
           <Input
             type="password"
             autoComplete="off"
-            aria-label={`Client Secret de ${platformName}`}
-            placeholder="Client Secret"
+            aria-label={`${secretLabel} de ${platformName}`}
+            placeholder={secretLabel}
             value={secreto}
             onChange={(e) => setSecreto(e.target.value)}
             minH="44px"
@@ -347,11 +387,11 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
                 Necesitas una app de desarrollador de {platformName} registrada para tu negocio. Si no la
                 tienes, pídesela a quien te instaló el sistema.
               </Text>
-              <Text>1. Entra a developer.uber.com con la cuenta del negocio.</Text>
-              <Text>2. Abre tu app de la suite Eats Marketplace de tipo {app}.</Text>
-              <Text>3. Revisa que tenga activados los permisos eats.store y eats.order.</Text>
-              <Text>4. Copia el Client ID y pégalo en su campo.</Text>
-              <Text>5. Copia el Client Secret. Solo se muestra al generarlo: si no lo guardaste, genera uno nuevo.</Text>
+              {steps.map((step, i) => (
+                <Text key={step}>
+                  {i + 1}. {step}
+                </Text>
+              ))}
             </VStack>
           </DialogBody>
           <DialogFooter>
@@ -366,10 +406,10 @@ function PlatformConnection({ platformId, platformName }: { platformId: number; 
 }
 
 /** Qué corregir, en palabras de quien opera. Cada rechazo de la plataforma pide algo distinto. */
-function rejectionMessage(e: unknown, platform: string, appKind: string): string {
+function rejectionMessage(e: unknown, platform: string, appKind: string, idLabel: string, secretLabel: string): string {
   switch (e instanceof ApiError ? e.code : '') {
     case 'PLATFORM_CREDENTIALS_REJECTED':
-      return `${platform} no reconoce ese Client ID y Client Secret. Revisa que estén completos y que sean de la app de ${appKind}.`;
+      return `${platform} no reconoce ese ${idLabel} y ${secretLabel}. Revisa que estén completos y que sean de la app de ${appKind}.`;
     case 'PLATFORM_CREDENTIALS_MISSING_SCOPES':
       return `La app de ${platform} no tiene permiso para leer el menú y recibir pedidos. Pide ese acceso en el tablero de ${platform}.`;
     case 'PLATFORM_UNAVAILABLE':
@@ -377,7 +417,7 @@ function rejectionMessage(e: unknown, platform: string, appKind: string): string
     case 'KEY_SERVICE_UNAVAILABLE':
       return 'El servicio de seguridad no respondió. No se guardó nada; intenta de nuevo en unos minutos.';
     case 'VALIDATION':
-      return 'Revisa que pegaste el Client ID y el Client Secret completos, cada uno en su campo.';
+      return `Revisa que pegaste el ${idLabel} y el ${secretLabel} completos, cada uno en su campo.`;
     case 'TOO_MANY_REQUESTS':
       return 'Demasiados intentos seguidos. Espera un minuto y vuelve a intentar.';
     default:
@@ -396,7 +436,7 @@ function rejectionMessage(e: unknown, platform: string, appKind: string): string
  * nace vacío al cambiarla. Con esa llave se meten pedidos a la cocina, y lo que se relee desde la
  * tableta se filtra por una foto.
  */
-function LlaveDePedidos({ platformId, platformName }: { platformId: number; platformName: string }) {
+function LlaveDePedidos({ platformId, platformName, rotationOnly = false }: { platformId: number; platformName: string; rotationOnly?: boolean }) {
   const [estado, setEstado] = useState<EstadoDeLlave | null>(null);
   const [editando, setEditando] = useState(false);
   const [llave, setLlave] = useState('');
@@ -437,43 +477,52 @@ function LlaveDePedidos({ platformId, platformName }: { platformId: number; plat
   };
 
   if (estado === null) return null;
+  // En DiDi la llave ES el secreto de la app y se guarda con él: esta fila solo aparece a media
+  // rotación, para retirar el secreto anterior.
+  if (rotationOnly && !estado.rotating) return null;
 
   return (
     <Box borderBottomWidth="1px" py={3}>
       <HStack justify="space-between" wrap="wrap" gap={2}>
         <HStack gap={1}>
-          <Text fontWeight="semibold">Pedidos de {platformName}</Text>
+          <Text fontWeight="semibold">{rotationOnly ? `App Secret anterior de ${platformName}` : `Pedidos de ${platformName}`}</Text>
           <Text color={estado.configured && !estado.needsRecapture ? 'fg.muted' : 'orange.600'}>
             ·{' '}
-            {!estado.configured
-              ? 'Falta la llave para recibir pedidos'
-              : estado.needsRecapture
-                ? 'Hay que volver a poner la llave'
-                : 'Recibe pedidos'}
+            {rotationOnly
+              ? 'sigue activo'
+              : !estado.configured
+                ? 'Falta la llave para recibir pedidos'
+                : estado.needsRecapture
+                  ? 'Hay que volver a poner la llave'
+                  : 'Recibe pedidos'}
           </Text>
-          <IconButton aria-label="Dónde encontrar la llave" size="sm" minH="44px" minW="44px" variant="ghost"
-            onClick={() => setAyuda(true)}>
-            <LuCircleHelp />
-          </IconButton>
+          {!rotationOnly && (
+            <IconButton aria-label="Dónde encontrar la llave" size="sm" minH="44px" minW="44px" variant="ghost"
+              onClick={() => setAyuda(true)}>
+              <LuCircleHelp />
+            </IconButton>
+          )}
         </HStack>
-        {!editando && canEdit && (
+        {!editando && canEdit && !rotationOnly && (
           <Button minH="44px" variant="outline" onClick={() => setEditando(true)}>
             <LuKeyRound /> {estado.configured ? 'Cambiar la llave' : 'Poner la llave'}
           </Button>
         )}
       </HStack>
 
-      {!canEdit && (!estado.configured || estado.needsRecapture) && (
+      {!canEdit && !rotationOnly && (!estado.configured || estado.needsRecapture) && (
         <Text fontSize="sm" color="fg.muted" mt={1}>Pídele a quien tenga el acceso a las apps que la ponga.</Text>
       )}
 
       {estado.rotating && !editando && canEdit && (
         <HStack justify="space-between" wrap="wrap" gap={2} mt={2}>
           <Text fontSize="sm" color="fg.muted">
-            La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.
+            {rotationOnly
+              ? 'DiDi todavía puede mandar pedidos con el App Secret anterior. Retíralo cuando ya hayas cambiado el secreto en el portal de DiDi.'
+              : 'La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.'}
           </Text>
           <Button minH="44px" variant="ghost" onClick={retirar}>
-            Retirar la anterior
+            {rotationOnly ? 'Retirar el anterior' : 'Retirar la anterior'}
           </Button>
         </HStack>
       )}
@@ -534,17 +583,118 @@ function LlaveDePedidos({ platformId, platformName }: { platformId: number; plat
  * Una fila por app, no por tienda: las sucursales de una misma app comparten el acceso y la llave.
  * La llave de pedidos aparece solo con una tienda conectada: antes no hay pedidos que verificar.
  */
-function PlatformConnections({ apps, conexiones }: { apps: { id: number; name: string }[]; conexiones: ConexionDePlataforma[] }) {
+function PlatformConnections({ apps, conexiones, onSaved, refreshKey }: { apps: { id: number; name: string }[]; conexiones: ConexionDePlataforma[]; onSaved: () => void; refreshKey: number }) {
   const withStore = new Set(conexiones.map((c) => c.platformId));
   return (
     <VStack align="stretch" gap={0}>
       <Text fontWeight="bold">Conexión con las plataformas</Text>
       {apps.map((a) => (
         <Box key={a.id}>
-          <PlatformConnection platformId={a.id} platformName={a.name} />
-          {withStore.has(a.id) && <LlaveDePedidos platformId={a.id} platformName={a.name} />}
+          <PlatformConnection platformId={a.id} platformName={a.name} onSaved={onSaved} />
+          {withStore.has(a.id) && (
+            // `vuelta` cambia al guardar credenciales: cambiar el secreto de DiDi abre una rotación
+            // que esta fila tiene que mostrar sin recargar.
+            <LlaveDePedidos key={refreshKey} platformId={a.id} platformName={a.name} rotationOnly={isDiDi(a.name)} />
+          )}
         </Box>
       ))}
+    </VStack>
+  );
+}
+
+/**
+ * La tienda de DiDi se liga con un enlace de DiDi que abre su gerente (spec 105). Mientras no esté
+ * ligada, la fila ofrece solo los dos pasos —autorizar y comprobar—; ligada, dice hasta cuándo
+ * dura el acceso y ofrece emparejar como cualquier tienda.
+ *
+ * El enlace se pide al saber que falta autorizar, no al tocar: abrir una pestaña después de esperar
+ * una respuesta lo bloquea el navegador como ventana emergente.
+ */
+function DiDiAuthorization({ connectionId, conectada, onMatch }: { connectionId: number; conectada: boolean; onMatch: () => void }) {
+  const [estado, setEstado] = useState<AuthorizationState | 'error' | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const expired = estado !== null && estado !== 'error' && estado.linked && !!estado.expiresAt && new Date(estado.expiresAt) <= new Date();
+  const linked = estado !== null && estado !== 'error' && estado.linked && !expired;
+
+  // La consulta más reciente es la que manda: una respuesta tardía de la consulta inicial no regresa
+  // a «Falta autorizar» una tienda que «Ya autoricé» acaba de ver ligada.
+  const requestSeq = useRef(0);
+  useEffect(() => {
+    if (!conectada) return;
+    const requestId = ++requestSeq.current;
+    getAuthorizationState(connectionId)
+      .then((e) => { if (requestSeq.current === requestId) setEstado(e); })
+      .catch(() => { if (requestSeq.current === requestId) setEstado('error'); });
+  }, [connectionId, conectada]);
+
+  // El enlace se pide UNA vez por tienda sin autorizar (cuenta contra un límite por hora); si falla,
+  // «Ya autoricé» lo vuelve a intentar.
+  const [linkAttempt, setLinkAttempt] = useState(0);
+  const needsAuthorization = conectada && estado !== null && !linked;
+  useEffect(() => {
+    if (!needsAuthorization) return;
+    let active = true;
+    createAuthorizationLink(connectionId)
+      .then((u) => { if (active) setLink(u); })
+      .catch(() => { if (active) setNotice('No se pudo preparar el enlace de DiDi. Toca «Ya autoricé» para reintentar.'); });
+    return () => { active = false; };
+  }, [connectionId, needsAuthorization, linkAttempt]);
+
+  const check = async () => {
+    setChecking(true);
+    setNotice(null);
+    if (!link) setLinkAttempt((n) => n + 1);
+    const requestId = ++requestSeq.current;
+    try {
+      const e = await getAuthorizationState(connectionId);
+      if (requestSeq.current !== requestId) return;
+      setEstado(e);
+      if (!e.linked) setNotice('DiDi todavía no confirma la autorización. Termina el paso en DiDi y vuelve a intentar en medio minuto.');
+    } catch {
+      setEstado('error');
+      setNotice('No se pudo consultar a DiDi. Intenta de nuevo en un momento.');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  if (!conectada) {
+    return <Text fontSize="sm" color="orange.600">Falta conectar con DiDi</Text>;
+  }
+  if (estado === null) {
+    return <Text fontSize="sm" color="fg.muted">Consultando DiDi…</Text>;
+  }
+  if (linked) {
+    return (
+      <HStack gap={2} wrap="wrap">
+        <Text fontSize="sm" color="fg.muted">
+          Ligada{estado.expiresAt ? ` · el acceso vence el ${formatExpiryDay(estado.expiresAt)}` : ''}
+        </Text>
+        <Button minH="44px" variant="outline" onClick={onMatch}>
+          <LuLink2 /> Emparejar
+        </Button>
+      </HStack>
+    );
+  }
+  return (
+    <VStack align="end" gap={1}>
+      <Text fontSize="sm" color="orange.600">
+        {expired ? 'El acceso venció · autoriza de nuevo' : estado === 'error' ? 'No se pudo consultar a DiDi' : 'Falta autorizar en DiDi'}
+      </Text>
+      <HStack gap={2} wrap="wrap" justify="end">
+        <Button asChild minH="44px" disabled={!link}>
+          <a href={link ?? undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!link}>
+            <LuExternalLink /> Autorizar en DiDi
+          </a>
+        </Button>
+        <Button minH="44px" variant="outline" onClick={check} loading={checking} loadingText="Comprobando…">
+          <LuRefreshCw /> Ya autoricé
+        </Button>
+      </HStack>
+      {notice && <Text fontSize="sm" color="fg.muted" textAlign="end">{notice}</Text>}
     </VStack>
   );
 }
@@ -565,6 +715,11 @@ export function PlataformasPage() {
   }, []);
 
   useEffect(cargar, [cargar]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const afterSave = () => {
+    setRefreshKey((n) => n + 1);
+    cargar();
+  };
 
   // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
   // de confirmar: son decisiones manuales de una sesión completa y no se reconstruyen.
@@ -590,7 +745,7 @@ export function PlataformasPage() {
         {/* PRIMERO LA CONEXIÓN, DESPUÉS LA TIENDA: sin ella no hay lista de tiendas que elegir ni
             menú que comparar. Mientras falte, va arriba de todo; ya hecha, baja: se configura una
             vez y la tarea diaria es la comparación de menú. */}
-        {missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} />}
+        {missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onSaved={afterSave} refreshKey={refreshKey} />}
 
         {conexiones.length > 0 && <MenuDePlataformaPage />}
 
@@ -604,16 +759,24 @@ export function PlataformasPage() {
               <Text fontWeight="semibold">
                 {c.platformName} · {c.label}
               </Text>
-              <Text fontSize="sm" color="fg.muted">
-                {c.credentialsConfigured ? 'Conectada' : `Falta conectar con ${c.platformName}`}
-              </Text>
+              {!isDiDi(c.platformName) && (
+                <Text fontSize="sm" color="fg.muted">
+                  {c.credentialsConfigured ? 'Conectada' : `Falta conectar con ${c.platformName}`}
+                </Text>
+              )}
             </VStack>
             <HStack gap={2}>
-              <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/${c.id}/emparejar`)}>
-                <LuLink2 /> Emparejar
-              </Button>
+              {isDiDi(c.platformName) ? (
+                <DiDiAuthorization connectionId={c.id} conectada={c.credentialsConfigured}
+                  onMatch={() => navegar(`/plataformas/${c.id}/emparejar`)} />
+              ) : (
+                <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/${c.id}/emparejar`)}>
+                  <LuLink2 /> Emparejar
+                </Button>
+              )}
               <Button
                 minH="44px"
+                ml={4}
                 variant="ghost"
                 colorPalette="red"
                 aria-label={`Desconectar ${c.platformName} ${c.label}`}
@@ -625,7 +788,7 @@ export function PlataformasPage() {
           </HStack>
         ))}
 
-        {!missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} />}
+        {!missingConnection && <PlatformConnections apps={apps} conexiones={conexiones} onSaved={afterSave} refreshKey={refreshKey} />}
 
         {porBorrar && (
           <Box borderWidth="1px" borderColor="border.error" borderRadius="md" p={4}>

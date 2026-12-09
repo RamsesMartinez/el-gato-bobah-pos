@@ -12,7 +12,7 @@ import { useSessionStore } from '../../stores/session';
 
 vi.mock('../../api/plataformas', async () => {
   const real = await vi.importActual<typeof api>('../../api/plataformas');
-  return { ...real, listarConexiones: vi.fn(), crearConexion: vi.fn(), parejasDeLaConexion: vi.fn(), borrarConexion: vi.fn(), diferencias: vi.fn(), tiendasDisponibles: vi.fn(), estadoDeLlave: vi.fn(), guardarLlave: vi.fn(), retirarLlaveAnterior: vi.fn(), getCredentialsState: vi.fn(), saveCredentials: vi.fn() };
+  return { ...real, listarConexiones: vi.fn(), crearConexion: vi.fn(), parejasDeLaConexion: vi.fn(), borrarConexion: vi.fn(), diferencias: vi.fn(), tiendasDisponibles: vi.fn(), createAuthorizationLink: vi.fn(), getAuthorizationState: vi.fn(), estadoDeLlave: vi.fn(), guardarLlave: vi.fn(), retirarLlaveAnterior: vi.fn(), getCredentialsState: vi.fn(), saveCredentials: vi.fn() };
 });
 vi.mock('../../hooks/useMenu');
 
@@ -51,6 +51,7 @@ beforeEach(() => {
       platforms: [
         { id: 5, name: 'Didi', markupPct: '35' },
         { id: 6, name: 'Uber Eats', markupPct: '35' },
+        { id: 7, name: 'Rappi', markupPct: '35' },
         { id: 8, name: 'Propio', markupPct: '0' },
       ],
     },
@@ -123,20 +124,21 @@ describe('PlataformasPage', () => {
             responderUber = res;
           })
         : Promise.resolve([
-            { externalStoreId: 'didi-1', name: 'Bobah en Didi', city: 'Monterrey', posConnected: false, alreadyAdded: false },
+            { externalStoreId: 'rappi-1', name: 'Bobah en Rappi', city: 'Monterrey', posConnected: false, alreadyAdded: false },
           ]),
     );
     montar();
     await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
     await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Didi' }));
+    // DiDi no tiene lista (su tienda se autoriza con enlace): la otra app con lista es Rappi.
+    await userEvent.click(await screen.findByRole('button', { name: 'Rappi' }));
     await screen.findByRole('button', { name: /Elige tu tienda/ });
     responderUber([
       { externalStoreId: 'uber-1', name: 'Bobah en Uber', city: 'Monterrey', posConnected: false, alreadyAdded: false },
     ]);
     await userEvent.click(screen.getByRole('button', { name: /Elige tu tienda/ }));
-    expect(await screen.findByText('Bobah en Didi — Monterrey')).toBeInTheDocument();
+    expect(await screen.findByText('Bobah en Rappi — Monterrey')).toBeInTheDocument();
     expect(screen.queryByText('Bobah en Uber — Monterrey')).not.toBeInTheDocument();
   });
 
@@ -432,5 +434,153 @@ describe('Acceso a la app de la plataforma', () => {
     expect(await screen.findByText('Pedidos de Uber Eats')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Cambiar la llave|Poner la llave/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retirar la anterior/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('DiDi (spec 105)', () => {
+  const didiConnected = { available: true, environment: 'sandbox' as const, configured: true, needsRecapture: false, clientId: '5764607636157235207', keyFromCredentials: true };
+  const didiStore = {
+    id: 9, platformId: 5, platformName: 'Didi', externalStoreId: 'egb0123456789abcdef01234567',
+    label: 'DiDi Centro', active: true, credentialsConfigured: true, lastRead: null,
+  };
+  beforeEach(() => {
+    vi.mocked(api.getCredentialsState).mockImplementation(async (id: number) =>
+      id === 5
+        ? { available: true, environment: 'sandbox', configured: false, needsRecapture: false, keyFromCredentials: true }
+        : { available: false, configured: false, needsRecapture: false },
+    );
+    vi.mocked(api.createAuthorizationLink).mockResolvedValue('https://didi-food.com/es-MX/store/ui-sdk/authorization?appShopId=x');
+    vi.mocked(api.getAuthorizationState).mockResolvedValue({ linked: false });
+  });
+
+  // La ayuda se escribió primero para Uber. Con el mismo componente, DiDi mostraría los pasos de
+  // Uber: quien la abre buscaría permisos que DiDi no tiene.
+  it('pide App ID y App Secret, y su ayuda no habla de Uber', async () => {
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Conectar con Didi/ }));
+    expect(screen.getByLabelText('App ID de Didi')).toBeInTheDocument();
+    expect(screen.getByLabelText('App Secret de Didi')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Dónde encontrar las credenciales de Didi/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toMatch(/developer\.didi-food\.com/);
+    expect(dialog.textContent).toMatch(/app de prueba/);
+    expect(dialog.textContent?.toLowerCase()).not.toMatch(/uber|eats/);
+  });
+
+  it('da de alta la tienda sin pedir cuál: el sistema le pone su identificador', async () => {
+    vi.mocked(api.crearConexion).mockResolvedValue({ id: 9 });
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Didi' }));
+    expect(await screen.findByText(/autoriza la tienda en DiDi desde «Tus tiendas»/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Elige tu tienda/ })).not.toBeInTheDocument();
+    expect(api.tiendasDisponibles).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByPlaceholderText('Sucursal Centro'), 'DiDi Centro');
+    await userEvent.click(screen.getByRole('button', { name: /Conectar$/ }));
+    expect(api.crearConexion).toHaveBeenCalledWith({ platformId: 5, externalStoreId: '', label: 'DiDi Centro' });
+  });
+
+  it('sin autorizar ofrece solo autorizar y comprobar, y dice si DiDi aún no confirma', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    montar();
+    expect(await screen.findByText('Falta autorizar en DiDi')).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: /Autorizar en DiDi/ });
+    await vi.waitFor(() => expect(link).toHaveAttribute('href', 'https://didi-food.com/es-MX/store/ui-sdk/authorization?appShopId=x'));
+    expect(link).toHaveAttribute('target', '_blank');
+    // Sin token no hay menú que emparejar: el botón no compite por el dedo con los dos pasos.
+    expect(screen.queryByRole('button', { name: /Emparejar/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
+    expect(await screen.findByText(/DiDi todavía no confirma la autorización/)).toBeInTheDocument();
+
+    vi.mocked(api.getAuthorizationState).mockResolvedValue({ linked: true, expiresAt: '2099-01-07T18:00:00Z' });
+    await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
+    expect(await screen.findByText(/Ligada · el acceso vence el 7 ene 2099/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Emparejar/ })).toBeInTheDocument();
+  });
+
+  // El enlace cuenta contra un límite por hora: se pide una vez por tienda, no en cada consulta.
+  it('pide el enlace una sola vez, y lo reintenta solo si falló', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    montar();
+    await screen.findByRole('link', { name: /Autorizar en DiDi/ });
+    await vi.waitFor(() => expect(api.createAuthorizationLink).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Ya autoricé/ }));
+    await screen.findByText(/DiDi todavía no confirma/);
+    expect(api.createAuthorizationLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el enlace falla, «Ya autoricé» lo vuelve a pedir', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    vi.mocked(api.createAuthorizationLink).mockRejectedValueOnce(new Error('429'));
+    montar();
+    expect(await screen.findByText(/No se pudo preparar el enlace de DiDi/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
+    await vi.waitFor(() => expect(api.createAuthorizationLink).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: /Autorizar en DiDi/ })).toHaveAttribute('href', 'https://didi-food.com/es-MX/store/ui-sdk/authorization?appShopId=x'));
+  });
+
+  // Capturar las credenciales tiene que mostrar los pasos de la tienda sin recargar.
+  it('al guardar las credenciales de DiDi, la tienda ofrece autorizarla sin recargar', async () => {
+    let guardado = false;
+    vi.mocked(api.saveCredentials).mockImplementation(async () => { guardado = true; });
+    vi.mocked(api.listarConexiones).mockImplementation(async () => [{ ...didiStore, credentialsConfigured: guardado }]);
+    montar();
+    expect(await screen.findByText('Falta conectar con DiDi')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Conectar con Didi/ }));
+    await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
+    await userEvent.type(screen.getByLabelText('App Secret de Didi'), 'secreto-de-prueba-0123456789');
+    await userEvent.click(screen.getByRole('button', { name: /Comprobar y guardar/ }));
+    expect(await screen.findByText('Falta autorizar en DiDi')).toBeInTheDocument();
+  });
+
+  // Cambiar el secreto abre una rotación: la fila para retirar el anterior sale sin recargar.
+  it('al cambiar el App Secret aparece el anterior para retirarlo, sin recargar', async () => {
+    vi.mocked(api.getCredentialsState).mockImplementation(async (id: number) =>
+      id === 5 ? didiConnected : { available: false, configured: false, needsRecapture: false });
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    let rotating = false;
+    vi.mocked(api.saveCredentials).mockImplementation(async () => { rotating = true; });
+    vi.mocked(api.estadoDeLlave).mockImplementation(async () => ({ configured: true, rotating: rotating }));
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Cambiar credenciales/ }));
+    await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
+    await userEvent.type(screen.getByLabelText('App Secret de Didi'), 'otro-secreto-de-prueba-0123');
+    await userEvent.click(screen.getByRole('button', { name: /Comprobar y guardar/ }));
+    expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
+  });
+
+  it('un acceso vencido no se ve como ligado', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    vi.mocked(api.getAuthorizationState).mockResolvedValue({ linked: true, expiresAt: '2020-01-01T00:00:00Z' });
+    montar();
+    expect(await screen.findByText(/El acceso venció · autoriza de nuevo/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Ligada/)).not.toBeInTheDocument();
+  });
+
+  // La llave de DiDi es el secreto de la app: pedirla aparte haría capturar dos veces lo mismo.
+  it('no pide la llave de pedidos aparte; solo ofrece retirar la anterior a media rotación', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
+    const { unmount } = montar();
+    await screen.findByText('DiDi Centro', { exact: false });
+    await vi.waitFor(() => expect(api.estadoDeLlave).toHaveBeenCalledWith(5));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/Pedidos de Didi|App Secret anterior/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Poner la llave|Cambiar la llave/ })).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
+    montar();
+    expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
+    expect(screen.getByText('App Secret anterior de Didi')).toBeInTheDocument();
+    // Su ayuda es la de la llave de webhooks de Uber: con DiDi no aplica.
+    expect(screen.queryByRole('button', { name: /Dónde encontrar la llave/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Poner la llave|Cambiar la llave/ })).not.toBeInTheDocument();
   });
 });

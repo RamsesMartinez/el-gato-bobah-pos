@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const getPlatformCredentialActor = `-- name: GetPlatformCredentialActor :one
+select pc.company_id, pc.updated_by, u.is_active
+  from platform_credentials pc
+  join delivery_platforms p on p.id = pc.delivery_platform_id
+  join users u on u.id = pc.updated_by
+ where p.name = $1
+`
+
+type GetPlatformCredentialActorRow struct {
+	CompanyID int64 `json:"company_id"`
+	UpdatedBy int64 `json:"updated_by"`
+	IsActive  bool  `json:"is_active"`
+}
+
+// Quién capturó las credenciales de la plataforma: es quien responde por los pedidos que se aceptan
+// solos (spec 105). Corre bajo RLS con la empresa del aviso ya fijada.
+func (q *Queries) GetPlatformCredentialActor(ctx context.Context, name string) (GetPlatformCredentialActorRow, error) {
+	row := q.db.QueryRow(ctx, getPlatformCredentialActor, name)
+	var i GetPlatformCredentialActorRow
+	err := row.Scan(&i.CompanyID, &i.UpdatedBy, &i.IsActive)
+	return i, err
+}
+
 const getPlatformCredentialByName = `-- name: GetPlatformCredentialByName :one
 select pc.company_id, pc.delivery_platform_id, pc.client_id, pc.client_secret_encrypted
   from platform_credentials pc

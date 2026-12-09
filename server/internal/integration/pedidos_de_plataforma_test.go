@@ -43,11 +43,11 @@ func (d *decisorFalso) TraerDetalleDePedido(ctx context.Context, liga string) ([
 	}
 	return d.detalle, nil
 }
-func (d *decisorFalso) AceptarPedido(ctx context.Context, pedidoID, ref string) error {
+func (d *decisorFalso) AceptarPedido(ctx context.Context, tienda, pedidoID, ref string) error {
 	d.decisiones.Add(1)
 	return d.niega
 }
-func (d *decisorFalso) RechazarPedido(ctx context.Context, pedidoID, motivo, expl string) error {
+func (d *decisorFalso) RechazarPedido(ctx context.Context, tienda, pedidoID, motivo, expl string) error {
 	d.decisiones.Add(1)
 	if d.durante != nil {
 		d.durante()

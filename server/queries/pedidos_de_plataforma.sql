@@ -157,7 +157,7 @@ select id, incoming_order_id, parent_line_id, external_item_id, external_name,
 -- name: GetIncomingOrder :one
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.state, o.service_type, o.customer_name, o.total,
-       o.order_id, o.decided_by, o.settled_at, o.deny_reason
+       o.order_id, o.decided_by, o.settled_at, o.deny_reason, c.external_store_id, o.raw_detail
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -264,3 +264,31 @@ values
   ($1, sqlc.arg(nombre_en_linea)::text,  'plataforma', $2, false, false, true, 400, false),
   ($1, sqlc.arg(nombre_efectivo)::text, 'plataforma', $2, true,  true,  true, 410, false)
 on conflict (company_id, name) do nothing;
+
+-- name: ReclaimWebhookEvent :one
+-- Volver a procesar un aviso que se reintenta. Solo si falló, o si quedó sin cerrar hace más de un
+-- minuto (el proceso murió a media llamada): uno sin cerrar más reciente lo está procesando otra
+-- petición AHORA, y reprocesarlo mandaría dos confirmaciones a la plataforma.
+--
+-- Sin fila = otro lo tiene o ya quedó bien: se confirma como repetido. Hasta la spec 105 un aviso
+-- fallido se confirmaba en el reintento sin reprocesarse, y el pedido se perdía con un 200.
+--
+-- Los tres campos juntos: el check `coherente` exige outcome y processed_at nulos a la vez.
+update platform_webhook_events
+   set outcome = null, processed_at = null, failure_kind = null
+ where id = $1
+   and (outcome = 'fallido'
+        or (outcome is null and received_at < now() - interval '60 seconds'))
+returning id;
+
+-- name: InsertCancelledIncomingOrder :one
+-- La cancelación llegó ANTES que el pedido (los avisos no traen orden garantizado). Se registra que
+-- el pedido existió y que la plataforma lo canceló, para que su aviso de pedido tardío choque con
+-- el único del folio y no se confirme ni entre a cocina.
+--
+-- `service_type` es not null y aquí no se conoce: va 'domicilio' fijo. Ninguna lectura debe tomar
+-- el tipo de servicio de una fila cancelada sin detalle (`raw_detail` nulo).
+insert into platform_incoming_orders (connection_id, external_order_id, service_type, state, settled_at)
+values ($1, $2, 'domicilio', 'cancelado', now())
+on conflict (company_id, connection_id, external_order_id) do nothing
+returning id;

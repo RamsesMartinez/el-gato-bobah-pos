@@ -1,7 +1,7 @@
 # El Gato Bobah POS — monorepo (web/ = frontend Vite, server/ = backend Go)
 .PHONY: help deploy-journald install start stop check check-env deps-up deps-down \
         web-dev web-build web-test api-dev api-run api-build api-test \
-        sqlc sqlc-diff sqlc-vet db-migrate migrate-new fudo-import fudo-composiciones reset-admin reset-password build deploy \
+        sqlc sqlc-diff sqlc-vet db-migrate migrate-new fudo-import fudo-composiciones reset-admin reset-password build deploy didi-aviso-de-prueba \
         prod-db-tunnel prod-reset-password deploy-image respaldo-anonimo db-restaurar worktree-env test-integration \
         nuevo-worktree cerrar-worktree
 .DEFAULT_GOAL := help
@@ -144,6 +144,9 @@ sqlc-vet: db-migrate ## Prepara TODA query contra el esquema real (db-prepare) �
 # TEST_DATABASE_URL porque el harness de integración borra el esquema al empezar cada test.
 respaldo-anonimo: ## Baja producción, borra los datos personales y restaura en TEST_RESTORED_DATABASE_URL
 	bash scripts/respaldo-anonimo.sh
+
+didi-aviso-de-prueba: ## Manda a la API local un aviso de DiDi firmado: make didi-aviso-de-prueba secreto=… [tipo=orderCancel pedido=…] [efectivo=1]
+	@SECRETO="$(secreto)" TIPO="$(or $(tipo),orderNew)" PEDIDO="$(pedido)" EFECTIVO="$(or $(efectivo),0)" SLUG="$(or $(slug),gatobobah)" bash scripts/didi-aviso-de-prueba.sh
 
 entrantes-de-prueba: ## Siembra pedidos de plataforma pendientes en la base de ESTE worktree: make entrantes-de-prueba [n=3] [slug=gatobobah]
 	@bash scripts/entrantes-de-prueba.sh $(or $(n),1) $(or $(slug),gatobobah)

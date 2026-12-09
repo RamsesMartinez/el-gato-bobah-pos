@@ -505,3 +505,28 @@ func TestMenuBaseURLOrDefault(t *testing.T) {
 		t.Fatalf("fue %q", got)
 	}
 }
+
+// DiDi separa su app de prueba de la «en directo» y solo liga una tienda a una app de su mismo
+// entorno: un ambiente mal escrito hablaría con la app equivocada sin decirlo.
+func TestValidate_DiDiEnv(t *testing.T) {
+	for env, ok := range map[string]bool{"": true, "sandbox": true, "production": true, "test": false, "live": false} {
+		cfg := base()
+		cfg.DiDiEnv = env
+		if err := Validate(cfg); (err == nil) != ok {
+			t.Errorf("DIDI_ENV=%q: aceptado=%v, se esperaba %v", env, err == nil, ok)
+		}
+	}
+	if (Config{}).DiDiEnabled() || !(Config{DiDiEnv: "sandbox"}).DiDiEnabled() {
+		t.Fatal("DiDiEnabled no sigue a DIDI_ENV")
+	}
+}
+
+// Simular ante la DiDi de producción es confirmar aquí lo que DiDi va a cancelar sola.
+func TestValidate_SimulationDoesNotStartWithProductionDiDi(t *testing.T) {
+	c := base()
+	c.PlatformOrdersSimulated = true
+	c.DiDiEnv = "production"
+	if err := Validate(c); err == nil {
+		t.Fatal("PLATFORM_ORDERS_SIMULATED arrancó hablando con la DiDi de producción")
+	}
+}

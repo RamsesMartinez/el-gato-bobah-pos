@@ -21,6 +21,7 @@ import (
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/auth"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/cache"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/config"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/didi"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/hibp"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/httpapi"
@@ -209,7 +210,9 @@ func main() {
 	// Un solo servicio de credenciales para los dos consumidores: guarda el cliente armado de cada
 	// empresa, y ese cliente guarda su token. Dos copias pedirían dos tokens por empresa.
 	cipher := credentialsCipher(cfg)
-	credentials := app.NewPlatformCredentialsService(st, cipher, platformClientFactories(cfg), cfg.UberEatsEnv)
+	credentials := app.NewPlatformCredentialsService(st, cipher, platformClientFactories(cfg), map[string]string{
+		nombreDeUberEnElCatalogo: cfg.UberEatsEnv, domain.DiDiPlatformName: cfg.DiDiEnv,
+	})
 	// La cuenta en captura se convierte en pedido por el MISMO servicio de pedidos que atiende la API.
 	orders := app.NewOrdersService(st, nil)
 	// EL RESUMEN DIARIO DEL CIERRE (spec 032, punto 7), cada 15 minutos. Las empresas las lista la
@@ -223,6 +226,7 @@ func main() {
 	costing := app.NewCostingService(st)
 	menusPlataforma := app.NewMenusDePlataformaService(st, credentials, nil)
 	pedidosPlataforma := app.NewPedidosDePlataformaService(st, credentials, cipher, cfg.UberEatsEnv, nil)
+	pedidosPlataforma.WithOrderCanceller(orders.CancelarConDevolucion)
 	if cfg.PlatformOrdersSimulated {
 		// Solo desarrollo: config.Validate no deja arrancar con esto en producción.
 		pedidosPlataforma.SimulateDecisions()
@@ -397,13 +401,16 @@ func main() {
 	tailCtx, cancelTail := context.WithTimeout(context.Background(), tail)
 	defer cancelTail()
 	readsErr := menusPlataforma.Esperar(tailCtx)
+	// Deja de agendar reintentos de aceptación de DiDi; un pedido que quedó pendiente sigue en «por
+	// aceptar» de las tabletas.
+	acceptErr := pedidosPlataforma.WaitAutoAccepts(tailCtx)
 	bgErr := waitGroupCtx(tailCtx, &fondo)
 	// Al final, los resúmenes de avisos de error pendientes: el último 500 de esta copia también
 	// cuenta. 5 s propios, dentro de los 30 que da el despliegue.
 	alertsCtx, cancelAlerts := context.WithTimeout(context.Background(), alertsCloseTimeout)
 	defer cancelAlerts()
 	alertsErr := notifier.Close(alertsCtx)
-	if err := errors.Join(srvErr, readsErr, bgErr, alertsErr); err != nil {
+	if err := errors.Join(srvErr, readsErr, acceptErr, bgErr, alertsErr); err != nil {
 		slog.Error("shutdown", "error", err, "duration_ms", time.Since(started).Milliseconds())
 		return
 	}
@@ -936,7 +943,124 @@ func platformClientFactories(cfg config.Config) map[string]app.PlatformClientFac
 			return uberClient{cl}, nil
 		}
 	}
+	if cfg.DiDiEnabled() {
+		factories[domain.DiDiPlatformName] = func(c domain.AppCredentials) (app.PlatformClient, error) {
+			if cfg.PlatformOrdersSimulated {
+				// Solo desarrollo (Validate no lo deja con DIDI_ENV=production): en local no hay app
+				// de DiDi ni tienda de prueba, y sin esto la pantalla no se puede probar.
+				return simulatedDiDi{}, nil
+			}
+			cl, err := didi.New(c.ClientID, c.ClientSecret)
+			if err != nil {
+				return nil, err
+			}
+			return didiClient{cl}, nil
+		}
+	}
 	return factories
+}
+
+// didiClient adapta el cliente de DiDi a lo que piden los servicios. La tienda es el app_shop_id
+// que generó el POS (external_store_id de la conexión).
+type didiClient struct{ c *didi.Client }
+
+// La aserción en compilación existe porque el servicio pide el autorizador con una aserción de tipo
+// en tiempo de ejecución: un método renombrado dejaría a DiDi sin enlace sin que nada truene.
+var (
+	_ app.StoreAuthorizer = didiClient{}
+	_ app.StoreAuthorizer = simulatedDiDi{}
+)
+
+func (d didiClient) LeerMenu(ctx context.Context, shopID string) ([]domain.ItemDePlataforma, error) {
+	return d.c.Menu(ctx, shopID)
+}
+
+// ListarTiendas no aplica: en DiDi la tienda se liga con el enlace de autorización, no se elige.
+func (d didiClient) ListarTiendas(context.Context) ([]domain.TiendaDePlataforma, error) {
+	return []domain.TiendaDePlataforma{}, nil
+}
+
+// TraerDetalleDePedido no aplica: el aviso de DiDi trae el pedido completo.
+func (d didiClient) TraerDetalleDePedido(context.Context, string) ([]byte, error) {
+	return nil, errors.New("didi: el aviso trae el pedido completo")
+}
+
+func (d didiClient) AceptarPedido(ctx context.Context, shopID, orderID, _ string) error {
+	return d.c.Confirm(ctx, shopID, orderID)
+}
+
+func (d didiClient) RechazarPedido(ctx context.Context, shopID, orderID, reason, explanation string) error {
+	return d.c.Cancel(ctx, shopID, orderID, domain.DiDiCancelReason(reason), explanation)
+}
+
+func (d didiClient) ClaseDeFallo(err error) domain.ClaseDeFallo { return didi.FailureKind(err) }
+
+func (d didiClient) AuthorizationLink(ctx context.Context, shopID string) (string, error) {
+	u, err := d.c.AuthorizationURL(ctx, shopID)
+	return u, didiError(err)
+}
+
+func (d didiClient) StoreAccess(ctx context.Context, shopID string) (bool, time.Time, error) {
+	_, exp, err := d.c.Token(ctx, shopID)
+	switch {
+	case err == nil:
+		return true, exp, nil
+	case errors.Is(err, didi.ErrShopNotAuthorized):
+		return false, time.Time{}, nil
+	default:
+		return false, time.Time{}, didiError(err)
+	}
+}
+
+// Verify traduce el rechazo de DiDi a lo que la pantalla le dice a quien captura.
+func (d didiClient) Verify(ctx context.Context) error { return didiError(d.c.Verify(ctx)) }
+
+func didiError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, didi.ErrCredentialsRejected):
+		return domain.ErrCredentialsRejected
+	case errors.Is(err, didi.ErrUnavailable), errors.Is(err, didi.ErrTokenCooldown), errors.Is(err, context.DeadlineExceeded):
+		return domain.ErrPlatformUnavailable
+	default:
+		return fmt.Errorf("%w: %w", domain.ErrPlatformUnavailable, err)
+	}
+}
+
+// simulatedDiDi: SOLO DESARROLLO con PLATFORM_ORDERS_SIMULATED. Acepta cualquier credencial, da un
+// enlace y un acceso de mentira; aceptar y rechazar ya los simula el servicio de pedidos.
+type simulatedDiDi struct{}
+
+func (simulatedDiDi) LeerMenu(context.Context, string) ([]domain.ItemDePlataforma, error) {
+	return []domain.ItemDePlataforma{}, nil
+}
+func (simulatedDiDi) ListarTiendas(context.Context) ([]domain.TiendaDePlataforma, error) {
+	return []domain.TiendaDePlataforma{}, nil
+}
+func (simulatedDiDi) TraerDetalleDePedido(context.Context, string) ([]byte, error) {
+	return nil, errors.New("didi simulado: sin detalle")
+}
+func (simulatedDiDi) AceptarPedido(context.Context, string, string, string) error { return nil }
+func (simulatedDiDi) RechazarPedido(context.Context, string, string, string, string) error {
+	return nil
+}
+func (simulatedDiDi) ClaseDeFallo(error) domain.ClaseDeFallo { return domain.FalloRespuestaInvalida }
+func (simulatedDiDi) Verify(context.Context) error           { return nil }
+
+// simulatedLinked: la tienda simulada queda ligada al pedir su enlace, para que en local se vea el
+// paso de «Falta autorizar» antes de «Ligada».
+var simulatedLinked sync.Map
+
+func (simulatedDiDi) AuthorizationLink(_ context.Context, shopID string) (string, error) {
+	simulatedLinked.Store(shopID, true)
+	return "https://didi-food.com/es-MX/store", nil
+}
+func (simulatedDiDi) StoreAccess(_ context.Context, shopID string) (bool, time.Time, error) {
+	if _, ok := simulatedLinked.Load(shopID); !ok {
+		return false, time.Time{}, nil
+	}
+	return true, time.Now().Add(30 * 24 * time.Hour), nil
 }
 
 // credentialsCipher elige KMS o la llave local según la configuración, que ya exigió
@@ -976,11 +1100,11 @@ func (u uberClient) TraerDetalleDePedido(ctx context.Context, liga string) ([]by
 	return u.c.TraerDetalleDePedido(ctx, liga)
 }
 
-func (u uberClient) AceptarPedido(ctx context.Context, pedidoID, ref string) error {
+func (u uberClient) AceptarPedido(ctx context.Context, _, pedidoID, ref string) error {
 	return u.c.AceptarPedido(ctx, pedidoID, ref)
 }
 
-func (u uberClient) RechazarPedido(ctx context.Context, pedidoID, motivo, expl string) error {
+func (u uberClient) RechazarPedido(ctx context.Context, _, pedidoID, motivo, expl string) error {
 	return u.c.RechazarPedido(ctx, pedidoID, motivo, expl)
 }
 
