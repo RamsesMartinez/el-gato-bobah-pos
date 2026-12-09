@@ -193,6 +193,15 @@ type AltaDeConexion struct {
 }
 
 func (s *MenusDePlataformaService) CrearConexion(ctx context.Context, in AltaDeConexion) (int64, error) {
+	// En DiDi el identificador de la tienda del lado del POS (app_shop_id) LO PONE EL POS: es con el
+	// que se pide el enlace de autorización, y el gerente de la tienda la liga a él en DiDi. Nadie lo
+	// teclea. No adivinable: la vista que resuelve avisos lo busca sin empresa fijada.
+	if in.ExternalStoreID == "" {
+		plat, err := s.store.QC(ctx).GetPlatformByID(ctx, in.PlatformID)
+		if err == nil && isDiDi(plat.Name) {
+			in.ExternalStoreID = domain.NewDiDiShopID()
+		}
+	}
 	if in.ExternalStoreID == "" || len(in.ExternalStoreID) > 200 {
 		return 0, fmt.Errorf("%w: el id de la tienda va entre 1 y 200 caracteres", domain.ErrValidation)
 	}

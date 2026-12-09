@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,9 +55,10 @@ type PlatformCredentialsService struct {
 	store     *store.Store
 	cipher    Cipher
 	factories map[string]PlatformClientFactory // por nombre de plataforma: "Uber Eats"
-	// environment es "sandbox" o "production": con cuál app de la plataforma habla este despliegue.
-	// La pantalla lo dice porque la causa de rechazo más común es capturar la app del otro.
-	environment string
+	// environments dice, por plataforma, si este despliegue habla con su app de prueba ("sandbox")
+	// o la de producción. La pantalla lo dice porque la causa de rechazo más común es capturar la
+	// app del otro, y DiDi no liga una tienda a una app de otro entorno.
+	environments map[string]string
 
 	// clients guarda el cliente armado de cada empresa. NO es una optimización: el cliente guarda su
 	// token, y Uber da 100 por hora e invalida el más viejo a partir del 101. Armar uno por aviso
@@ -78,9 +80,9 @@ type builtClient struct {
 	client      PlatformClient
 }
 
-func NewPlatformCredentialsService(s *store.Store, c Cipher, factories map[string]PlatformClientFactory, environment string) *PlatformCredentialsService {
+func NewPlatformCredentialsService(s *store.Store, c Cipher, factories map[string]PlatformClientFactory, environments map[string]string) *PlatformCredentialsService {
 	return &PlatformCredentialsService{
-		store: s, cipher: c, factories: factories, environment: environment,
+		store: s, cipher: c, factories: factories, environments: environments,
 		clients: map[clientKey]builtClient{},
 	}
 }
@@ -102,12 +104,15 @@ type CredentialsState struct {
 	// credenciales que nadie va a usar.
 	Available bool `json:"available"`
 	// Environment: de cuál app copiar ("sandbox" = la de pruebas, "production" = la real).
-	Environment    string     `json:"environment,omitempty"`
-	Configured     bool       `json:"configured"`
-	ClientID       string     `json:"clientId,omitempty"`
-	NeedsRecapture bool       `json:"needsRecapture"`
-	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
-	UpdatedBy      string     `json:"updatedBy,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	// KeyFromCredentials: la llave con la que se verifican los avisos ES el secreto de la app (DiDi):
+	// se guarda al capturar las credenciales y la pantalla no la pide aparte.
+	KeyFromCredentials bool       `json:"keyFromCredentials"`
+	Configured         bool       `json:"configured"`
+	ClientID           string     `json:"clientId,omitempty"`
+	NeedsRecapture     bool       `json:"needsRecapture"`
+	UpdatedAt          *time.Time `json:"updatedAt,omitempty"`
+	UpdatedBy          string     `json:"updatedBy,omitempty"`
 }
 
 // State dice qué hay capturado para la plataforma de ESTA empresa.
@@ -119,9 +124,9 @@ func (s *PlatformCredentialsService) State(ctx context.Context, platformID int16
 	if err != nil {
 		return CredentialsState{}, fmt.Errorf("plataforma %d: %w", platformID, err)
 	}
-	st := CredentialsState{Available: s.factories[plat.Name] != nil}
+	st := CredentialsState{Available: s.factories[plat.Name] != nil, KeyFromCredentials: isDiDi(plat.Name)}
 	if st.Available {
-		st.Environment = s.environment
+		st.Environment = s.environments[plat.Name]
 	}
 
 	row, err := s.store.QC(ctx).GetPlatformCredentialState(ctx, platformID)
@@ -186,9 +191,20 @@ func (s *PlatformCredentialsService) Save(ctx context.Context, company, user int
 	if err != nil {
 		return keyServiceError(ctx, "cifrar el client secret", err)
 	}
-	err = s.store.QC(ctx).UpsertPlatformCredential(ctx, db.UpsertPlatformCredentialParams{
-		DeliveryPlatformID: platformID, ClientID: creds.ClientID,
-		ClientSecretEncrypted: ciphertext, UpdatedBy: user,
+	err = s.store.WithTx(ctx, func(q *db.Queries) error {
+		if err := q.UpsertPlatformCredential(ctx, db.UpsertPlatformCredentialParams{
+			DeliveryPlatformID: platformID, ClientID: creds.ClientID,
+			ClientSecretEncrypted: ciphertext, UpdatedBy: user,
+		}); err != nil {
+			return err
+		}
+		if !isDiDi(plat.Name) {
+			return nil
+		}
+		// En DiDi el secreto de la app ES la llave con la que se firman los avisos. Va en la MISMA
+		// transacción: credenciales guardadas sin su llave dejarían la pantalla en «Conectada» y
+		// todos los avisos en 401.
+		return s.saveSigningKeyInTx(ctx, q, company, platformID, creds.ClientSecret)
 	})
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23503" {
@@ -203,6 +219,54 @@ func (s *PlatformCredentialsService) Save(ctx context.Context, company, user int
 	s.clients[clientKey{company, platformID}] = builtClient{fingerprint: fingerprintOf(creds.ClientID, ciphertext), client: client}
 	s.mu.Unlock()
 	return nil
+}
+
+func isDiDi(name string) bool { return strings.EqualFold(name, domain.DiDiPlatformName) }
+
+// saveSigningKeyInTx guarda el secreto como llave de firma. Un secreto NUEVO deja el anterior de
+// secundaria (los avisos que DiDi ya firmó con él siguen entrando hasta retirarlo); el MISMO secreto
+// no rota nada.
+func (s *PlatformCredentialsService) saveSigningKeyInTx(ctx context.Context, q *db.Queries, company int64, platformID int16, secret string) error {
+	aad := domain.CredentialAAD(company, platformID, domain.SecretSigningKey)
+	prev, err := q.GetWebhookKeyPrimary(ctx, platformID)
+	switch {
+	case err == nil:
+		if clear, derr := s.cipher.Decrypt(ctx, prev.KeyPrimaryEncrypted, aad); derr == nil && string(clear) == secret {
+			return nil
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return fmt.Errorf("leer la llave de firma: %w", err)
+	}
+	ciphertext, err := s.cipher.Encrypt(ctx, []byte(secret), aad)
+	if err != nil {
+		return keyServiceError(ctx, "cifrar la llave de firma", err)
+	}
+	n, err := q.RotateWebhookKey(ctx, db.RotateWebhookKeyParams{DeliveryPlatformID: platformID, KeyPrimaryEncrypted: ciphertext})
+	if err == nil && n == 0 {
+		err = q.UpsertWebhookKey(ctx, db.UpsertWebhookKeyParams{DeliveryPlatformID: platformID, KeyPrimaryEncrypted: ciphertext})
+	}
+	return err
+}
+
+// StoreAuthorizer es lo que una plataforma que liga su tienda con un enlace (DiDi) sabe hacer.
+type StoreAuthorizer interface {
+	AuthorizationLink(ctx context.Context, tienda string) (string, error)
+	// StoreAccess dice si la tienda tiene acceso y cuándo vence. Sin autorizar: (false, cero, nil).
+	StoreAccess(ctx context.Context, tienda string) (bool, time.Time, error)
+}
+
+// StoreAuthorizerFor devuelve el autorizador de la plataforma para la empresa del contexto, o
+// ErrValidation si esa plataforma no se liga con enlace (Uber).
+func (s *PlatformCredentialsService) StoreAuthorizerFor(ctx context.Context, platform string) (StoreAuthorizer, error) {
+	c, err := s.clientFor(ctx, platform)
+	if err != nil {
+		return nil, err
+	}
+	a, ok := c.(StoreAuthorizer)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s no liga la tienda con un enlace", domain.ErrValidation, platform)
+	}
+	return a, nil
 }
 
 func (s *PlatformCredentialsService) MenuReaderFor(ctx context.Context, platform string) (LectorDeMenu, error) {
@@ -288,4 +352,45 @@ func keyServiceError(ctx context.Context, what string, err error) error {
 		return fmt.Errorf("%s: %w", what, domain.ErrKeyServiceUnavailable)
 	}
 	return fmt.Errorf("%s: %w", what, err)
+}
+
+// AuthorizationState es lo que la pantalla sabe de una tienda que se liga con enlace (DiDi).
+type AuthorizationState struct {
+	Linked    bool       `json:"linked"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+}
+
+// connectionAuthorizer resuelve la tienda (bajo RLS) y el autorizador de su plataforma.
+func (s *PlatformCredentialsService) connectionAuthorizer(ctx context.Context, connectionID int64) (StoreAuthorizer, string, error) {
+	c, err := s.store.QC(ctx).GetPlatformConnection(ctx, connectionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("leer la tienda: %w", err)
+	}
+	a, err := s.StoreAuthorizerFor(ctx, c.PlatformName)
+	return a, c.ExternalStoreID, err
+}
+
+// AuthorizationLink pide a la plataforma el enlace donde el gerente de la tienda la autoriza.
+func (s *PlatformCredentialsService) AuthorizationLink(ctx context.Context, connectionID int64) (string, error) {
+	a, shopID, err := s.connectionAuthorizer(ctx, connectionID)
+	if err != nil {
+		return "", err
+	}
+	return a.AuthorizationLink(ctx, shopID)
+}
+
+// AuthorizationState dice si la tienda ya está ligada y cuándo vence su acceso.
+func (s *PlatformCredentialsService) AuthorizationState(ctx context.Context, connectionID int64) (AuthorizationState, error) {
+	a, shopID, err := s.connectionAuthorizer(ctx, connectionID)
+	if err != nil {
+		return AuthorizationState{}, err
+	}
+	ok, exp, err := a.StoreAccess(ctx, shopID)
+	if err != nil || !ok {
+		return AuthorizationState{}, err
+	}
+	return AuthorizationState{Linked: true, ExpiresAt: &exp}, nil
 }

@@ -242,6 +242,10 @@ type Handlers struct {
 	platformPriceWrites *rateLimiter
 	// platformMenuReads limita cuántas lecturas de menú puede disparar un usuario.
 	platformMenuReads *rateLimiter
+	// platformAuthLinks limita los enlaces de autorización de DiDi por usuario. Contador PROPIO: la
+	// pantalla lo pide al abrir una tienda sin autorizar, y con el de lecturas (12 por hora) cuatro
+	// visitas agotaban leer el menú y guardar credenciales sin relación aparente.
+	platformAuthLinks *rateLimiter
 	// webhookIPs limita la puerta pública de las plataformas. Es la única ruta del negocio sin
 	// sesión, así que es la única que cualquiera puede alcanzar sin credenciales.
 	webhookIPs *rateLimiter
@@ -286,6 +290,14 @@ func NewHandlers(d Deps) *Handlers {
 	if h.menusPlataforma != nil && h.broker != nil {
 		h.menusPlataforma.OnPricesSynced(func(_ context.Context, companyID int64) {
 			h.broker.Publish(companyID, realtime.Event{Type: "menu.updated"})
+		})
+	}
+	// La aceptación automática de DiDi (spec 105) crea el pedido fuera de un handler: avisa a las
+	// tabletas con los mismos eventos que la aceptación desde la tableta.
+	if h.pedidosPlataforma != nil && h.broker != nil {
+		h.pedidosPlataforma.OnAutoAccepted(func(empresa, entranteID int64, p app.PedidoAceptado) {
+			h.broker.Publish(empresa, realtime.Event{Type: "order.created", Data: p})
+			h.publishIncomingDecided(empresa, entranteID)
 		})
 	}
 	return h
@@ -340,6 +352,7 @@ func newHandlers(d Deps) *Handlers {
 		// que el doc-comment del otro dijera algo falso. Lo que acota aquí no es el límite de
 		// tokens de la plataforma —de eso se encarga el caché, que dura 30 días— sino la ráfaga:
 		// cada lectura baja 211 KB de un tercero y escribe 222 filas.
+		platformAuthLinks: newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-auth-link:", 60, time.Hour),
 		platformMenuReads: newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-read:",
 			platformMenuReadMax, platformMenuReadWindow),
 		// EL LÍMITE DEL WEBHOOK ES POR IP y muy por encima del volumen real: lo que acota es una

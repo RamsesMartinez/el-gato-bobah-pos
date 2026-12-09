@@ -229,7 +229,7 @@ func (q *Queries) FinishWebhookKeyRotation(ctx context.Context, deliveryPlatform
 const getIncomingOrder = `-- name: GetIncomingOrder :one
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.state, o.service_type, o.customer_name, o.total,
-       o.order_id, o.decided_by, o.settled_at, o.deny_reason
+       o.order_id, o.decided_by, o.settled_at, o.deny_reason, c.external_store_id, o.raw_detail
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -252,6 +252,8 @@ type GetIncomingOrderRow struct {
 	DecidedBy       *int64             `json:"decided_by"`
 	SettledAt       pgtype.Timestamptz `json:"settled_at"`
 	DenyReason      *string            `json:"deny_reason"`
+	ExternalStoreID string             `json:"external_store_id"`
+	RawDetail       *string            `json:"raw_detail"`
 }
 
 func (q *Queries) GetIncomingOrder(ctx context.Context, id int64) (GetIncomingOrderRow, error) {
@@ -273,6 +275,8 @@ func (q *Queries) GetIncomingOrder(ctx context.Context, id int64) (GetIncomingOr
 		&i.DecidedBy,
 		&i.SettledAt,
 		&i.DenyReason,
+		&i.ExternalStoreID,
+		&i.RawDetail,
 	)
 	return i, err
 }
@@ -405,6 +409,31 @@ func (q *Queries) GetWebhookKeyState(ctx context.Context, deliveryPlatformID int
 	var i GetWebhookKeyStateRow
 	err := row.Scan(&i.Configurada, &i.Rotando, &i.RotatedAt)
 	return i, err
+}
+
+const insertCancelledIncomingOrder = `-- name: InsertCancelledIncomingOrder :one
+insert into platform_incoming_orders (connection_id, external_order_id, service_type, state, settled_at)
+values ($1, $2, 'domicilio', 'cancelado', now())
+on conflict (company_id, connection_id, external_order_id) do nothing
+returning id
+`
+
+type InsertCancelledIncomingOrderParams struct {
+	ConnectionID    int64  `json:"connection_id"`
+	ExternalOrderID string `json:"external_order_id"`
+}
+
+// La cancelación llegó ANTES que el pedido (los avisos no traen orden garantizado). Se registra que
+// el pedido existió y que la plataforma lo canceló, para que su aviso de pedido tardío choque con
+// el único del folio y no se confirme ni entre a cocina.
+//
+// `service_type` es not null y aquí no se conoce: va 'domicilio' fijo. Ninguna lectura debe tomar
+// el tipo de servicio de una fila cancelada sin detalle (`raw_detail` nulo).
+func (q *Queries) InsertCancelledIncomingOrder(ctx context.Context, arg InsertCancelledIncomingOrderParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertCancelledIncomingOrder, arg.ConnectionID, arg.ExternalOrderID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertIncomingOrder = `-- name: InsertIncomingOrder :one
@@ -723,6 +752,30 @@ type MarkWebhookEventDoneParams struct {
 func (q *Queries) MarkWebhookEventDone(ctx context.Context, arg MarkWebhookEventDoneParams) error {
 	_, err := q.db.Exec(ctx, markWebhookEventDone, arg.ID, arg.Outcome, arg.FailureKind)
 	return err
+}
+
+const reclaimWebhookEvent = `-- name: ReclaimWebhookEvent :one
+update platform_webhook_events
+   set outcome = null, processed_at = null, failure_kind = null
+ where id = $1
+   and (outcome = 'fallido'
+        or (outcome is null and received_at < now() - interval '60 seconds'))
+returning id
+`
+
+// Volver a procesar un aviso que se reintenta. Solo si falló, o si quedó sin cerrar hace más de un
+// minuto (el proceso murió a media llamada): uno sin cerrar más reciente lo está procesando otra
+// petición AHORA, y reprocesarlo mandaría dos confirmaciones a la plataforma.
+//
+// Sin fila = otro lo tiene o ya quedó bien: se confirma como repetido. Hasta la spec 105 un aviso
+// fallido se confirmaba en el reintento sin reprocesarse, y el pedido se perdía con un 200.
+//
+// Los tres campos juntos: el check `coherente` exige outcome y processed_at nulos a la vez.
+func (q *Queries) ReclaimWebhookEvent(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, reclaimWebhookEvent, id)
+	var id_2 int64
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const rotateWebhookKey = `-- name: RotateWebhookKey :execrows

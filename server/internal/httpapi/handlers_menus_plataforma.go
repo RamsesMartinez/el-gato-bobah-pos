@@ -664,3 +664,39 @@ func (h *Handlers) DeleteLocalItemExclusion(w http.ResponseWriter, r *http.Reque
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// POST /admin/platform-menus/connections/{id}/authorization-link
+//
+// El enlace de DiDi donde el gerente de la tienda la autoriza (spec 105). Pedirlo no cambia nada en
+// DiDi: lo que liga la tienda es que alguien con permiso de gerente en DiDi toque «Authorize».
+func (h *Handlers) PlatformAuthorizationLink(w http.ResponseWriter, r *http.Request) {
+	id, err := conexionDeRuta(r)
+	if err != nil {
+		Error(w, domain.ErrValidation)
+		return
+	}
+	u, err := h.credentials.AuthorizationLink(r.Context(), id)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]string{"url": u})
+}
+
+// GET /admin/platform-menus/connections/{id}/authorization
+//
+// Si la tienda ya está ligada y cuándo vence su acceso. Lee el token en memoria cuando sigue vigente:
+// DiDi no deja pedirlo más de una vez cada 30 s.
+func (h *Handlers) PlatformAuthorizationState(w http.ResponseWriter, r *http.Request) {
+	id, err := conexionDeRuta(r)
+	if err != nil {
+		Error(w, domain.ErrValidation)
+		return
+	}
+	st, err := h.credentials.AuthorizationState(r.Context(), id)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, st)
+}

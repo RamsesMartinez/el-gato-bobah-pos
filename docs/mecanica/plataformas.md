@@ -119,3 +119,54 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - Corregir un precio desde «¿Por qué no cuadra?» es el mismo `platform_prices.capture` del lápiz y
   aplica a los pedidos siguientes; con la plataforma conectada (`platformSynced`) el renglón dice
   «Lo pone {plataforma}» y no se edita.
+
+## DiDi Food por API (spec 105)
+
+- **Prueba y producción son apps distintas, y cada despliegue habla con una.** `DIDI_ENV=sandbox`
+  (app-dev: la app de prueba, que DiDi solo liga a tiendas de prueba) o `production` (la app «en
+  directo» y la tienda real). Vacío = DiDi apagado: la fila no aparece en Plataformas. Al subir la
+  spec 105 producción quedó **sin** `DIDI_ENV`; encender DiDi es poner `DIDI_ENV=production` en el
+  `.env` de la VM y capturar las credenciales en pantalla.
+- **El App Secret es también la llave de firma de los avisos** (`MD5(cuerpo crudo + secreto)` en
+  `didi-header-sign`). Se guarda en `platform_webhook_keys` en la MISMA transacción que las
+  credenciales; cambiar el secreto deja el anterior de secundaria (los avisos ya firmados siguen
+  entrando) hasta «Retirar la anterior», que es lo único que muestra la fila «Pedidos de Didi».
+- **El `app_shop_id` lo genera el POS** (`egb` + 24 hex, `external_store_id` de la conexión) y nadie
+  lo teclea: con él se pide el enlace de autorización (*Get Authorization Web Page*) que abre el
+  gerente de la tienda en DiDi. No es adivinable porque es lo único que identifica la tienda antes de
+  verificar la firma. El enlace por grupos del portal de DiDi existe, pero el POS no lo usa.
+- **El token de cada tienda NO se guarda en la base.** *Get Authtoken* es una lectura sin efectos;
+  el cliente de DiDi lo guarda en memoria hasta 10 min antes de vencer, lo renueva con *Refresh*
+  cuando DiDi dice que venció (10102) y nunca pide más de uno cada 30 s por tienda. Tras un reinicio
+  cuesta una lectura. El `app_secret` viaja en el query string de esas llamadas: ningún error del
+  paquete `internal/didi` lleva la URL.
+- **El pedido se acepta solo, después de responder el aviso.** DiDi corta el aviso a los 6 s y
+  cancela el pedido a los 5 min sin confirmar. El aviso guarda el pedido y responde `errno 0`; un
+  proceso de fondo confirma ante DiDi y crea el pedido del POS, con reintentos a 0/5/15/30/60/120/180 s
+  dentro de 4 min 30 s. Mientras no se logre, el pedido está en «por aceptar» y se puede aceptar o
+  rechazar a mano. Un reinicio a media ventana NO retoma los reintentos: el pedido queda visible.
+- **Responde por el pedido aceptado solo quien capturó las credenciales de DiDi**
+  (`platform_credentials.updated_by`: `opened_by` y `decided_by`). La bitácora `order.created` lleva
+  `autoAccepted: true`, escrita en la misma transacción: es lo que distingue después un pedido
+  aceptado solo de uno aceptado en una tableta.
+- **El dinero** (una regla, `domain.ParseDiDiOrder`): renglón = platillo con sus opciones
+  (`total_price / amount`); descuento = `items_discount`; quién lo paga = suma de `shop_subside_price`
+  contra `promo_discount` sin las promociones de envío (todo tienda → `store`, nada → `platform`,
+  mixta → nulo, «no se registró»); envío solo si entrega la tienda; propina, cargo de servicio y
+  envío de DiDi fuera del total. Efectivo: `shop_paid_money` (reparto de DiDi) o
+  `customer_need_paying_money` (reparto de la tienda) con «Didi efectivo», el resto con «Didi en
+  línea». **`shop_paid_money` llega en cero hasta que DiDi asigna repartidor**: entonces el efectivo
+  es el total, como se capturaba a mano. Sin verificar con un pedido real.
+- **Avisos**: la llave de deduplicación es tipo + pedido (+ `apply_id` o `delivery_status`); DiDi no
+  manda id de evento. Un aviso que falló se reprocesa cuando DiDi lo reintenta (reclamo atómico en
+  `ReclaimWebhookEvent`); antes de la 105 el reintento se confirmaba sin procesarse, también con Uber.
+  Solicitudes de cancelación o reembolso, `orderFinish`, reparto y tipos nuevos se guardan crudos con
+  desenlace `ignorado`. La tienda no debe activar en DiDi recibir solicitudes del cliente: así las
+  resuelve DiDi y avisa con `orderCancel`.
+- **Cancelación**: pendiente → cancelado; desconocida → fila `cancelado` sin datos (su `orderNew`
+  tardío no se confirma); aceptado → pedido del POS cancelado con devolución, motivo «Cancelado en
+  DiDi». Entregado, con entregas o efectivo sin caja abierta: no se aplica y queda el log
+  `didi_cancel_not_applied`.
+- **Probar en local**: `DIDI_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en el `deploy/.env` del
+  worktree (DiDi simulado acepta cualquier credencial y da enlace y acceso de mentira), y
+  `make didi-aviso-de-prueba secreto=… [tipo=orderCancel pedido=…] [efectivo=1]`.

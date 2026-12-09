@@ -83,8 +83,8 @@ var errSimulatedNoDetail = errors.New("la simulación no trae detalles de pedido
 func (simulatedOrderDecider) TraerDetalleDePedido(context.Context, string) ([]byte, error) {
 	return nil, errSimulatedNoDetail
 }
-func (simulatedOrderDecider) AceptarPedido(context.Context, string, string) error { return nil }
-func (simulatedOrderDecider) RechazarPedido(_ context.Context, _ string, motivo, _ string) error {
+func (simulatedOrderDecider) AceptarPedido(context.Context, string, string, string) error { return nil }
+func (simulatedOrderDecider) RechazarPedido(_ context.Context, _, _ string, motivo, _ string) error {
 	if !domain.MotivoDeRechazoValido(motivo) {
 		return fmt.Errorf("%w: %q", domain.ErrMotivoDesconocido, motivo)
 	}
