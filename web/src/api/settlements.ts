@@ -55,15 +55,58 @@ export interface PlatformMoney {
   sinFolio: { orders: number };
 }
 
+/** Periodos que el servidor conoce para la lista y el resumen de liquidaciones. */
+export type SettlementsPreset = 'hoy' | 'ayer' | 'semana' | 'mes' | '30d';
+
+export interface SettlementsQuery {
+  preset?: string;
+  from?: string;
+  to?: string;
+  platformId?: number;
+  /** Una tienda: deja fuera los pedidos capturados a mano, que no tienen tienda. */
+  connectionId?: number | null;
+}
+
+/** Un pedido de plataforma con lo que se sabe de su liquidación (spec 107). */
+export interface SettlementRow {
+  orderId: number;
+  reference: string;
+  businessDate: string;
+  openedAt: string;
+  status: string;
+  total: string;
+  platformOrderRef: string;
+  connectionId: number | null;
+  storeLabel: string | null;
+  settled: boolean;
+  commissionAmount: string | null;
+  netAmount: string | null;
+}
+
+export interface SettlementsPage {
+  range: { from: string; to: string };
+  total: number;
+  /** Opcional para que el compilador obligue a la guarda: un arreglo ausente tumba la pantalla. */
+  items?: SettlementRow[];
+}
+
+const params = (q: Record<string, string | number | null | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+  return p.toString();
+};
+
 export const settlementsApi = {
   // 404 cuando no hay liquidación, y es la respuesta correcta: "todavía no llega el documento" no
   // es lo mismo que "el documento dice cero".
   get: (orderId: number) => api.get<Settlement>(`/orders/${orderId}/settlement`),
   save: (orderId: number, body: SettlementInput) =>
     api.put<Settlement>(`/orders/${orderId}/settlement`, body),
-  summary: (q: { preset?: string; from?: string; to?: string }) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v));
-    return api.get<PlatformMoney>(`/platform-settlements/summary?${p.toString()}`);
-  },
+  // La lista y el resumen comparten el predicado en el servidor: con los mismos parámetros, el
+  // `total` de la lista es el `vendido.orders` del resumen.
+  summary: (q: SettlementsQuery) =>
+    api.get<PlatformMoney>(`/platform-settlements/summary?${params({ ...q })}`),
+  // `page` es base 0, como en Ventas.
+  list: (q: SettlementsQuery & { page: number; pageSize: number }) =>
+    api.get<SettlementsPage>(`/platform-settlements?${params({ ...q })}`),
 };

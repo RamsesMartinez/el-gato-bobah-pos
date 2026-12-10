@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import { Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
+import { LuLink2, LuPlus, LuTrash2 } from 'react-icons/lu';
+import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { borrarConexion, isDiDi, parejasDeLaConexion, type ConexionDePlataforma } from '../../api/plataformas';
+import { ConfirmSheet } from '../../components/ConfirmSheet';
+import type { MenuPlatform } from '../../types/pos';
+import { Alta, DiDiAuthorization, LlaveDePedidos, PlatformConnection } from './conexion';
+import { PlatformSection } from './PestanasDePlataforma';
+import { CONNECTIONS_KEY } from './usePlatformTabs';
+
+/**
+ * «Conexión»: solo la plataforma de la pestaña. Primero el acceso a la app —sin él no hay lista de
+ * tiendas ni menú que leer—, la llave de los pedidos en cuanto hay una tienda, y las tiendas.
+ * Los chips de tienda no van: la lista de tiendas ya es eso.
+ */
+export function ConexionPage() {
+  return (
+    <PlatformSection title="Conexión" storeChips={false}>
+      {({ platform, brand, stores, loading }) => (
+        // `key`: cambiar de pestaña desmonta el alta abierta y descarta su respuesta tardía.
+        <PlatformConnectionPanel key={platform.id} platform={platform} label={brand.label} stores={stores} loading={loading} />
+      )}
+    </PlatformSection>
+  );
+}
+
+function PlatformConnectionPanel({ platform, label, stores, loading }: {
+  platform: MenuPlatform;
+  label: string;
+  stores: ConexionDePlataforma[];
+  loading: boolean;
+}) {
+  const qc = useQueryClient();
+  const navegar = useNavigate();
+  const [abrirAlta, setAbrirAlta] = useState(false);
+  const [porQuitar, setPorQuitar] = useState<{ c: ConexionDePlataforma; parejas: number } | null>(null);
+  const [quitando, setQuitando] = useState(false);
+  // Cambia al guardar credenciales: cambiar el secreto de DiDi abre una rotación que la fila de la
+  // llave tiene que mostrar sin recargar.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const didi = isDiDi(platform.name);
+
+  const refrescar = () => qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
+
+  // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
+  // de confirmar: son decisiones manuales de una sesión completa y no se reconstruyen.
+  const preguntar = async (c: ConexionDePlataforma) => {
+    const parejas = await parejasDeLaConexion(c.id).catch(() => 0);
+    setPorQuitar({ c, parejas });
+  };
+
+  const quitar = async () => {
+    if (!porQuitar) return;
+    setQuitando(true);
+    await borrarConexion(porQuitar.c.id).catch(() => undefined);
+    setQuitando(false);
+    setPorQuitar(null);
+    await refrescar();
+  };
+
+  const emparejar = (c: ConexionDePlataforma) => navegar(`/plataformas/${c.id}/emparejar`);
+
+  return (
+    <VStack align="stretch" gap={4}>
+      <Box>
+        <PlatformConnection platformId={platform.id} platformName={platform.name}
+          onSaved={() => { setRefreshKey((n) => n + 1); void refrescar(); }} />
+        {stores.length > 0 && (
+          <LlaveDePedidos key={refreshKey} platformId={platform.id} platformName={platform.name} rotationOnly={didi} />
+        )}
+      </Box>
+
+      <Box>
+        <Text fontWeight="bold">Tus tiendas</Text>
+        {loading && <Text color="fg.muted">Cargando…</Text>}
+        {!loading && stores.length === 0 && (
+          <Text color="fg.muted">Todavía no hay ninguna tienda de {label}.</Text>
+        )}
+        {stores.map((c) => (
+          <HStack key={c.id} justify="space-between" borderBottomWidth="1px" py={3} wrap="wrap" gap={2}>
+            <VStack align="start" gap={0} minW={0}>
+              <Text fontWeight="semibold">{c.label}</Text>
+              <Text fontSize="sm" color={!didi && !(c.active && c.credentialsConfigured) ? 'orange.600' : 'fg.muted'}>
+                {[c.branchName, didi ? null : c.active && c.credentialsConfigured ? 'Recibe pedidos' : `Falta conectar con ${platform.name}`]
+                  .filter(Boolean).join(' · ')}
+              </Text>
+            </VStack>
+            <HStack gap={2}>
+              {didi ? (
+                <DiDiAuthorization connectionId={c.id} conectada={c.credentialsConfigured} onMatch={() => emparejar(c)} />
+              ) : (
+                <Button minH="44px" variant="outline" onClick={() => emparejar(c)}>
+                  <LuLink2 /> Emparejar
+                </Button>
+              )}
+              {/* Apartada de lo demás: el dedo que se resbala no cae en quitar una tienda. */}
+              <Button minH="44px" ml={6} variant="ghost" colorPalette="red" aria-label={`Quitar ${c.label}`}
+                onClick={() => void preguntar(c)}>
+                <LuTrash2 /> Quitar
+              </Button>
+            </HStack>
+          </HStack>
+        ))}
+      </Box>
+
+      {/* EL FORMULARIO NO OCUPA ALTO CUANDO NO SE VA A USAR. Conectar una tienda se hace una vez
+          por sucursal; con el formulario siempre desplegado, la ocasional le cobra 250 px a la
+          tableta. Sin ninguna tienda no hay nada más que hacer aquí, así que ahí va abierto. */}
+      {!loading && (stores.length === 0 || abrirAlta ? (
+        <Alta platformId={platform.id} platformName={platform.name}
+          onListo={() => { setAbrirAlta(false); void refrescar(); }} />
+      ) : (
+        <Button minH="44px" variant="outline" alignSelf="flex-start" onClick={() => setAbrirAlta(true)}>
+          <LuPlus /> Conectar otra tienda
+        </Button>
+      ))}
+
+      <ConfirmSheet
+        isOpen={porQuitar !== null}
+        title={porQuitar ? `¿Quitar ${porQuitar.c.label}?` : ''}
+        description={porQuitar && porQuitar.parejas > 0
+          ? `Se pierden ${porQuitar.parejas} platillos ya emparejados y hay que volver a hacerlos uno por uno.`
+          : 'No hay platillos emparejados que perder.'}
+        confirmLabel="Quitar"
+        cancelLabel="Mejor no"
+        destructive
+        loading={quitando}
+        onConfirm={() => void quitar()}
+        onCancel={() => setPorQuitar(null)}
+      />
+    </VStack>
+  );
+}

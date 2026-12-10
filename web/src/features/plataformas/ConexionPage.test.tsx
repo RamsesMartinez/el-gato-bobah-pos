@@ -1,10 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { Provider } from '../../components/ui/provider';
-import { PlataformasPage } from './PlataformasPage';
+import { ConexionPage } from './ConexionPage';
 import * as api from '../../api/plataformas';
 import * as hookMenu from '../../hooks/useMenu';
 import { ApiError } from '../../api/client';
@@ -16,12 +16,13 @@ vi.mock('../../api/plataformas', async () => {
 });
 vi.mock('../../hooks/useMenu');
 
-const montar = () =>
+// La plataforma la elige la pestaña (`?p=`). Por omisión, Uber Eats (el 6 de esta empresa).
+const montar = (url = '/plataformas/conexion?p=6') =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <Provider>
-          <PlataformasPage />
+          <ConexionPage />
         </Provider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -58,25 +59,28 @@ beforeEach(() => {
   } as never);
 });
 
-describe('PlataformasPage', () => {
+describe('ConexionPage', () => {
   // EL ID DE PLATAFORMA ES POR EMPRESA. Una lista fija en el front manda el id de otra empresa: la
   // FK compuesta lo rechaza —falla seguro— pero el formulario deja de servir sin decir por qué.
-  it('ofrece las plataformas de la empresa, con sus ids reales', async () => {
+  it('ofrece las plataformas de la empresa, y el alta pide las tiendas con el id de la pestaña', async () => {
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    expect(await screen.findByRole('button', { name: 'Uber Eats' })).toBeInTheDocument();
+    const pestanas = await screen.findByRole('group', { name: 'Plataforma' });
+    expect(within(pestanas).getByRole('button', { name: /Uber Eats/ })).toHaveAttribute('aria-pressed', 'true');
     // «Propio» es reparto del propio negocio: no tiene menú publicado que leer.
-    expect(screen.queryByText('Propio')).not.toBeInTheDocument();
+    expect(within(pestanas).queryByRole('button', { name: /Propio/ })).not.toBeInTheDocument();
+    // El alta ya no pregunta la plataforma: es la de la pestaña.
+    expect(screen.queryByRole('button', { name: /De qué plataforma/ })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(api.tiendasDisponibles).toHaveBeenCalledWith(6));
   });
 
   it('sin tiendas dadas de alta lo dice, en vez de una pantalla vacía', async () => {
     montar();
-    expect(await screen.findByText(/Todavía no hay ninguna/)).toBeInTheDocument();
+    expect(await screen.findByText('Todavía no hay ninguna tienda de Uber Eats.')).toBeInTheDocument();
   });
 
   // Desconectar se lleva las lecturas Y el emparejamiento: hasta una sesión completa de trabajo
   // manual. La cuenta va en el diálogo, antes de confirmar.
-  it('al desconectar dice cuántos platillos emparejados se pierden', async () => {
+  it('al quitar dice cuántos platillos emparejados se pierden, y quita la tienda al confirmar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
       {
         id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc',
@@ -86,8 +90,27 @@ describe('PlataformasPage', () => {
     vi.mocked(api.parejasDeLaConexion).mockResolvedValue(41);
     montar();
     await screen.findByText(/Sucursal Centro/);
-    await userEvent.click(screen.getByRole('button', { name: /Desconectar Uber Eats/ }));
+    vi.mocked(api.borrarConexion).mockResolvedValue(undefined);
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar Sucursal Centro' }));
     expect(await screen.findByText(/Se pierden 41 platillos/)).toBeInTheDocument();
+    vi.mocked(api.listarConexiones).mockResolvedValue([]);
+    const hoja = await screen.findByRole('dialog');
+    await userEvent.click(within(hoja).getByRole('button', { name: 'Quitar' }));
+    expect(api.borrarConexion).toHaveBeenCalledWith(1);
+    expect(await screen.findByText('Todavía no hay ninguna tienda de Uber Eats.')).toBeInTheDocument();
+  });
+
+  // La acción que borra va apartada y con su confirmación: nunca un toque directo.
+  it('quitar una tienda pide confirmación antes de borrar', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
+    ]);
+    vi.mocked(api.parejasDeLaConexion).mockResolvedValue(0);
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitar Sucursal Centro' }));
+    expect(await screen.findByText('No hay platillos emparejados que perder.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Mejor no' }));
+    expect(api.borrarConexion).not.toHaveBeenCalled();
   });
 
   // EL UUID NO SE TECLEA. Es el único dato del alta que una persona no puede producir ni deducir, y
@@ -95,8 +118,6 @@ describe('PlataformasPage', () => {
   // el alta volvió a ser un campo de texto.
   it('ofrece las tiendas por nombre y ciudad, no un campo para escribir el id', async () => {
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
     await userEvent.click(await screen.findByRole('button', { name: /Elige tu tienda/ }));
     expect(await screen.findByText('El Gato Bobah — Monterrey')).toBeInTheDocument();
     expect(api.tiendasDisponibles).toHaveBeenCalledWith(6);
@@ -105,18 +126,16 @@ describe('PlataformasPage', () => {
   // Marcada y NO escondida: quien la busca y no la encuentra cree que se equivocó de tienda.
   it('una tienda ya conectada se marca y no deja volver a conectarla', async () => {
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
     await userEvent.click(await screen.findByRole('button', { name: /Elige tu tienda/ }));
     await userEvent.click(await screen.findByText('El Gato Bobah Sur — Monterrey'));
     expect(await screen.findByText(/ya está conectada/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Conectar$/ })).toBeDisabled();
   });
 
-  // Cambiar de app dos veces seguidas puede hacer que la respuesta de la PRIMERA llegue al final.
-  // Sin descartarla, la pantalla queda mostrando las tiendas de una app distinta de la elegida —con
-  // sus nombres reales, así que se ve bien— y el alta conecta la tienda a la plataforma equivocada.
-  it('descarta las tiendas de una app que ya no está elegida', async () => {
+  // Cambiar de pestaña con el alta abierta puede hacer que la respuesta de la PRIMERA plataforma
+  // llegue al final. Sin descartarla, la pantalla queda mostrando las tiendas de otra app —con sus
+  // nombres reales, así que se ve bien— y el alta conecta la tienda a la plataforma equivocada.
+  it('descarta las tiendas de una plataforma que ya no está elegida', async () => {
     let responderUber: (t: api.TiendaDePlataforma[]) => void = () => {};
     vi.mocked(api.tiendasDisponibles).mockImplementation((id) =>
       id === 6
@@ -128,11 +147,9 @@ describe('PlataformasPage', () => {
           ]),
     );
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
+    await vi.waitFor(() => expect(api.tiendasDisponibles).toHaveBeenCalledWith(6));
     // DiDi no tiene lista (su tienda se autoriza con enlace): la otra app con lista es Rappi.
-    await userEvent.click(await screen.findByRole('button', { name: 'Rappi' }));
+    await userEvent.click(screen.getByRole('button', { name: /Rappi/ }));
     await screen.findByRole('button', { name: /Elige tu tienda/ });
     responderUber([
       { externalStoreId: 'uber-1', name: 'Bobah en Uber', city: 'Monterrey', posConnected: false, alreadyAdded: false },
@@ -147,15 +164,12 @@ describe('PlataformasPage', () => {
   it('si no se pueden traer las tiendas, deja escribir el id a mano', async () => {
     vi.mocked(api.tiendasDisponibles).mockRejectedValue(new Error('sin credenciales'));
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
     expect(await screen.findByText(/No se pudo traer la lista/)).toBeInTheDocument();
   });
 
-  // DOS `Page` ANIDADOS SON 48 px DE RELLENO QUE NO SEPARA NADA. La comparación de menú se pinta
-  // dentro de esta pantalla, que ya está en un `Page`; cuando ella traía el suyo, la tableta perdía
-  // el 8% de su alto en márgenes y el ancho se recortaba dos veces. `maxW` es la firma del `Page`.
-  it('no envuelve la comparación de menú en un segundo contenedor de página', async () => {
+  // DOS `Page` ANIDADOS SON 48 px DE RELLENO QUE NO SEPARA NADA: la tableta perdía el 8% de su alto
+  // en márgenes y el ancho se recortaba dos veces. `maxW` es la firma del `Page`.
+  it('las piezas de la conexión no traen un segundo contenedor de página', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
       {
         id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc',
@@ -181,9 +195,47 @@ describe('PlataformasPage', () => {
     ]);
     montar();
     await screen.findByText(/Sucursal Centro/);
-    expect(screen.queryByText('Conectar una tienda')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Conectar otra tienda/ }));
-    expect(await screen.findByText('Conectar una tienda')).toBeInTheDocument();
+    expect(await screen.findByText('Conectar una tienda de Uber Eats')).toBeInTheDocument();
+  });
+
+  // T037: la segunda tienda aparece sin recargar en la lista y en el conteo de la pestaña, que es
+  // de donde salen también los chips de las otras secciones.
+  it('tras dar de alta la segunda tienda se refrescan la lista y el conteo de la pestaña', async () => {
+    const centro = { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null };
+    vi.mocked(api.listarConexiones).mockResolvedValue([centro]);
+    vi.mocked(api.crearConexion).mockImplementation(async () => {
+      vi.mocked(api.listarConexiones).mockResolvedValue([centro, { ...centro, id: 2, externalStoreId: '3806dacf-965d-4b09-91b6-6d40ad5e15db', label: 'Sucursal Sur' }]);
+      return { id: 2 };
+    });
+    montar();
+    await screen.findByText('Sucursal Centro');
+    expect(screen.queryByTestId('segmented-count-6')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Conectar otra tienda/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Elige tu tienda/ }));
+    await userEvent.click(await screen.findByText('El Gato Bobah — Monterrey'));
+    await userEvent.type(screen.getByPlaceholderText('Sucursal Centro'), 'Sucursal Sur');
+    await userEvent.click(screen.getByRole('button', { name: /Conectar$/ }));
+    expect(api.crearConexion).toHaveBeenCalledWith({ platformId: 6, externalStoreId: '3806dacf-965d-4b09-91b6-6d40ad5e15db', label: 'Sucursal Sur' });
+    expect(await screen.findByText('Sucursal Sur')).toBeInTheDocument();
+    expect(await screen.findByTestId('segmented-count-6')).toHaveTextContent('2');
+    // El alta se cierra al terminar.
+    expect(screen.getByRole('button', { name: /Conectar otra tienda/ })).toBeInTheDocument();
+  });
+
+  // La sucursal de cada tienda y si recibe pedidos, en el renglón.
+  it('cada tienda dice su sucursal y si recibe pedidos', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', branchName: 'Matriz', active: true, credentialsConfigured: true, lastRead: null },
+      { id: 2, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'def', label: 'Sucursal Sur', branchName: 'Sur', active: true, credentialsConfigured: false, lastRead: null },
+      { id: 3, platformId: 5, platformName: 'Didi', externalStoreId: 'ghi', label: 'DiDi Centro', active: true, credentialsConfigured: true, lastRead: null },
+    ]);
+    montar();
+    expect(await screen.findByText('Matriz · Recibe pedidos')).toBeInTheDocument();
+    expect(screen.getByText('Sur · Falta conectar con Uber Eats')).toBeInTheDocument();
+    // Solo la plataforma de la pestaña.
+    expect(screen.queryByText('DiDi Centro')).not.toBeInTheDocument();
   });
 
   // LA LLAVE DE FIRMA (spec 021). Sin ella ningún pedido de la app entra, y ninguna otra pantalla
@@ -208,7 +260,7 @@ describe('PlataformasPage', () => {
       await userEvent.click(screen.getByRole('button', { name: /^Guardar la llave/ }));
 
       expect(api.guardarLlave).toHaveBeenCalledWith(6, LLAVE);
-      expect(await screen.findByText(/Recibe pedidos/)).toBeInTheDocument();
+      expect(await screen.findByText('· Recibe pedidos')).toBeInTheDocument();
     });
 
     // UNA VEZ GUARDADA NO SE VUELVE A VER. Ni en el campo ni en texto: lo que se puede releer desde
@@ -223,7 +275,7 @@ describe('PlataformasPage', () => {
       await userEvent.type(campo, LLAVE);
       vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
       await userEvent.click(screen.getByRole('button', { name: /^Guardar la llave/ }));
-      await screen.findByText(/Recibe pedidos/);
+      await screen.findByText('· Recibe pedidos');
 
       expect(screen.queryByDisplayValue(LLAVE)).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain(LLAVE);
@@ -276,10 +328,28 @@ describe('Acceso a la app de la plataforma', () => {
   };
 
   it('sin credenciales lo dice antes que nada, y solo para las apps que este sistema sabe usar', async () => {
-    montar();
+    const { unmount } = montar();
     expect(await screen.findByText(/· Falta conectar$/)).toBeInTheDocument();
+    unmount();
     // Didi no está disponible: pedirle credenciales que nadie va a usar solo confunde.
+    montar('/plataformas/conexion?p=5');
+    await screen.findByText('Tus tiendas');
+    await vi.waitFor(() => expect(api.getCredentialsState).toHaveBeenCalledWith(5));
     expect(screen.queryByRole('button', { name: /Conectar con Didi/ })).not.toBeInTheDocument();
+  });
+
+  // El cliente nunca ve «Prueba»/«Pruebas» (spec 107, R9): el tipo de app se nombra como el portal.
+  it('la ayuda de Uber nombra el tipo de app como el portal, sin decir «Pruebas»', async () => {
+    vi.mocked(api.getCredentialsState).mockImplementation(async (id: number) =>
+      id === 6
+        ? { available: true, environment: 'sandbox', configured: false, needsRecapture: false }
+        : { available: false, configured: false, needsRecapture: false },
+    );
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Dónde encontrar las credenciales de Uber Eats/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toMatch(/de tipo Testing/);
+    expect(dialog.textContent).not.toMatch(/prueba/i);
   });
 
   it('guarda, y el secreto no vuelve a la pantalla', async () => {
@@ -377,8 +447,6 @@ describe('Acceso a la app de la plataforma', () => {
   it('al dar de alta una tienda sin acceso a la app, manda a conectarla primero', async () => {
     vi.mocked(api.tiendasDisponibles).mockRejectedValue(new ApiError(412, 'PLATFORM_NOT_CONFIGURED', 'x', 'req'));
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Uber Eats' }));
     expect(await screen.findByText(/Primero conecta con Uber Eats/)).toBeInTheDocument();
     // Y no se ofrece terminar un alta que no puede terminar: el nombre y el botón esperan.
     expect(screen.queryByPlaceholderText('Sucursal Centro')).not.toBeInTheDocument();
@@ -413,7 +481,7 @@ describe('Acceso a la app de la plataforma', () => {
       },
     ]);
     montar();
-    const conexion = await screen.findByText('Conexión con las plataformas');
+    const conexion = await screen.findByText(/· Falta conectar$/);
     const tiendas = screen.getByText('Tus tiendas');
     expect(conexion.compareDocumentPosition(tiendas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // La llave de pedidos es su propio renglón, no un «Uber Eats» repetido.
@@ -456,22 +524,21 @@ describe('DiDi (spec 105)', () => {
   // La ayuda se escribió primero para Uber. Con el mismo componente, DiDi mostraría los pasos de
   // Uber: quien la abre buscaría permisos que DiDi no tiene.
   it('pide App ID y App Secret, y su ayuda no habla de Uber', async () => {
-    montar();
+    montar('/plataformas/conexion?p=5');
     await userEvent.click(await screen.findByRole('button', { name: /Conectar con Didi/ }));
     expect(screen.getByLabelText('App ID de Didi')).toBeInTheDocument();
     expect(screen.getByLabelText('App Secret de Didi')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Dónde encontrar las credenciales de Didi/ }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toMatch(/developer\.didi-food\.com/);
-    expect(dialog.textContent).toMatch(/app de prueba/);
+    expect(dialog.textContent).toMatch(/elige tu app/);
+    expect(dialog.textContent).not.toMatch(/prueba/i);
     expect(dialog.textContent?.toLowerCase()).not.toMatch(/uber|eats/);
   });
 
   it('da de alta la tienda sin pedir cuál: el sistema le pone su identificador', async () => {
     vi.mocked(api.crearConexion).mockResolvedValue({ id: 9 });
-    montar();
-    await userEvent.click(await screen.findByRole('button', { name: /De qué plataforma/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Didi' }));
+    montar('/plataformas/conexion?p=5');
     expect(await screen.findByText(/autoriza la tienda en DiDi desde «Tus tiendas»/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Elige tu tienda/ })).not.toBeInTheDocument();
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
@@ -483,7 +550,7 @@ describe('DiDi (spec 105)', () => {
   it('sin autorizar ofrece solo autorizar y comprobar, y dice si DiDi aún no confirma', async () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
     vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
-    montar();
+    montar('/plataformas/conexion?p=5');
     expect(await screen.findByText('Falta autorizar en DiDi')).toBeInTheDocument();
     const link = await screen.findByRole('link', { name: /Autorizar en DiDi/ });
     await vi.waitFor(() => expect(link).toHaveAttribute('href', 'https://didi-food.com/es-MX/store/ui-sdk/authorization?appShopId=x'));
@@ -503,7 +570,7 @@ describe('DiDi (spec 105)', () => {
   it('pide el enlace una sola vez, y lo reintenta solo si falló', async () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
     vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
-    montar();
+    montar('/plataformas/conexion?p=5');
     await screen.findByRole('link', { name: /Autorizar en DiDi/ });
     await vi.waitFor(() => expect(api.createAuthorizationLink).toHaveBeenCalledTimes(1));
     await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
@@ -516,7 +583,7 @@ describe('DiDi (spec 105)', () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
     vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
     vi.mocked(api.createAuthorizationLink).mockRejectedValueOnce(new Error('429'));
-    montar();
+    montar('/plataformas/conexion?p=5');
     expect(await screen.findByText(/No se pudo preparar el enlace de DiDi/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
     await vi.waitFor(() => expect(api.createAuthorizationLink).toHaveBeenCalledTimes(2));
@@ -528,7 +595,7 @@ describe('DiDi (spec 105)', () => {
     let guardado = false;
     vi.mocked(api.saveCredentials).mockImplementation(async () => { guardado = true; });
     vi.mocked(api.listarConexiones).mockImplementation(async () => [{ ...didiStore, credentialsConfigured: guardado }]);
-    montar();
+    montar('/plataformas/conexion?p=5');
     expect(await screen.findByText('Falta conectar con DiDi')).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /Conectar con Didi/ }));
     await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
@@ -545,7 +612,7 @@ describe('DiDi (spec 105)', () => {
     let rotating = false;
     vi.mocked(api.saveCredentials).mockImplementation(async () => { rotating = true; });
     vi.mocked(api.estadoDeLlave).mockImplementation(async () => ({ configured: true, rotating: rotating }));
-    montar();
+    montar('/plataformas/conexion?p=5');
     await userEvent.click(await screen.findByRole('button', { name: /Cambiar credenciales/ }));
     await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
     await userEvent.type(screen.getByLabelText('App Secret de Didi'), 'otro-secreto-de-prueba-0123');
@@ -557,7 +624,7 @@ describe('DiDi (spec 105)', () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
     vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
     vi.mocked(api.getAuthorizationState).mockResolvedValue({ linked: true, expiresAt: '2020-01-01T00:00:00Z' });
-    montar();
+    montar('/plataformas/conexion?p=5');
     expect(await screen.findByText(/El acceso venció · autoriza de nuevo/)).toBeInTheDocument();
     expect(screen.queryByText(/^Ligada/)).not.toBeInTheDocument();
   });
@@ -567,7 +634,7 @@ describe('DiDi (spec 105)', () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
     vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
     vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
-    const { unmount } = montar();
+    const { unmount } = montar('/plataformas/conexion?p=5');
     await screen.findByText('DiDi Centro', { exact: false });
     await vi.waitFor(() => expect(api.estadoDeLlave).toHaveBeenCalledWith(5));
     await new Promise((r) => setTimeout(r, 0));
@@ -576,7 +643,7 @@ describe('DiDi (spec 105)', () => {
     unmount();
 
     vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
-    montar();
+    montar('/plataformas/conexion?p=5');
     expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
     expect(screen.getByText('App Secret anterior de Didi')).toBeInTheDocument();
     // Su ayuda es la de la llave de webhooks de Uber: con DiDi no aplica.

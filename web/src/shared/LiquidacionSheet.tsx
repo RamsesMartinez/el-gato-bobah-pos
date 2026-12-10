@@ -4,11 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
   DrawerRoot, DrawerBackdrop, DrawerContent, DrawerBody, DrawerHeader, DrawerFooter,
-} from '../../components/ui/drawer';
-import { settlementsApi, type Settlement, type SettlementInput } from '../../api/settlements';
-import { money } from '../../utils/format';
-import { fechaYHora } from '../../utils/horaDelNegocio';
-import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+} from '../components/ui/drawer';
+import { settlementsApi, type Settlement, type SettlementInput } from '../api/settlements';
+import { money } from '../utils/format';
+import { fechaYHora } from '../utils/horaDelNegocio';
+import { useHoraDelNegocio } from '../hooks/useHoraDelNegocio';
 
 interface Props {
   orderId: number;

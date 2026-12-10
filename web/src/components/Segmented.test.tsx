@@ -36,3 +36,17 @@ test('el grupo lleva su nombre', () => {
   wrap(<Segmented label="Almacén" value="1" options={opts} onChange={vi.fn()} />);
   expect(screen.getByRole('group', { name: 'Almacén' })).toBeInTheDocument();
 });
+
+// Spec 107: la pestaña de una plataforma con dos tiendas lleva el conteo; con una sola, el número
+// no dice nada y le quita ancho a una fila que a 1024 px ya va justa.
+test('el conteo se pinta solo cuando es mayor que uno', () => {
+  wrap(<Segmented label="Plataforma" value="1" onChange={vi.fn()} options={[
+    { value: '1', label: 'Uber Eats', count: 2 },
+    { value: '2', label: 'DiDi Food', count: 1 },
+    { value: '3', label: 'Rappi' },
+  ]} />);
+  expect(screen.getByRole('button', { name: /Uber Eats/ })).toHaveTextContent('Uber Eats2');
+  expect(screen.getByTestId('segmented-count-1')).toHaveTextContent('2');
+  expect(screen.queryByTestId('segmented-count-2')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('segmented-count-3')).not.toBeInTheDocument();
+});

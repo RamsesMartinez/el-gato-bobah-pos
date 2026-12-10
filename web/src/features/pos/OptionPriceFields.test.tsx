@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { Provider } from '../../components/ui/provider';
 import { OptionPriceFields } from './OptionPriceFields';
-import type { DesglosePrecio } from './precioPlataforma';
+import type { DesglosePrecio } from '../../domain/precioPlataforma';
 
 const api = vi.hoisted(() => ({
   setPlatformOptionPrice: vi.fn(() => Promise.resolve({})),

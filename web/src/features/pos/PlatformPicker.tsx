@@ -3,7 +3,7 @@ import { Box, Button, HStack, IconButton, Input, Text } from '@chakra-ui/react';
 import { LuCircleHelp } from 'react-icons/lu';
 
 import { useMenu } from '../../hooks/useMenu';
-import { nombreDeLista } from './precioPlataforma';
+import { nombreDeLista } from '../../domain/precioPlataforma';
 
 // Selector de lista de precios. Siempre visible y siempre diciendo con cuál se está cobrando: el
 // riesgo de esta feature no es equivocarse al elegir, es no darse cuenta de que quedó elegida.

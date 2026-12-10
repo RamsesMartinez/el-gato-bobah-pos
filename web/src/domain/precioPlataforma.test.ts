@@ -1,6 +1,6 @@
 import { describe, expect, test, it } from 'vitest';
 import { precioDeLista, deltaDeLista, desglosePrecio, desgloseDelta, nombreDeLista, MOSTRADOR } from './precioPlataforma';
-import type { Menu } from '../../types/pos';
+import type { Menu } from '../types/pos';
 
 const menu = {
   version: 1,

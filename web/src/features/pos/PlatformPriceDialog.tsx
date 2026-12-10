@@ -12,7 +12,7 @@ import { usePlatformPrice } from '../../hooks/usePlatformPrice';
 import { useUiStore } from '../../stores/ui';
 import { money } from '../../utils/format';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
-import type { DesglosePrecio } from './precioPlataforma';
+import type { DesglosePrecio } from '../../domain/precioPlataforma';
 import { montoTecleado } from '../../domain/numeros';
 
 // Corregir el precio de UN producto en UNA plataforma, desde la pantalla de venta.

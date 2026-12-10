@@ -26,10 +26,8 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   - **Una pareja apunta a un producto O a una opción** (`product_id` / `modifier_option_id` según
     `local_kind`, con `check`). Antes la opción se guardaba en `product_id`; la 0077 aborta si
     encuentra una así en vez de adivinar.
-  - **El precio por plataforma lo escribe la lectura del menú** cuando la tienda está conectada
-    (`source = platform`); la captura a mano de esa fila responde 409 `PLATFORM_PRICE_MANAGED`. Con
-    dos tiendas de la misma plataforma no se copia nada, porque el precio es por plataforma y una
-    pisaría a la otra (log `platform_price_sync_failed reason=several_stores_same_platform`).
+  - **El precio lo escribe la lectura del menú, POR TIENDA** (spec 107, 0139): en
+    `platform_store_product_prices` / `platform_store_option_prices`. Ver «Precio por tienda» abajo.
   - **La copia de precios avisa al POS** por `OnPricesSynced`, que httpapi conecta al caché del
     menú y al canal de avisos. Un camino nuevo que escriba precios fuera de un handler tiene que
     avisar igual, o las tabletas cobran con el precio viejo hasta 24 horas.
@@ -170,3 +168,52 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Probar en local**: `DIDI_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en el `deploy/.env` del
   worktree (DiDi simulado acepta cualquier credencial y da enlace y acceso de mentira), y
   `make didi-aviso-de-prueba secreto=… [tipo=orderCancel pedido=…] [efectivo=1]`.
+
+## Precio por tienda (spec 107)
+
+- **Dos tablas nuevas, no una llave nueva.** `platform_store_product_prices (connection_id,
+  product_id)` y `platform_store_option_prices (connection_id, modifier_option_id)` las escribe
+  solo la lectura del menú de esa tienda. La tabla por plataforma (`product_platform_prices`)
+  quedó como precio capturado **a mano** (Rappi, o respaldo de una conectada); sus filas
+  `source = 'platform'` las escribió la sincronía anterior, la versión nueva las ignora y **se borran
+  en una subida posterior** (la versión anterior las lee durante el traslape).
+- **La regla de la captura manual** (una sola función, `effectivePlatformPrices`, usada por el menú
+  del POS y por el cobro): precio de la tienda activa de esa plataforma en la sucursal de precios; si
+  varias tienen el producto, la dada de alta primero (menor `platform_connections.id`); si ninguna,
+  el capturado a mano; si tampoco, el margen. El documento del menú no cambió de forma
+  (`platformPrices`, `platformSynced`): «Lo pone {plataforma}» sale de `platformSynced`.
+- **La sucursal de precios** es `pricing_branch_id(empresa)`: la elegida en la sesión, la única
+  activa o la matriz; nunca truena (el menú es de toda la empresa). Con un selector de sucursal, el
+  caché del menú tendrá que separarse por sucursal.
+- **La captura a mano** se rechaza (409 `PLATFORM_PRICE_MANAGED`) si el precio efectivo viene de
+  una tienda, y sus upserts ponen `source = 'manual'`: una fila vieja `platform` capturada encima
+  pasa a ser manual.
+- **El relleno de la 0139** copió cada precio `platform` viejo a la tienda que tenía ese producto
+  emparejado para captura, solo si era UNA. Con dos tiendas candidatas no se copió (la fila vieja no
+  dice de cuál era); la siguiente lectura de cada tienda lo pone.
+- **La comparación de diferencias** de una tienda usa SU precio (tienda → manual → margen).
+- Los pedidos que entran por API siguen cobrando lo que manda la plataforma; nada de esto los toca.
+- Cambiar una tienda o sus precios sube la versión del catálogo (trigger de la 0093 en las tablas
+  nuevas y en `platform_connections`).
+
+## Liquidaciones en el módulo (spec 107)
+
+- `GET /platform-settlements` (lista paginada) y `/platform-settlements/summary` comparten el MISMO
+  predicado en `queries/settlements.sql`: plataforma, periodo, tienda opcional, no juntado, ni
+  cancelado ni reembolsado. Se editan juntos.
+- La tienda de un pedido es la de su pedido entrante; `platform_incoming_orders.order_id` NO es
+  único, así que el filtro va con `exists` y el nombre con `distinct on`. Un pedido capturado a mano
+  no tiene tienda: sale solo con «Todas», y por eso la suma de las tiendas puede no dar «Todas».
+- Gate: «ver ventas», el mismo del resumen. Capturar sigue con su permiso y su hoja de siempre.
+
+## El módulo en el riel (spec 107)
+
+- Plataformas es módulo propio debajo de Menú con cuatro secciones (`/plataformas/resumen|menu|
+  liquidaciones|conexion`); Emparejar (`/plataformas/:id/emparejar`) se marca dentro de Menú y
+  precios. Cada sección se mide con su propio nombre (`uso.go` y `rutas-medidas.ts`).
+- El botón del riel angosto bajó de 72 a 64 px para que los nueve módulos quepan a 1280×854.
+- Sin logos de las plataformas: ninguna guía de marca pública lo permite a un integrador (revisado el
+  2026-12-09); el distintivo es nombre e iniciales con el color de cada una (`marca.ts`).
+- La interfaz del cliente no dice «Pruebas» ni distingue tiendas de prueba, y las fallas de avisos
+  no se le muestran (van a la consola de staff).
+- El timbre de pedido entrante suena con amplitud 0.97 (`AMPLITUD_MAXIMA`): el máximo sin recortar.

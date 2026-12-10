@@ -19,7 +19,7 @@ import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
 import { adminApi, type AdminModifierOption } from '../../api/admin';
 import { toaster } from '../../components/ui/toaster';
-import { deltaDeLista, desgloseDelta, desglosePrecio, nombreDeLista, precioDeLista } from './precioPlataforma';
+import { deltaDeLista, desgloseDelta, desglosePrecio, nombreDeLista, precioDeLista } from '../../domain/precioPlataforma';
 import { alTocarUnaSola, cabeOtra, cantidadDe, coincideOpcion, sinNoAplica, sumarUna } from './seleccionModificadores';
 import { combinacionGuardada, completarConLaUltima, guardarCombinacion } from './ultimaCombinacion';
 import { OptionPriceFields } from './OptionPriceFields';

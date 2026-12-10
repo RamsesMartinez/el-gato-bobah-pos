@@ -7,7 +7,7 @@ import * as api from '../../api/plataformas';
 
 vi.mock('../../api/plataformas', async () => {
   const real = await vi.importActual<typeof api>('../../api/plataformas');
-  return { ...real, listarConexiones: vi.fn(), diferencias: vi.fn(), leerMenu: vi.fn() };
+  return { ...real, diferencias: vi.fn(), leerMenu: vi.fn() };
 });
 
 const conexion = (over: Partial<api.ConexionDePlataforma> = {}): api.ConexionDePlataforma => ({
@@ -31,17 +31,17 @@ const conexion = (over: Partial<api.ConexionDePlataforma> = {}): api.ConexionDeP
 });
 
 // La pantalla usa el formateador de hora del negocio, que consulta la zona por react-query.
-const montar = () =>
+// La tienda llega por prop: la elige la pestaña de la sección (spec 107), no un selector propio.
+const montar = (c: api.ConexionDePlataforma = conexion()) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <Provider>
-        <MenuDePlataformaPage />
+        <MenuDePlataformaPage conexion={c} />
       </Provider>
     </QueryClientProvider>,
   );
 
 beforeEach(() => {
-  vi.mocked(api.listarConexiones).mockResolvedValue([conexion()]);
   vi.mocked(api.diferencias).mockResolvedValue({
     readAt: '2026-09-15T10:00:00Z',
     stale: false,
@@ -83,7 +83,7 @@ describe('MenuDePlataformaPage', () => {
 
   // La constitución prohíbe nombrar internals en pantalla.
   it('traduce el fallo y no muestra el nombre del campo', async () => {
-    vi.mocked(api.listarConexiones).mockResolvedValue([
+    montar(
       conexion({
         lastRead: {
           id: 9,
@@ -95,25 +95,34 @@ describe('MenuDePlataformaPage', () => {
           stale: false,
         },
       }),
-    ]);
-    montar();
+    );
     expect(await screen.findByText(/tardó demasiado en responder/)).toBeInTheDocument();
     expect(screen.queryByText(/tiempo_agotado/)).not.toBeInTheDocument();
   });
 
   // Los tres estados significan cosas opuestas y una pantalla mal hecha los muestra igual.
   it('distingue «nunca se ha leído» de «sin diferencias»', async () => {
-    vi.mocked(api.listarConexiones).mockResolvedValue([conexion({ lastRead: null })]);
-    montar();
+    montar(conexion({ lastRead: null }));
     expect(await screen.findByText(/Nunca se ha leído/)).toBeInTheDocument();
   });
 
   it('dice cuando la tienda no está conectada', async () => {
-    vi.mocked(api.listarConexiones).mockResolvedValue([
-      conexion({ credentialsConfigured: false, lastRead: null }),
-    ]);
-    montar();
+    montar(conexion({ credentialsConfigured: false, lastRead: null }));
     expect(await screen.findByText(/No se puede leer el menú hasta conectar con la plataforma/)).toBeInTheDocument();
+  });
+
+  // Cambiar de chip cambia la tienda: la comparación se vuelve a pedir para la nueva.
+  it('al cambiar la tienda pide la comparación de la nueva', async () => {
+    const { rerender } = montar();
+    await screen.findByText(/Sodas explosivas/);
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <Provider>
+          <MenuDePlataformaPage conexion={conexion({ id: 2, label: 'Sucursal Sur' })} />
+        </Provider>
+      </QueryClientProvider>,
+    );
+    await vi.waitFor(() => expect(api.diferencias).toHaveBeenLastCalledWith(2, ['precio', 'disponibilidad']));
   });
 
   // `overflowY` SIN ALTO NO HACE SCROLL: la caja crece con el contenido y empuja hacia abajo todo

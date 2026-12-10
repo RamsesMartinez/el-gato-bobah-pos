@@ -1,5 +1,5 @@
-import type { Menu } from '../../types/pos';
-import { round2 } from '../../domain/cobro';
+import type { Menu } from '../types/pos';
+import { round2 } from './cobro';
 
 // Espejo en el cliente de la regla del servidor (domain.PlatformPrice). El servidor sigue siendo la
 // autoridad —recalcula todo al cobrar— pero la pantalla tiene que mostrar el mismo número, o el

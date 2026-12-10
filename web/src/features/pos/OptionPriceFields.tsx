@@ -7,7 +7,7 @@ import { toaster } from '../../components/ui/toaster';
 import { usePlatformOptionPrice } from '../../hooks/usePlatformPrice';
 import { money } from '../../utils/format';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
-import type { DesglosePrecio } from './precioPlataforma';
+import type { DesglosePrecio } from '../../domain/precioPlataforma';
 import { montoTecleado } from '../../domain/numeros';
 
 // Corregir el cargo de UN extra en UNA plataforma, dentro del diálogo que ya existía para

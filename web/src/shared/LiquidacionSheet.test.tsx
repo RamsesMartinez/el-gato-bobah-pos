@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { Provider } from '../../components/ui/provider';
+import { Provider } from '../components/ui/provider';
 import { LiquidacionSheet } from './LiquidacionSheet';
 
 const api = vi.hoisted(() => ({
@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   save: vi.fn(() => Promise.resolve({})),
   summary: vi.fn(),
 }));
-vi.mock('../../api/settlements', async (orig) => ({
+vi.mock('../api/settlements', async (orig) => ({
   ...(await orig<object>()), settlementsApi: api,
 }));
 

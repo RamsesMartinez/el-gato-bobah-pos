@@ -9,7 +9,7 @@ import {
   DialogTitle, DialogCloseTrigger,
 } from '../../components/ui/dialog';
 import { useUiStore } from '../../stores/ui';
-import { LiquidacionSheet } from './LiquidacionSheet';
+import { LiquidacionSheet } from '../../shared/LiquidacionSheet';
 import { settlementsApi } from '../../api/settlements';
 import { money } from '../../utils/format';
 import { round2 } from '../../domain/cobro';
