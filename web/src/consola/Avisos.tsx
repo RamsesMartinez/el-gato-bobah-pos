@@ -137,7 +137,7 @@ export function Avisos({
         <Filtro etiqueta="Empresa" valor={empresaNombre} onClick={() => setHoja('empresa')} />
         <Filtro
           etiqueta="Sucursal"
-          valor={sucursalNombre}
+          valor={typeof filtro.company === 'number' ? sucursalNombre : 'elige una empresa'}
           disabled={typeof filtro.company !== 'number'}
           onClick={() => setHoja('sucursal')}
         />
@@ -171,9 +171,8 @@ export function Avisos({
             <thead>
               <tr>
                 <th>Hora (CDMX)</th>
-                <th>Plataforma</th>
+                <th>Plataforma · evento</th>
                 <th>Empresa · sucursal</th>
-                <th>Evento</th>
                 <th>Resultado</th>
                 <th>Ambiente</th>
                 <th>Tienda · tamaño</th>
@@ -303,12 +302,14 @@ function Renglon({ aviso: a, alAbrir }: { aviso: Aviso; alAbrir: () => void }) {
           {horaDeNegocio(a.receivedAt)}
         </button>
       </td>
-      <td>{PLATAFORMAS[a.platform] ?? a.platform}</td>
+      <td>
+        {PLATAFORMAS[a.platform] ?? a.platform}
+        {a.eventType && <div className="avisos-razon mono">{a.eventType}</div>}
+      </td>
       <td>
         {a.company ? a.company.name : <span className="tenue">Sin empresa</span>}
         {a.branch && <span className="tenue"> · {a.branch.name}</span>}
       </td>
-      <td className="mono tenue">{a.eventType ?? '—'}</td>
       <td>
         <Pastilla outcome={a.outcome} />
         {a.reason && <div className="avisos-razon">{RAZONES[a.reason] ?? a.reason}</div>}
