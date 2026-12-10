@@ -4,7 +4,9 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +15,12 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/app"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/auth"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/cache"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/config"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/httpapi"
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/realtime"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store/db"
 )
@@ -399,4 +406,43 @@ func TestChargeWithoutRegisterQueriesAreIsolated(t *testing.T) {
 		t.Fatalf("el ajuste de la dueña debe seguir encendido (%v, %v)", on, err)
 	}
 
+}
+
+// HTTP: cambiarlo pide configurar la caja, `enabled` ausente es 400, y el 409 dice qué caja cerrar sin
+// la cadena de errores por delante.
+func TestChargeWithoutRegisterHTTP(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	jm := auth.NewManager("secreto-de-pruebas-suficientemente-largo-para-el-manager", nil)
+	h := httpapi.NewHandlers(httpapi.Deps{JWT: jm, Backoffice: app.NewBackofficeService(st, nil),
+		MenuCache: cache.NewMenuCache(""), Broker: realtime.NewBroker()})
+	r := httpapi.Router(config.Config{}, jm, h, st)
+	token := func(username, role string) (int64, string) {
+		id := makeUser(t, st, username, role)
+		tok, err := jm.Issue(domain.User{ID: id, CompanyID: defaultCompanyID, Name: username, Role: domain.Role(role)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, tok
+	}
+	_, cajeroTok := token("beto-110", "cajero")
+	gerente, gerenteTok := token("gina-110", "gerente")
+	const path = "/api/v1/settings/charge-without-register"
+	if w := do(t, r, http.MethodPut, path, cajeroTok, jsonOf(t, map[string]any{"enabled": true}), "application/json"); w.Code != http.StatusForbidden {
+		t.Fatalf("sin configurar la caja = %d; quiere 403", w.Code)
+	}
+	for _, body := range []map[string]any{{}, {"enabled": nil}, {"enabled": "sí"}} {
+		if w := do(t, r, http.MethodPut, path, gerenteTok, jsonOf(t, body), "application/json"); w.Code != http.StatusBadRequest {
+			t.Fatalf("%v = %d; quiere 400", body, w.Code)
+		}
+	}
+	abrirCajaPrincipal(t, st, gerente)
+	w := do(t, r, http.MethodPut, path, gerenteTok, jsonOf(t, map[string]any{"enabled": true}), "application/json")
+	var got struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	if w.Code != http.StatusConflict || got.Error.Code != "CASH_SESSION_OPEN" || !strings.HasPrefix(got.Error.Message, "Cierra Caja principal") {
+		t.Fatalf("con caja abierta = %d %s; quiere 409 CASH_SESSION_OPEN que empiece con «Cierra Caja principal»", w.Code, w.Body.String())
+	}
 }

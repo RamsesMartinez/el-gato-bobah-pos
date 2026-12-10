@@ -9,6 +9,7 @@ import { Page } from '../../components/Page';
 import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
 import { ManageRegistersTab } from './administrar';
+import { CobrarSinAbrirCaja } from '../../shared/CobrarSinAbrirCaja';
 import { HistoryTab } from './reporte';
 import { RegistersTab } from './turno';
 
@@ -63,6 +64,7 @@ export function CashPage() {
         {(canManage || canBusiness) && (
           <Tabs.Content value="gestion" px={0} pt={4}>
             <VStack align="stretch" gap={6}>
+              {canManage && <CobrarSinAbrirCaja />}
               {canManage && <ManageRegistersTab />}
               {canManage && <ToleranciaDeDiferencia />}
               {canManage && <ModoDelCierre />}

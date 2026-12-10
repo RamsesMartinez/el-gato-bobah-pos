@@ -42,4 +42,6 @@ const MENSAJES_DE_CUENTA: Record<string, string> = {
   CLOCK_OUT_WITH_PIN: 'Marca tu salida con tu PIN para cerrar la caja.',
   // Al cerrar: otro cierre autorizado ya dejó la entrada «sin salida». Al reintentar, cierra.
   ATTENDANCE_STATE_CHANGED: 'La asistencia cambió en otra tableta. Vuelve a intentarlo.',
+  // Cobrar sin abrir caja (spec 110). CASH_SESSION_OPEN no va aquí: el del servidor nombra la caja.
+  CHARGES_WITHOUT_REGISTER: 'El negocio cobra sin abrir caja. Para abrir caja, cambia el ajuste en Caja › Administrar.',
 };

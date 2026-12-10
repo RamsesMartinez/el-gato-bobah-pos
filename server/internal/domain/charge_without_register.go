@@ -32,7 +32,7 @@ func CanEnableChargeWithoutRegister(openRegisters []string) error {
 	if len(openRegisters) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w: cierra %s con su corte antes de cobrar sin abrir caja", ErrRegisterOpenForSetting, strings.Join(openRegisters, ", "))
+	return fmt.Errorf("%w: Cierra %s con su corte para poder cobrar sin abrir caja", ErrRegisterOpenForSetting, strings.Join(openRegisters, ", "))
 }
 
 // PaymentVoidableWithoutShift dice si un pago sin turno se puede devolver como mal cobrado: con el

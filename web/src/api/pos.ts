@@ -247,6 +247,8 @@ export const posApi = {
       openedAt?: string;
       businessDate?: string;
       deOtroDia?: boolean;
+      // El negocio cobra sin abrir caja (spec 110): no hay franja ni aviso, se cobra directo.
+      chargeWithoutRegister?: boolean;
     }>('/cash-status'),
 
   businessSettings: () => api.get<BusinessSettings>('/business-settings'),
@@ -278,6 +280,9 @@ export const posApi = {
   // ausentes no se tocan, y guardar este no puede pisar la zona ni el costo de envío.
   updateArqueoCiego: (blindCashCount: boolean) =>
     api.put<BusinessSettings>('/business-settings', { blindCashCount }),
+  // «Cobrar sin abrir caja» (spec 110). Encender con una caja abierta responde 409 CASH_SESSION_OPEN.
+  setChargeWithoutRegister: (enabled: boolean) =>
+    api.put<{ chargeWithoutRegister: boolean }>('/settings/charge-without-register', { enabled }),
 };
 
 // El dinero viaja como string decimal exacto (ver types/pos.ts).
@@ -317,6 +322,8 @@ export interface BusinessSettings {
   // Si quien cuenta el cajón ve lo que el sistema espera. Encendido, la diferencia aparece al
   // confirmar el cierre.
   blindCashCount: boolean;
+  // Spec 110: opcional, el front sube antes que la API.
+  chargeWithoutRegister?: boolean;
   // Identificación: cómo se identifica quien opera la estación y cada cuánto deja de estarlo.
   pinOnlyUnlock: boolean;
   lockAfterSeconds: number;
