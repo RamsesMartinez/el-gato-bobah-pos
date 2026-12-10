@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -207,14 +208,33 @@ func rateKeyIP(r *http.Request, behindProxy bool) string {
 				last = after
 			}
 			if ip := strings.TrimSpace(last); ip != "" {
-				return ip
+				return ipBucket(ip)
 			}
 		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
+		return ipBucket(host)
 	}
 	return r.RemoteAddr
+}
+
+// ipBucket groups an IPv6 address by its /64: quien tiene un /64 —lo normal en IPv6— podría rotar
+// de dirección en cada petición y nunca llegar al límite (spec 106). Una IPv4, también la mapeada
+// en IPv6, se queda tal cual.
+func ipBucket(s string) string {
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return s
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	p, err := addr.Prefix(64)
+	if err != nil {
+		return s
+	}
+	return p.String()
 }
 
 // rateLimit is a per-IP request throttle. It counts EVERY request so a flood (login
