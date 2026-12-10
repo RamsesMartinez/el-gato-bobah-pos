@@ -168,7 +168,8 @@ o solo entregado al repartidor (en camino), cuando se sabe.
   definitiva): se deja de reintentar y se nos avisa.
 - Credenciales de la plataforma ilegibles o ausentes: el aviso queda pendiente y se nos avisa; quien
   opera no ve nada.
-- Pedido viejo (más de tres horas): ya no se consulta su seguimiento ni se reintenta su aviso.
+- Pedido viejo: su seguimiento deja de consultarse a las tres horas de recibido, y su aviso de
+  «listo» deja de reintentarse a las dos horas de pedido (y entonces se nos avisa).
 - El nombre del repartidor y del cliente son datos personales: no salen en bitácoras ni en el
   respaldo anónimo.
 - Respuesta de la plataforma con un estado de entrega nuevo que no conocemos: se trata como

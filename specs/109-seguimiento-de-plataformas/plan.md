@@ -40,8 +40,8 @@ Uber de solo lectura salvo lista blanca
 
 | Principio | Cómo se cumple |
 | --- | --- |
-| I. Layering | `domain`: `PlatformReadyStatuses`, `NextReadyAttempt`, `ParseUberTracking`, `PlatformTracking`, sentinel `ErrPlatformFeatureUnsupported`. `uber`: `MarcarListo`, `TraerPedido` (HTTP, sin negocio). `app`: `PlatformFulfillmentService` (proceso de fondo, por empresa: barre, reclama y anota). `OrdersService` no cambia. `store/db`: consultas sqlc nuevas en `queries/platform_fulfillment.sql` y los dos `List…` del tablero. `httpapi`: solo el DTO del tablero. `cmd/api`: adaptadores `uberClient`/`didiClient` y arranque del proceso |
-| II. Errores | Sentinels de `domain`; el rechazo definitivo se clasifica en `uber` (`ErrRechazoDefinitivo`) y se traduce en el adaptador. El proceso de fondo recibe el `ctx` del arranque y termina con él |
+| I. Layering | `domain`: `PlatformReadyStatuses`, `NextReadyAttempt`, `ParseUberTracking`, `PlatformTracking`, sentinel `ErrPlatformFeatureUnsupported`. `uber`: `MarkReady`, `FetchOrder` (HTTP, sin negocio). `app`: `PlatformFulfillmentService` (proceso de fondo, por empresa: barre, reclama y anota). `OrdersService` solo arma `platformTracking` en `Board` y `DeliveredToday` (no encola nada). `store/db`: consultas sqlc nuevas en `queries/platform_fulfillment.sql` y los dos `List…` del tablero. `httpapi`: sin cambios (el tablero ya serializa `BoardOrder`). `cmd/api`: adaptadores `uberClient`/`didiClient` y arranque del proceso |
+| II. Errores | Sentinels de `domain`; el rechazo definitivo se clasifica en `uber` (`ErrPermanentRejection`) y se traduce en el adaptador. El proceso de fondo recibe el `ctx` del arranque y termina con él |
 | III. Dinero | No toca dinero |
 | IV. TDD / integración | Bordes primero (abajo). Migración con su test de integración; consultas de empresa con `inTheThreeCases`; tolera la versión anterior (solo agrega) |
 | V. Seguridad | Ruta nueva de escritura en la lista blanca con coincidencia exacta y su test; sin endpoint nuevo; sin PII en logs ni en el correo |
@@ -146,7 +146,7 @@ server/
 ├── internal/uber/pedidos.go, solo_lectura.go (+ tests)
 ├── internal/app/platform_fulfillment.go(+_test)
 ├── internal/app/pedidos_de_plataforma.go       # DecisorDePedidos + simulado
-├── internal/httpapi/…                          # DTO platformTracking
+├── internal/app/orders.go                      # BoardOrder.PlatformTracking
 ├── internal/integration/platform_fulfillment_test.go, test de la 0142
 └── cmd/api/main.go                             # adaptadores y arranque del proceso
 web/src/

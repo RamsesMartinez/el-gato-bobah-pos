@@ -86,8 +86,8 @@
 
 ## R7. Lugar para DiDi (principio VIII)
 
-- **Decision**: `DecisorDePedidos` suma `MarcarListo(ctx, tienda, pedido)` y
-  `TraerSeguimiento(ctx, tienda, pedido) ([]byte, error)`; el de DiDi responde
+- **Decision**: `DecisorDePedidos` suma `MarkReady(ctx, tienda, pedido)` y
+  `FetchTracking(ctx, tienda, pedido) ([]byte, error)`; el de DiDi responde
   `domain.ErrPlatformFeatureUnsupported`. El intérprete se elige por nombre de plataforma en `app`.
   Los estados guardados son los del dominio, no los de Uber, así que la pantalla no cambia al
   conectar DiDi (FR-012).
