@@ -184,6 +184,14 @@ Resultado: pasa sin excepciones.
 | Cobrar sin caja | `ErrNoOpenRegister` como hoy | test existente + vitest del aviso |
 | RLS de consultas nuevas | `inTheThreeCases` | integración bajo `appRoleStore` |
 
+### Medición previa (T001)
+
+En la base local restaurada (respaldo de producción del 2026-11-23): los pedidos con turno nulo que no
+son de plataforma son todos de la empresa de pruebas, de julio a agosto de 2026 (anteriores a la regla
+de cobrar con caja). Ninguno cae en el periodo del reclamo porque sus cajas cerraron después; solo los
+alcanzaría el cobro: diez siguen abiertos o listos (vivos para `OrderShiftLive`) y, si alguien los
+cobra, entran al turno del pago, que es donde entra ese dinero. La empresa real no tiene ninguno.
+
 ### Rollback
 
 Volver a la imagen anterior basta; la 0142 puede quedarse (un índice que la anterior ignora). Lo que

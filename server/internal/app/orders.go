@@ -1889,7 +1889,8 @@ func openPrimarySessionID(ctx context.Context, q *db.Queries) (*int64, error) {
 // espera y reclama el pedido al abrir. Devuelve nil si la caja sigue cerrada.
 //
 // Si la caja principal cambia mientras se espera (spec 049), la fila deja de cumplir el `where` y no
-// vuelve: se reintenta una vez y, si no hay caja principal, se rechaza en vez de crear sin candado.
+// vuelve: se reintenta una vez y, si sigue sin caja principal activa, se rechaza en vez de crear sin
+// candado (lo mismo que antes respondía crear sin caja principal: no hay caja).
 func saleSessionInTx(ctx context.Context, q *db.Queries) (*int64, error) {
 	for range 2 {
 		if sess, err := q.LockOpenPrimarySession(ctx); err == nil {
@@ -1911,7 +1912,7 @@ func saleSessionInTx(ctx context.Context, q *db.Queries) (*int64, error) {
 		}
 		return &sess.ID, nil
 	}
-	return nil, fmt.Errorf("%w: la caja principal cambió mientras se tomaba el pedido; vuelve a intentarlo", domain.ErrConflict)
+	return nil, domain.ErrNoOpenRegister
 }
 
 // folioNamesUsedInSession devuelve los nombres ya cantados en el turno, sin los nulos de antes de 0046.
@@ -2155,12 +2156,8 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 		// cierre, la caja principal cambió) entra al turno de su pago (spec 108): si no, el dinero caería
 		// en este corte y la venta en ninguno. Con el turno ya tomado, un cierre no se cruza.
 		if row.RegisterSessionID == nil {
-			n, err := q.ClaimCounterOrder(ctx, db.ClaimCounterOrderParams{SessionID: &sess.ID, ID: row.ID})
-			if err != nil {
+			if _, err := q.ClaimCounterOrder(ctx, db.ClaimCounterOrderParams{SessionID: &sess.ID, ID: row.ID}); err != nil {
 				return err
-			}
-			if n == 1 {
-				o.ShiftOpen = true
 			}
 		}
 		amount, covered, err := chargeAmount(ctx, q, o, pagado, shape, cmd.Amount, cmd.Lines, cmd.Split)
@@ -2373,14 +2370,15 @@ type chargeOrder struct {
 	Discount   decimal.Decimal
 	Shipping   decimal.Decimal
 	Total      decimal.Decimal
-	// ShiftOpen dice si el turno del pedido sigue vivo (domain.OrderShiftLive): un pedido sin turno
-	// que todavía se atiende espera al siguiente (spec 108); uno sin turno ya cerrado es de antes.
+	// ShiftOpen dice si el pedido se cobra en el turno abierto: su turno sigue vivo
+	// (domain.OrderShiftLive), o es de mostrador sin turno, que el cobro reclama (spec 108). La misma
+	// regla en /quote y en /pay: si no, la cotización rechazaría lo que el cobro sí cobra.
 	ShiftOpen bool
 }
 
 func chargeOrderFrom(id int64, status string, platform *int16, subtotal, discount, shipping, total decimal.Decimal, hasSession bool, session string) chargeOrder {
 	return chargeOrder{ID: id, Status: status, PlatformID: platform, Subtotal: subtotal, Discount: discount,
-		Shipping: shipping, Total: total, ShiftOpen: domain.OrderShiftLive(hasSession, session, status)}
+		Shipping: shipping, Total: total, ShiftOpen: domain.OrderShiftLive(hasSession, session, status) || (!hasSession && platform == nil)}
 }
 
 // chargeAmount decide cuánto se cobra y qué cubre, para Charge y para Quote: una sola regla.

@@ -709,7 +709,7 @@ where o.register_session_id is null and o.folio_name is not null
   and o.branch_id = current_branch_id()
   and o.opened_at > coalesce(
     (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
-      where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada'),
+      where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
     now() - interval '24 hours')
 `
 
@@ -717,7 +717,10 @@ where o.register_session_id is null and o.folio_name is not null
 // cierre: las últimas 24 h). Es el periodo que la siguiente apertura reclama; incluye los de
 // plataforma, así que es un superconjunto de lo reclamado: de más solo descarta nombres.
 //
-// EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN ListOrphanCounterOrders, y se editan juntos.
+// EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN ListOrphanCounterOrders, y se editan juntos. Los 5 minutos
+// antes del cierre: `opened_at` es la hora en que EMPEZÓ la transacción del pedido, y uno que empezó
+// antes de que un cierre confirmara nace sin turno con una hora anterior al cierre. Solo mira pedidos
+// sin turno, así que el margen no arrastra nada del turno cerrado.
 func (q *Queries) FolioNamesUsedWithoutShift(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, folioNamesUsedWithoutShift)
 	if err != nil {

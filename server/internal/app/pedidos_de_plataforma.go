@@ -1112,7 +1112,11 @@ func ReclamarPedidosDePlataformaHuerfanos(ctx context.Context, q *db.Queries, se
 //
 // Los nombres se llevan en memoria: el índice único de nombres es por turno y los pedidos sin turno
 // no lo tenían encima, así que dos pueden traer el mismo (la API anterior, pasar productos o una
-// plataforma no toman el candado de nombres). El repetido cambia de número; la apertura nunca truena.
+// plataforma no toman el candado de nombres). El repetido cambia de número; la apertura solo truena si
+// un mismo nombre ya va en su vuelta 99.
+//
+// Se lista hasta que no quede ninguno: «Pasar» desde un pedido sin turno crea otro sin turno con el
+// primero bloqueado; reclamar el primero espera a que confirme, y solo una segunda lista ve el nuevo.
 func ReclaimOrphanOrders(ctx context.Context, q *db.Queries, sessionID int64, fecha pgtype.Date) error {
 	if err := ReclamarPedidosDePlataformaHuerfanos(ctx, q, sessionID, fecha); err != nil {
 		return err
@@ -1121,34 +1125,47 @@ func ReclaimOrphanOrders(ctx context.Context, q *db.Queries, sessionID int64, fe
 	if err != nil {
 		return err
 	}
-	orphans, err := q.ListOrphanCounterOrders(ctx, sessionID)
-	if err != nil {
-		return fmt.Errorf("buscar pedidos de mostrador sin turno: %w", err)
+	for {
+		orphans, err := q.ListOrphanCounterOrders(ctx, sessionID)
+		if err != nil {
+			return fmt.Errorf("buscar pedidos de mostrador sin turno: %w", err)
+		}
+		if len(orphans) == 0 {
+			return nil
+		}
+		if used, err = claimCounterOrphans(ctx, q, sessionID, orphans, used); err != nil {
+			return err
+		}
 	}
+}
+
+// claimCounterOrphans le da turno a una tanda de pedidos de mostrador sin turno, renumerando el nombre
+// que ya esté en el turno. Devuelve los nombres usados con los de la tanda.
+func claimCounterOrphans(ctx context.Context, q *db.Queries, sessionID int64, orphans []db.ListOrphanCounterOrdersRow, used []string) ([]string, error) {
 	for _, o := range orphans {
 		if o.FolioName != nil {
 			name := *o.FolioName
 			if contiene(used, name) {
 				name = domain.SiguienteFolioLibre(domain.FolioAnimal(name), used)
 				if name == "" {
-					return fmt.Errorf("%w: se acabaron los nombres del turno", domain.ErrConflict)
+					return nil, fmt.Errorf("%w: se acabaron los nombres del turno", domain.ErrConflict)
 				}
 				if err := q.RenameOrderFolio(ctx, db.RenameOrderFolioParams{FolioName: &name, ID: o.ID}); err != nil {
-					return fmt.Errorf("renombrar el pedido %d: %w", o.ID, err)
+					return nil, fmt.Errorf("renombrar el pedido %d: %w", o.ID, err)
 				}
 			}
 			used = append(used, name)
 		}
 		if err := q.ClaimPlatformOrder(ctx, db.ClaimPlatformOrderParams{ID: o.ID, RegisterSessionID: &sessionID}); err != nil {
-			return fmt.Errorf("darle turno al pedido %d: %w", o.ID, err)
+			return nil, fmt.Errorf("darle turno al pedido %d: %w", o.ID, err)
 		}
 		if err := q.ClaimPlatformOrderPayments(ctx, db.ClaimPlatformOrderPaymentsParams{
 			OrderID: o.ID, RegisterSessionID: &sessionID,
 		}); err != nil {
-			return fmt.Errorf("darle turno al pago del pedido %d: %w", o.ID, err)
+			return nil, fmt.Errorf("darle turno al pago del pedido %d: %w", o.ID, err)
 		}
 	}
-	return nil
+	return used, nil
 }
 
 // plataformaDeLaConexion devuelve la plataforma y la sucursal de la tienda que recibió el pedido.

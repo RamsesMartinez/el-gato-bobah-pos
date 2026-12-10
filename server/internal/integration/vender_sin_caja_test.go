@@ -368,3 +368,139 @@ func TestShiftlessQueriesAreIsolated(t *testing.T) {
 		}
 	})
 }
+
+// La otra dirección de la carrera: un pedido sin turno a media transacción (con la caja tomada
+// `for share`) y otra tableta abriendo. La apertura espera y lo reclama.
+func TestAnOpeningWaitsForAnOrderInFlightAndClaimsIt(t *testing.T) {
+	t.Parallel()
+	k := newShiftlessKit(t)
+	prod := makeProduct(t, k.st, "Horchata carrera", pesos("35"), false)
+	plantilla := k.order(t, prod)
+	tx, err := k.st.Pool.Begin(k.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(k.ctx) }()
+	if _, err := tx.Exec(k.ctx, `select id from cash_registers where id = $1 for share`, k.reg); err != nil {
+		t.Fatal(err)
+	}
+	var enVuelo int64
+	if err := tx.QueryRow(k.ctx, `insert into orders (client_uuid, business_date, daily_number, service_type, opened_by,
+		subtotal, total, status, folio_name, branch_id, company_id, reference)
+		select gen_random_uuid(), business_date, 0, service_type, opened_by, 0, 0, 'abierta', 'Ocelote', branch_id, company_id,
+		       left(reference, 12) || 'ZZZZZZ'
+		  from orders where id = $1 returning id`, plantilla.ID).Scan(&enVuelo); err != nil {
+		t.Fatal(err)
+	}
+	abierta := make(chan int64, 1)
+	go func() {
+		v, err := k.back.OpenSession(context.Background(), k.reg, app.AperturaCmd{}, k.user)
+		if err != nil {
+			t.Errorf("abrir durante un pedido en vuelo: %v", err)
+			abierta <- 0
+			return
+		}
+		abierta <- v.ID
+	}()
+	select {
+	case <-abierta:
+		t.Fatal("la apertura no esperó al pedido en vuelo: lo habría dejado fuera de su reclamo")
+	case <-time.After(400 * time.Millisecond):
+	}
+	if err := tx.Commit(k.ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := <-abierta
+	if got := k.sessionOf(t, enVuelo); s == 0 || got == nil || *got != s {
+		t.Fatalf("el pedido que confirmó mientras se abría debe entrar al turno (%d), quedó en %v", s, got)
+	}
+}
+
+// «Pasar» desde un pedido sin turno crea otro sin turno con el primero bloqueado. La apertura que corre
+// a la vez reclama el primero cuando «Pasar» confirma, y tiene que volver a listar para ver el nuevo.
+func TestAMoveDuringTheOpeningLeavesNoOrphanBehind(t *testing.T) {
+	t.Parallel()
+	k := newShiftlessKit(t)
+	prod := makeProduct(t, k.st, "Café pasado", pesos("40"), false)
+	origen := k.order(t, prod)
+	tx, err := k.st.Pool.Begin(k.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(k.ctx) }()
+	if _, err := tx.Exec(k.ctx, `select id from orders where id = $1 for update`, origen.ID); err != nil {
+		t.Fatal(err)
+	}
+	var nuevo int64
+	if err := tx.QueryRow(k.ctx, `insert into orders (client_uuid, business_date, daily_number, service_type, opened_by,
+		subtotal, total, status, folio_name, branch_id, company_id, reference)
+		select gen_random_uuid(), business_date, 0, service_type, opened_by, 0, 0, 'abierta', 'Lince', branch_id, company_id,
+		       left(reference, 12) || 'YYYYYY'
+		  from orders where id = $1 returning id`, origen.ID).Scan(&nuevo); err != nil {
+		t.Fatal(err)
+	}
+	abierta := make(chan int64, 1)
+	go func() {
+		v, err := k.back.OpenSession(context.Background(), k.reg, app.AperturaCmd{}, k.user)
+		if err != nil {
+			t.Errorf("abrir: %v", err)
+			abierta <- 0
+			return
+		}
+		abierta <- v.ID
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := tx.Commit(k.ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := <-abierta
+	if got := k.sessionOf(t, nuevo); s == 0 || got == nil || *got != s {
+		t.Fatalf("el pedido creado por «Pasar» durante la apertura quedó sin turno (%v), fuera de todo corte", got)
+	}
+}
+
+// Un pedido cuya transacción empezó antes de que un cierre confirmara nace sin turno con una hora
+// anterior al cierre: el periodo del reclamo lo tiene que alcanzar igual.
+func TestAnOrderStartedJustBeforeACloseIsStillClaimed(t *testing.T) {
+	t.Parallel()
+	k := newShiftlessKit(t)
+	prod := makeProduct(t, k.st, "Té al cierre", pesos("30"), false)
+	k.open(t)
+	if _, err := k.back.CloseSession(k.ctx, k.reg, k.user, cierreDelCajonAMano(t, k.st, nil)); err != nil {
+		t.Fatal(err)
+	}
+	o := k.order(t, prod)
+	if _, err := k.st.Pool.Exec(k.ctx, `update orders set opened_at = (select max(closed_at) from register_sessions) - interval '1 second' where id = $1`, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	var s int64
+	if err := k.st.Pool.QueryRow(k.ctx, `insert into register_sessions (business_date, opening_cash, opened_by, register_id)
+		values ($1, 0, $2, $3) returning id`, fixedNow, k.user, k.reg).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ReclaimOrphanOrders(k.ctx, db.New(k.st.Pool), s, pgtype.Date{Time: fixedNow, Valid: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := k.sessionOf(t, o.ID); got == nil || *got != s {
+		t.Fatalf("el pedido que empezó un segundo antes del cierre quedó fuera del reclamo (%v)", got)
+	}
+}
+
+// /quote y /pay con la misma regla: un pedido de mostrador sin turno, entregado y fuera del periodo
+// del reclamo, el cobro lo reclama; la cotización no puede decir que es «de un turno cerrado».
+func TestQuoteAndChargeAgreeOnAShiftlessOrder(t *testing.T) {
+	t.Parallel()
+	k := newShiftlessKit(t)
+	o := k.order(t, makeProduct(t, k.st, "Pay viejo", pesos("50"), false))
+	if err := k.orders.DeliverAll(k.ctx, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.st.Pool.Exec(k.ctx, `update orders set opened_at = now() - interval '3 days' where id = $1`, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	k.open(t)
+	if _, err := k.orders.Quote(k.ctx, app.QuoteCmd{OrderID: o.ID,
+		Lines: []domain.SelectedPieces{{LineID: o.Lines[0].ID, Qty: pesos("1")}}}); err != nil {
+		t.Fatalf("la cotización rechazó lo que el cobro sí cobra: %v", err)
+	}
+}

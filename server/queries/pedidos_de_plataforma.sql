@@ -356,7 +356,8 @@ select p.name::text as platform_name, coalesce(i.display_id, '')::text as displa
 -- Spec 108. Sin filtro de día, a diferencia de ListOrphanPlatformOrders: un pedido de mostrador sin
 -- turno nunca se cobró (cobrar exige caja), así que no trae dinero de otro día.
 --
--- EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN FolioNamesUsedWithoutShift, y se editan juntos.
+-- EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN FolioNamesUsedWithoutShift, y se editan juntos (allá el porqué
+-- de los 5 minutos).
 select o.id, o.folio_name
   from orders o
  where o.register_session_id is null
@@ -366,7 +367,7 @@ select o.id, o.folio_name
    and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
    and o.opened_at > coalesce(
      (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
-       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada'),
+       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
      now() - interval '24 hours')
  order by o.opened_at;
 
