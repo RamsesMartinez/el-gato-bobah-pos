@@ -1727,6 +1727,14 @@ type OrderLineMoveBatch struct {
 	MovedAt     time.Time `json:"moved_at"`
 }
 
+type OrderNoticeCandidate struct {
+	ConnectionID    int64  `json:"connection_id"`
+	CompanyID       int64  `json:"company_id"`
+	IsActive        bool   `json:"is_active"`
+	PlatformName    string `json:"platform_name"`
+	ExternalOrderID string `json:"external_order_id"`
+}
+
 type OrderPayment struct {
 	ID                  int64              `json:"id"`
 	OrderID             int64              `json:"order_id"`

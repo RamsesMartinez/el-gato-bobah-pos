@@ -12,6 +12,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const applyDeliveryNotice = `-- name: ApplyDeliveryNotice :execrows
+update platform_incoming_orders
+   set delivery_state = $1::platform_delivery_state,
+       delivery_state_at = $2::timestamptz
+ where connection_id = $3 and external_order_id = $4
+   and state = 'aceptado'
+   and delivery_state is distinct from $1::platform_delivery_state
+   and (delivery_state_at is null or delivery_state_at <= $2::timestamptz)
+`
+
+type ApplyDeliveryNoticeParams struct {
+	DeliveryState   PlatformDeliveryState `json:"delivery_state"`
+	EventAt         time.Time             `json:"event_at"`
+	ConnectionID    int64                 `json:"connection_id"`
+	ExternalOrderID string                `json:"external_order_id"`
+}
+
+// El aviso `delivery.state_changed` (spec 111). Guarda el estado solo si cambió y si el aviso no es
+// más viejo que lo guardado: la plataforma no garantiza el orden, y un aviso atrasado no regresa la
+// tarjeta a «Sin repartidor». Va en el `where` y no en Go para que la consulta del seguimiento,
+// que escribe la misma fila, no se cuele entre leer y escribir. La consulta sigue de respaldo y no
+// se apaga aquí: un aviso perdido no deja la tarjeta congelada.
+func (q *Queries) ApplyDeliveryNotice(ctx context.Context, arg ApplyDeliveryNoticeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, applyDeliveryNotice,
+		arg.DeliveryState,
+		arg.EventAt,
+		arg.ConnectionID,
+		arg.ExternalOrderID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimDuePlatformReady = `-- name: ClaimDuePlatformReady :many
 update platform_incoming_orders i
    set ready_attempts = i.ready_attempts + 1, ready_next_at = $1::timestamptz

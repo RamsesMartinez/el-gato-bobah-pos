@@ -194,3 +194,56 @@ func TestReadyFailedAlertSaysWhyWithoutPersonalData(t *testing.T) {
 		t.Fatal("un token rechazado y una plataforma caída se agrupan como el mismo error")
 	}
 }
+
+// El aviso y la consulta hablan el mismo vocabulario: si el aviso tuviera su propio mapeo, la misma
+// entrega se pintaría distinta según por dónde llegó.
+func TestUberDeliveryStateIsTheSameMapAsTracking(t *testing.T) {
+	cases := []struct {
+		status string
+		want   DeliveryState
+		ok     bool
+	}{
+		{"SCHEDULED", DeliveryUnassigned, true},
+		{"EN_ROUTE_TO_PICKUP", DeliveryToPickup, true},
+		{"ARRIVED_AT_PICKUP", DeliveryAtPickup, true},
+		{"EN_ROUTE_TO_DROPOFF", DeliveryToDropoff, true},
+		{"COMPLETED", DeliveryDelivered, true},
+		{"FAILED", DeliveryFailed, true},
+		{"ARRIVED_AT_DROPOFF", "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got, ok := UberDeliveryState(c.status)
+		if got != c.want || ok != c.ok {
+			t.Errorf("UberDeliveryState(%q) = %q, %v; se esperaba %q, %v", c.status, got, ok, c.want, c.ok)
+		}
+		raw := `{"type":"DELIVERY_BY_UBER","deliveries":[{"current_state":"` + c.status + `"}]}`
+		tr, err := ParseUberTracking([]byte(raw))
+		if err != nil || tr.State != c.want {
+			t.Errorf("la consulta tradujo %q a %q y el aviso a %q: dos mapeos distintos", c.status, tr.State, got)
+		}
+	}
+}
+
+// Una hora del aviso en el futuro bloquearía todos los cambios posteriores: el tablero se quedaría
+// con ese estado hasta que la hora llegara.
+func TestDeliveryNoticeTime(t *testing.T) {
+	received := time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name      string
+		eventTime float64
+		want      time.Time
+	}{
+		{"enorme (desborda time.Unix)", 9223372036854774784, received},
+		{"con decimales", float64(received.Unix()) - 30.5, received.Add(-31 * time.Second)},
+		{"sin hora", 0, received},
+		{"negativa", -5, received},
+		{"en el pasado", float64(received.Unix() - 30), received.Add(-30 * time.Second)},
+		{"en el futuro", float64(received.Unix() + 3600), received},
+	}
+	for _, c := range cases {
+		if got := DeliveryNoticeTime(c.eventTime, received); !got.Equal(c.want) {
+			t.Errorf("%s: %v, se esperaba %v", c.name, got, c.want)
+		}
+	}
+}
