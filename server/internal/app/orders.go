@@ -882,6 +882,11 @@ type BoardOrder struct {
 	// BusinessDate: de qué día es el pedido. La pantalla lo usa para distinguir el rezago del
 	// trabajo de hoy — sin filtro de fecha, un pedido de julio se ve igual que uno de hace un rato.
 	BusinessDate string `json:"businessDate"`
+	// PlatformName y PlatformDisplayID son la plataforma y el número que el cliente ve en su app
+	// («35A34»): sin ellos solo se ve el folio interno y no se cruza con la aplicación. Vacíos en un
+	// pedido de mostrador.
+	PlatformName      string `json:"platformName"`
+	PlatformDisplayID string `json:"platformDisplayId"`
 	// Los renglones vivos con lo que falta de cada uno. El tablero los pinta desplegados: lo que
 	// falta por entregar ES lo que el operador vino a leer, no algo que deba destapar con un tap.
 	// Vacío en las entregadas, que ya no tienen nada pendiente.
@@ -925,7 +930,8 @@ func (s *OrdersService) Board(ctx context.Context) ([]BoardOrder, error) {
 			Status:      string(r.Status),
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
-			Total:        r.Total, Currency: domain.Currency(r.Currency),
+			PlatformName: r.PlatformName, PlatformDisplayID: r.PlatformDisplayID,
+			Total: r.Total, Currency: domain.Currency(r.Currency),
 			Paid:        domain.PedidoSaldado(r.Paid, r.Total),
 			Outstanding: domain.Owed(r.Total, r.Paid, r.WrittenOffAmount),
 			Refund:      r.RefundAmount,
@@ -1011,7 +1017,8 @@ func (s *OrdersService) DeliveredToday(ctx context.Context) ([]BoardOrder, error
 			Status:      string(r.Status),
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
-			Total:        r.Total, Currency: domain.Currency(r.Currency),
+			PlatformName: r.PlatformName, PlatformDisplayID: r.PlatformDisplayID,
+			Total: r.Total, Currency: domain.Currency(r.Currency),
 			Paid:        domain.PedidoSaldado(r.Paid, r.Total),
 			Outstanding: domain.Owed(r.Total, r.Paid, r.WrittenOffAmount),
 			Refund:      r.RefundAmount,

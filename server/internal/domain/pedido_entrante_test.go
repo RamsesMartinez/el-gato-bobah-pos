@@ -152,6 +152,9 @@ func TestLeerPedidoDePlataformaConElDetalleRealDelSandbox(t *testing.T) {
 	if len(p.Renglones) != 1 || p.Renglones[0].Nombre != "Best Burger" || len(p.Renglones[0].Opciones) != 0 {
 		t.Fatalf("renglones mal leídos: %+v", p.Renglones)
 	}
+	if p.Renglones[0].Instruccion != "Sin popote, por favor" {
+		t.Fatalf("la instrucción especial del item no se leyó: %q", p.Renglones[0].Instruccion)
+	}
 }
 
 // LOS MODIFICADORES SE PIERDEN EN SILENCIO SI SE LEE LA LLAVE EQUIVOCADA: el pedido entra, cobra bien
@@ -174,5 +177,48 @@ func TestLosModificadoresSeLeenDeSelectedModifierGroups(t *testing.T) {
 	}
 	if len(ops[0].Opciones) != 1 || ops[0].Opciones[0].Nombre != "Manchego" {
 		t.Fatalf("la opción anidada se perdió: %+v", ops[0].Opciones)
+	}
+}
+
+// LA INSTRUCCIÓN ESPECIAL DE UN PRODUCTO («sin popote») llega en cart.items[].special_instructions
+// y se perdía en silencio: el pedido entraba, cobraba bien y cocina no la veía.
+func TestLaInstruccionEspecialDelProductoSeLee(t *testing.T) {
+	crudo := `{"id":"p","cart":{"items":[
+	  {"id":"a","title":"Taro","quantity":1,"special_instructions":"  sin popote ","price":{"unit_price":{"amount":11000}}},
+	  {"id":"b","title":"Agua","quantity":2,"price":{"unit_price":{"amount":3000}}}]}}`
+	p, err := LeerPedidoDePlataforma([]byte(crudo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Renglones[0].Instruccion; got != "sin popote" {
+		t.Fatalf("la instrucción especial del Taro no se leyó: %q", got)
+	}
+	if got := p.Renglones[1].Instruccion; got != "" {
+		t.Fatalf("un producto sin instrucción no debe inventarla: %q", got)
+	}
+}
+
+// UNA INSTRUCCIÓN DESMESURADA NO TUMBA EL PEDIDO: el cliente ya pagó, y el check de la columna
+// (1000 caracteres) haría fallar el insert y revertir todo. Se recorta en la frontera.
+func TestUnaInstruccionDemasiadoLargaSeRecortaYNoTumbaElPedido(t *testing.T) {
+	larga := strings.Repeat("ñ", 1500)
+	crudo := `{"id":"p","cart":{"items":[{"id":"a","title":"Taro","quantity":1,"special_instructions":"` + larga + `","price":{"unit_price":{"amount":100}}}]}}`
+	p, err := LeerPedidoDePlataforma([]byte(crudo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(p.Renglones[0].Instruccion)); n != 1000 {
+		t.Fatalf("la instrucción mide %d caracteres, se esperaba el tope de 1000", n)
+	}
+}
+
+func TestUnaInstruccionConNULNoTumbaElPedido(t *testing.T) {
+	crudo := `{"id":"p","cart":{"items":[{"id":"a","title":"Taro","quantity":1,"special_instructions":"sin popote\u0000","price":{"unit_price":{"amount":100}}}]}}`
+	p, err := LeerPedidoDePlataforma([]byte(crudo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Renglones[0].Instruccion; got != "sin popote" {
+		t.Fatalf("la instrucción quedó %q: un NUL no cabe en una columna text", got)
 	}
 }

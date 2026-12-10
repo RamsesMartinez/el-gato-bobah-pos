@@ -13,6 +13,8 @@ export interface RenglonEntrante {
   unitPrice: string;
   /** Si tiene pareja en el catálogo. `false` no impide aceptar: el cliente ya pagó. */
   matched: boolean;
+  /** Lo que el cliente pidió para este platillo, con sus palabras («sin popote»). */
+  instruction?: string;
   /** Opcional a propósito: obliga a la guarda aunque el servidor prometa un arreglo. */
   options?: RenglonEntrante[];
 }

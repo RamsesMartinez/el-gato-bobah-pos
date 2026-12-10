@@ -316,6 +316,10 @@ export interface BoardOrder {
   // Con qué lista se cobró. Deja ofrecer solo los métodos con los que ese pedido se puede cobrar.
   deliveryPlatformId: number | null;
   customerName: string | null;
+  // La plataforma y el número que el cliente ve en su app («35A34»); vacíos en un pedido de
+  // mostrador. Opcionales: el front se despliega antes que el backend.
+  platformName?: string;
+  platformDisplayId?: string;
   total: string;
   currency: Currency;
   paid: boolean;

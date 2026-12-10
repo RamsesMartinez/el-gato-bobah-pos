@@ -603,7 +603,7 @@ func insertarRenglones(ctx context.Context, q *db.Queries, pedido int64, padre i
 			IncomingOrderID: pedido, ParentLineID: padreID,
 			ExternalItemID: r.ItemID, ExternalName: r.Nombre,
 			Quantity: r.Cantidad, UnitPrice: r.PrecioUnitario, ProductID: producto,
-			ModifierOptionID: opcion,
+			ModifierOptionID: opcion, SpecialInstructions: opt(r.Instruccion),
 		})
 		if err != nil {
 			return err
@@ -663,6 +663,8 @@ type RenglonPendiente struct {
 	ProductID    *int64             `json:"productId"`
 	Matched      bool               `json:"matched"`
 	Options      []RenglonPendiente `json:"options"`
+	// Instruction es lo que el cliente pidió para este platillo, con sus palabras.
+	Instruction string `json:"instruction,omitempty"`
 	// modifierOptionID es la opción del catálogo emparejada: al aceptar, descuenta el almacén.
 	modifierOptionID *int64
 }
@@ -723,7 +725,8 @@ func incomingLinesTree(renglones []db.ListLinesOfIncomingOrdersRow) map[int64][]
 		n := RenglonPendiente{
 			ExternalName: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
 			ProductID: r.ProductID, Matched: r.ProductID != nil, modifierOptionID: r.ModifierOptionID,
-			Options: make([]RenglonPendiente, 0, len(hijos[r.ID])),
+			Instruction: textoDe(r.SpecialInstructions),
+			Options:     make([]RenglonPendiente, 0, len(hijos[r.ID])),
 		}
 		for _, h := range hijos[r.ID] {
 			n.Options = append(n.Options, armar(h))
@@ -1142,7 +1145,7 @@ func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph
 				producto = &generico
 			}
 			var nota *string
-			if n := domain.PlatformLineNotes(opcionesDeNota(r.Options)); n != "" {
+			if n := domain.PlatformLineNote(opcionesDeNota(r.Options), r.Instruction); n != "" {
 				nota = &n
 			}
 			lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{

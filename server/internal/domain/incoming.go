@@ -68,8 +68,10 @@ type IncomingLine struct {
 	Quantity  decimal.Decimal `json:"quantity"`
 	UnitPrice decimal.Decimal `json:"unitPrice"`
 	// Matched: si tiene pareja en el catálogo. `false` no impide aceptar: el cliente ya pagó.
-	Matched bool           `json:"matched"`
-	Options []IncomingLine `json:"options"`
+	Matched bool `json:"matched"`
+	// Instruction es lo que el cliente pidió para este platillo («sin popote»); vacía si no pidió nada.
+	Instruction string         `json:"instruction,omitempty"`
+	Options     []IncomingLine `json:"options"`
 }
 
 // SortByUrgency ordena para decidir: con plazo primero, el que vence antes arriba; sin plazo

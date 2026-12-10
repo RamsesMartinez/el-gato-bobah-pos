@@ -48,6 +48,12 @@ const SERVICE_META: Record<string, { label: string; icon: IconType }> = {
 // entregado o por cobrado lo que no fue.
 const TAP = '44px';
 
+// La plataforma y el número que el cliente ve en su app, para cruzar el pedido con ella.
+function Origen({ o }: { o: BoardOrder }) {
+  if (!o.platformName || !o.platformDisplayId) return null;
+  return <>{o.platformName} {o.platformDisplayId}{' · '}</>;
+}
+
 // Los 6 caracteres del final de la referencia en el renglón gris (spec 104, maqueta «Tablero» C):
 // lo que distingue al pedido del día sin gastar ancho; la completa va en el cobro, el ticket y Ventas.
 // Solo cuando el título es el nombre: sin nombre, el título ya es la referencia completa.
@@ -452,7 +458,7 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
           <HStack fontSize="xs" color="fg.muted" gap={1}>
             {Svc && <Svc size={12} />}
             <Text as="span" lineClamp={1}>
-              <RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
+              <Origen o={o} /><RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
               {o.customerName ? ` · ${o.customerName}` : ''}
               {renglonesDe(o).length > 1 ? ` · ${entregados(o)}/${renglonesDe(o).length}` : ''}
               {` · ${diaCortoYHora(o.openedAt, acciones.zona)}`}
@@ -602,7 +608,7 @@ function Renglon({ l, onEntregar, onQuitar }: {
         {/* En una cocina "Alitas" y "Alitas BBQ sin cebolla" son platillos distintos. Sin esto la
             tarjeta no alcanza a reemplazar la libreta. */}
         {extras.length > 0 && (
-          <Text fontSize="2xs" color="fg.muted" lineHeight="1.25" lineClamp={1}>{extras.join(' · ')}</Text>
+          <Text fontSize="2xs" color="fg.muted" lineHeight="1.25">{extras.join(' · ')}</Text>
         )}
         {Number(l.delivered) > 0 && (
           <Text fontSize="2xs" color="orange.600" lineHeight="1.25">
@@ -680,7 +686,7 @@ function Entregadas({ orders, corteDeVista, zona, onRefund, onTicket, onAbrirCue
                 <Box minW={0}>
                   <Text fontWeight="700" lineHeight="1.2" lineClamp={1}>{o.folioName || orderRef(o)}</Text>
                   <Text fontSize="xs" color="fg.muted" lineClamp={1}>
-                    <RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
+                    <Origen o={o} /><RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
                     {o.customerName ? ` · ${o.customerName}` : ''}
                     {` · ${diaCortoYHora(o.openedAt, zona)}`}
                   </Text>

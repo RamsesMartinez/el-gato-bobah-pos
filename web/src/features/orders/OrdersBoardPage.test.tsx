@@ -749,3 +749,47 @@ describe('referencia en la tarjeta', () => {
     expect(c.textContent?.match(/K7M3PX/g)).toHaveLength(1);
   });
 });
+
+// EL NÚMERO QUE VE EL CLIENTE EN SU APP (caso 1 de la noche de pruebas con Uber): las tarjetas solo
+// traían el folio interno y no había forma de cruzar el pedido con la aplicación de la plataforma.
+describe('pedidos de plataforma: el número del cliente y la plataforma', () => {
+  const deUber = { deliveryPlatformId: 3, platformName: 'Uber Eats', platformDisplayId: '35A34' };
+
+  test('en curso: la tarjeta dice la plataforma y el número de la app', async () => {
+    pintar(pedido(deUber));
+    const c = await tarjeta();
+    expect(within(c).getByText(/Uber Eats 35A34/)).toBeInTheDocument();
+  });
+
+  test('cerrados: el renglón dice la plataforma y el número de la app', async () => {
+    api.activeOrders.mockResolvedValue({ items: [] });
+    api.businessSettings.mockResolvedValue({ timezone: 'America/Mexico_City', corteDeVista: '' });
+    entrar(['orders.delivered_view']);
+    api.deliveredOrders.mockResolvedValue({ items: [pedido({ id: 9, folioName: 'Siamés', status: 'entregada', lines: [], ...deUber })] });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<Provider><QueryClientProvider client={qc}><OrdersBoardPage /></QueryClientProvider></Provider>);
+    await abrirCerrados();
+    const r = (await screen.findByText('Siamés')).closest('[data-delivered-row]') as HTMLElement;
+    expect(within(r).getByText(/Uber Eats 35A34/)).toBeInTheDocument();
+  });
+
+  test('un pedido de mostrador no inventa plataforma', async () => {
+    pintar(pedido());
+    const c = await tarjeta();
+    expect(c.textContent).not.toMatch(/Uber|35A34/);
+  });
+});
+
+// COCINA VE CADA OPCIÓN (caso 8): «En preparación» cortaba cada renglón a una línea con «…» y del
+// combo de 9 opciones no se veían las últimas. La nota completa va con salto de línea.
+describe('«En preparación» no corta lo que cocina tiene que leer', () => {
+  test('las opciones y la nota del renglón se ven completas, sin recorte a una línea', async () => {
+    const largo = 'Búfalo · BBQ · Lemon pepper · Grande (+$25.00) · Perlas · Pudín · Popping boba · Azúcar 25% · Nota: sin popote';
+    pintar(pedido({ lines: [{ ...linea(1, 1), modifiers: [], notes: largo }] }));
+    const c = await tarjeta();
+    const texto = within(c).getByText(largo);
+    const estilo = getComputedStyle(texto);
+    expect(estilo.overflow).not.toBe('hidden');
+    expect(['', 'none']).toContain(estilo.getPropertyValue('-webkit-line-clamp'));
+  });
+});

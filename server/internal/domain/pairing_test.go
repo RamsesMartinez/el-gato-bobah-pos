@@ -169,3 +169,24 @@ func TestPlatformLineNotesKeepsTheOptionOfAnOption(t *testing.T) {
 		t.Fatalf("la opción anidada debe llegar a cocina:\n quería %q\n fue    %q", want, got)
 	}
 }
+
+// La instrucción del cliente va en la nota del renglón, junto a las opciones: es lo que cocina lee
+// en «En preparación» y en la comanda.
+func TestPlatformLineNoteAppendsTheCustomerInstruction(t *testing.T) {
+	opts := []PlatformLineOption{{Name: "Mediano", Quantity: decimal.NewFromInt(1)}}
+	cases := []struct{ name, instruction, want string }{
+		{"con opciones", "sin popote", "Mediano · Nota: sin popote"},
+		{"solo instrucción", "sin popote", "Nota: sin popote"},
+		{"sin instrucción", "", "Mediano"},
+		{"espacios", "   ", "Mediano"},
+	}
+	for _, c := range cases {
+		o := opts
+		if c.name == "solo instrucción" {
+			o = nil
+		}
+		if got := PlatformLineNote(o, c.instruction); got != c.want {
+			t.Errorf("%s: %q, se esperaba %q", c.name, got, c.want)
+		}
+	}
+}

@@ -1278,3 +1278,83 @@ func TestPlatformOrderOptionsReachTheCardAndTheKitchenComplete(t *testing.T) {
 		t.Fatalf("la comanda de las alitas dice %q, quería %q: cocina no sabe cuánta azúcar lleva el bubble tea", got, want)
 	}
 }
+
+const detalleConInstruccion = `{
+  "id":"ped-instr","display_id":"35A34","placed_at":"2026-09-17T18:04:00Z","type":"DELIVERY",
+  "eater":{"first_name":"Ana"},
+  "payment":{"charges":{"total":{"amount":14000}}},
+  "cart":{"items":[
+    {"id":"taro","title":"Bubble tea Taro","quantity":1,"special_instructions":"sin popote",
+     "price":{"unit_price":{"amount":11000}},
+     "selected_modifier_groups":[{"selected_items":[{"id":"med","title":"Mediano","quantity":1,"price":{"unit_price":{"amount":0}}}]}]},
+    {"id":"agua","title":"Agua natural","quantity":1,"price":{"unit_price":{"amount":3000}}}]}}`
+
+// LA INSTRUCCIÓN ESPECIAL DE UN PLATILLO («sin popote») LLEGA A LA TARJETA, A «EN PREPARACIÓN» Y A
+// LA COMANDA, y el tablero trae el número que el cliente ve en Uber. Antes la instrucción se perdía
+// en silencio y las tarjetas solo mostraban el folio interno.
+func TestPlatformOrderInstructionAndCustomerNumberReachTheBoard(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	const llave = "llave-para-instrucciones"
+	empresa := makeCompany(t, st, "empresa-instrucciones")
+	usuario := makeUserIn(t, st, empresa, "cajera-instrucciones", "cajero")
+	tiendaConLlave(t, st, empresa, "tienda-instrucciones", llave)
+	clientes := fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleConInstruccion)}}}
+	webhook := app.NewPedidosDePlataformaService(st, clientes, signingKeyCipher, "sandbox", clock)
+	appSt := appRoleStore(t)
+	svc := app.NewPedidosDePlataformaService(appSt, clientes, signingKeyCipher, "sandbox", clock)
+
+	cuerpo := avisoDePedido("evt-instrucciones", "tienda-instrucciones")
+	if _, err := webhook.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{
+		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, llave), Ambiente: "sandbox",
+	}); err != nil {
+		t.Fatalf("recibir: %v", err)
+	}
+	ctxT, soltar, err := appSt.AcquireTenant(ctx, empresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer soltar()
+
+	pendientes, err := svc.Pendientes(ctxT)
+	if err != nil || len(pendientes) != 1 {
+		t.Fatalf("pendientes = %d, err = %v", len(pendientes), err)
+	}
+	if got := pendientes[0].Lines[0].Instruction; got != "sin popote" {
+		t.Fatalf("la tarjeta por aceptar no trae la instrucción del cliente: %q", got)
+	}
+	if got := pendientes[0].Lines[1].Instruction; got != "" {
+		t.Fatalf("el agua no pidió nada y trae %q", got)
+	}
+
+	vista, err := svc.Aceptar(ctxT, pendientes[0].ID, usuario)
+	if err != nil {
+		t.Fatalf("aceptar: %v", err)
+	}
+	var nota string
+	if err := st.Pool.QueryRow(ctx, `select coalesce(notes, '') from order_lines where order_id = $1 and product_name = 'Bubble tea Taro'`, vista.ID).Scan(&nota); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Mediano · Nota: sin popote"; nota != want {
+		t.Fatalf("la comanda dice %q, quería %q: cocina no ve la instrucción", nota, want)
+	}
+
+	tablero, err := app.NewOrdersService(appSt, clock).Board(ctxT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var visto bool
+	for _, o := range tablero {
+		if o.ID == vista.ID {
+			visto = true
+			if o.PlatformDisplayID != "35A34" || o.PlatformName != "Uber Eats" {
+				t.Fatalf("el tablero muestra %q / %q; el cliente ve «35A34» en Uber Eats", o.PlatformDisplayID, o.PlatformName)
+			}
+		}
+	}
+	if !visto {
+		t.Fatal("el pedido aceptado no está en el tablero")
+	}
+}
