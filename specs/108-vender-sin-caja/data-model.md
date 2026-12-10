@@ -1,6 +1,7 @@
 # Data Model: Tomar pedidos con la caja cerrada
 
-Sin cambios de esquema.
+Sin tablas ni columnas nuevas. Un índice parcial (0142): `orders (company_id, branch_id, opened_at)
+where register_session_id is null`, para los pedidos sin turno de una sucursal en un periodo.
 
 ## Pedido (orders)
 
@@ -12,7 +13,9 @@ Sin cambios de esquema.
 | `folio_name` | único entre los sin turno de la sucursal desde el último cierre | igual, o renumerado si chocara |
 | `reference` | la de siempre (spec 104) | no cambia |
 
-Transición: sin turno → (apertura de la caja principal de su sucursal) → con turno. No hay vuelta.
+Transición: sin turno → (apertura de la caja principal de su sucursal, o el primer cobro con turno
+abierto si la apertura no lo alcanzó) → con turno. No hay vuelta. Un pedido de plataforma por API
+sigue su regla de siempre.
 
 ## Reglas
 

@@ -44,3 +44,12 @@
   forma del cobro.
 - **Por qué**: hoy esos cinco lugares tratan «sin turno» como «turno cerrado», que era cierto solo
   para los pedidos de antes de la 0007.
+
+## R-6. Revisión de arquitectura (2026-12-10)
+
+- Red de seguridad en el cobro: un pedido de mostrador sin turno se reclama al turno del pago dentro
+  de la transacción del cobro. El periodo del reclamo al abrir deja de ser la única garantía.
+- Índice parcial 0142 para no barrer el historial de la sucursal bajo candado.
+- La fecha de negocio no se mueve al reclamar: la venta es del día en que se tomó y el dinero del día
+  en que se cobró, como ya pasa con un turno que cruza la medianoche.
+- Advisory con empresa en la llave; nombres deduplicados en memoria al reclamar.

@@ -178,6 +178,14 @@ pedido aparece en las ventas de ese turno una vez y el corte cuadra.
 - **SC-004**: Un usuario nuevo, con la caja cerrada, entiende en su primer intento por qué no puede
   cobrar y qué hacer, sin ayuda.
 
+## Fuera de alcance
+
+- **Feature siguiente (decisión del dueño, 2026-12-10)**: que cada empresa configure «cobrar sin usar
+  arqueos de caja» como ajuste del negocio. No se construye aquí; esta feature no da por hecho en
+  código nuevo que todo pedido o todo pago tenga turno (lo nuevo tolera el turno nulo), para no
+  cerrarle la puerta (principio VIII). Que la caja principal deba llevar arqueo (0099) lo resuelve
+  esa feature.
+
 ## Assumptions
 
 - «Abrir caja» es el permiso existente de operar la caja (el mismo que hoy decide el botón «Abrir
