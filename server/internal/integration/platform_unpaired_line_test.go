@@ -16,8 +16,7 @@ const detalleConExtra = `{
   "payment":{"charges":{"total":{"amount":15900}}},
   "cart":{"items":[{"id":"taro","title":"Frappé Taro","quantity":1,
                     "price":{"unit_price":{"amount":14900}},
-                    "selected_modifier_groups_items":[
-                      {"id":"perla","title":"Extra perla","quantity":1,"price":{"unit_price":{"amount":1000}}}]}]}}`
+                    "selected_modifier_groups":[{"id":"g","title":"Extras","selected_items":[{"id":"perla","title":"Extra perla","quantity":1,"price":{"unit_price":{"amount":1000}}}]}]}]}}`
 
 // UN PLATILLO DE UBER SIN PAREJA ENTRA LIGADO AL PRODUCTO GENÉRICO, CON SUS OPCIONES EN LA NOTA.
 //
