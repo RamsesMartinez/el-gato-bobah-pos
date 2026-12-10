@@ -3,7 +3,7 @@
 Prerrequisitos: `make start` del worktree arriba (API :8007, web :3007), base restaurada con
 `make db-restaurar`, usuario admin de `deploy/.env` del worktree.
 
-1. **Migración**: `make db-migrate` aplica 0139; `make test-integration` corre la prueba de la 0139
+1. **Migración**: `make db-migrate` aplica 0140; `make test-integration` corre la prueba de la 0140
    contra el respaldo restaurado con dos empresas (relleno, Down y aislamiento).
 2. **Precio por tienda** (integración): `go test ./internal/integration -run 'StoreBranch|StorePrice'`
    con dos tiendas de Uber en la misma sucursal: cada lectura copia sus precios; la captura manual

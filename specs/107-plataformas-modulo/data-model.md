@@ -1,6 +1,6 @@
 # Data Model: Plataformas como módulo propio
 
-## Tablas nuevas (0139)
+## Tablas nuevas (0140)
 
 ### platform_store_product_prices
 
@@ -37,7 +37,7 @@ cada pedido. Tabla chica (decenas de filas al día): sin `concurrently`.
 `nullif(app.branch_id, '')` si está puesto y es una sucursal activa de la empresa; si no, la única
 activa; si no, la matriz activa; si no, null. `stable`, sin `security definer`. No truena (R4).
 
-## Relleno (0139)
+## Relleno (0140)
 
 ```
 insert into platform_store_product_prices (company_id, connection_id, product_id, price, synced_at)

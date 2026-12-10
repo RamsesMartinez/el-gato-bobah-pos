@@ -119,6 +119,10 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					r.Get("/companies", h.PlatformCompanies)
 					r.Get("/usage", h.PlatformUsage)
 					r.Get("/touches", h.PlatformTouches)
+					// El registro de avisos de plataformas (spec 106): solo lectura.
+					r.Get("/webhooks", h.PlatformWebhooks)
+					r.Get("/webhooks/branches", h.PlatformWebhookBranches)
+					r.Get("/webhooks/{id}", h.PlatformWebhook)
 				})
 			})
 		}

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -217,6 +218,31 @@ func rateKeyIP(r *http.Request, behindProxy bool) string {
 	return r.RemoteAddr
 }
 
+// rateLimitKey is the per-IP throttle key: rateKeyIP grouped by ipBucket. Va aparte de rateKeyIP
+// porque la bitácora guarda la IP completa como evidencia, y "2001:db8::/64" no es una IP.
+func rateLimitKey(r *http.Request, behindProxy bool) string {
+	return ipBucket(rateKeyIP(r, behindProxy))
+}
+
+// ipBucket groups an IPv6 address by its /64: quien tiene un /64 —lo normal en IPv6— podría rotar
+// de dirección en cada petición y nunca llegar al límite (spec 106). Una IPv4, también la mapeada
+// en IPv6, se queda tal cual.
+func ipBucket(s string) string {
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return s
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	p, err := addr.Prefix(64)
+	if err != nil {
+		return s
+	}
+	return p.String()
+}
+
 // rateLimit is a per-IP request throttle. It counts EVERY request so a flood (login
 // spray, bcrypt-CPU DoS, refresh hammering) trips before the handler runs. Scope it to
 // the sensitive endpoints (login/refresh/forgot/reset) so routine ops (pin-switch, me) aren't
@@ -253,7 +279,7 @@ func publicMenuKey(r *http.Request, behindProxy bool, edgeKey string) string {
 			return ip.String()
 		}
 	}
-	return rateKeyIP(r, behindProxy)
+	return rateLimitKey(r, behindProxy)
 }
 
 // rateLimitPublicMenu es rateLimit con la llave del menú público.
@@ -276,7 +302,7 @@ func rateLimit(rl *rateLimiter, behindProxy bool) func(http.Handler) http.Handle
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
-			ip := rateKeyIP(r, behindProxy)
+			ip := rateLimitKey(r, behindProxy)
 			if rl.blocked(ctx, ip) {
 				tooManyRequests(w, rl.retryAfter(ctx, ip))
 				return

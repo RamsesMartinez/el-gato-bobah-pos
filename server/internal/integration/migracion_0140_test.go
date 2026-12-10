@@ -11,9 +11,9 @@ import (
 
 // storePricesVersion es la migración del precio por tienda (spec 107).
 // PROVISIONAL: se mueve al siguiente número libre de develop al fusionar, y esta constante con ella.
-const storePricesVersion = 139
+const storePricesVersion = 140
 
-// LA 0139 SOBRE UN RESPALDO REAL CON DOS EMPRESAS (constitución IV).
+// LA 0140 SOBRE UN RESPALDO REAL CON DOS EMPRESAS (constitución IV).
 //
 // Lo que se prueba es el relleno: un precio que la plataforma puso cuando la empresa tenía UNA tienda
 // pasa a esa tienda; uno cuya pareja está en DOS tiendas no se copia a ninguna, porque la fila vieja
@@ -33,8 +33,8 @@ func TestMigrationStorePricesOnARealBackup(t *testing.T) {
 		}
 	})
 
-	a := seedCompanyWithStores(t, st, "mig0139-a", 2)
-	b := seedCompanyWithStores(t, st, "mig0139-b", 1)
+	a := seedCompanyWithStores(t, st, "mig0140-a", 2)
+	b := seedCompanyWithStores(t, st, "mig0140-b", 1)
 
 	// Empresa A: «solo» emparejado en la primera tienda; «doble» en las dos; «manual» capturado a mano.
 	solo := storePriceProduct(t, st, a.company, "Solo")
@@ -118,14 +118,14 @@ func TestMigrationStorePricesOnARealBackup(t *testing.T) {
 			values ($1, $2, $3, 150, $4)
 			on conflict (product_id, platform_id) do update set price = excluded.price, updated_by = excluded.updated_by`,
 			a.company, manual, a.platform, a.user); err != nil {
-			t.Fatalf("la captura de la versión anterior truena tras la 0139: %v", err)
+			t.Fatalf("la captura de la versión anterior truena tras la 0140: %v", err)
 		}
 		if _, err := st.Pool.Exec(ctx, `
 			insert into product_platform_prices (company_id, product_id, platform_id, price, updated_by, source, synced_at)
 			values ($1, $2, $3, 160, $4, 'platform', now())
 			on conflict (product_id, platform_id) do update set price = excluded.price, source = 'platform', synced_at = excluded.synced_at`,
 			a.company, solo, a.platform, a.user); err != nil {
-			t.Fatalf("la sincronía de la versión anterior truena tras la 0139: %v", err)
+			t.Fatalf("la sincronía de la versión anterior truena tras la 0140: %v", err)
 		}
 		var n int
 		if err := st.Pool.QueryRow(ctx, `select count(*) from product_platform_prices where platform_id = $1`, a.platform).Scan(&n); err != nil || n != 3 {

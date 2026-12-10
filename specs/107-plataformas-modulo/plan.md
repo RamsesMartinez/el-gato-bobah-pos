@@ -8,7 +8,7 @@
 
 Cuatro piezas, en este orden de riesgo:
 
-1. **Precio por tienda** (migración 0139, aditiva): dos tablas nuevas de precios copiados por tienda
+1. **Precio por tienda** (migración 0140, aditiva): dos tablas nuevas de precios copiados por tienda
    conectada (producto y opción). La lectura del menú de una tienda escribe solo ahí, sin el freno
    de «varias tiendas de la misma plataforma». La lista de precios de plataforma que usan el menú
    del POS y el cobro de la captura manual se arma con UNA consulta: precio de la tienda activa de
@@ -58,7 +58,7 @@ research/data-model/contracts:
 | RA3 | Índices: faltaban por `product_id`/`modifier_option_id`; sobraba `(company_id, connection_id)` | Ajustado en data-model; RLS y default con `nullif` |
 | RA4 | `pricing_branch_id` sin `nullif`, sin caso «sin matriz» | `nullif`; sin matriz devuelve null y cae a manual/margen (R4) |
 | RA5 | «Menor id» y «conectada primero» eran dos criterios | Uno: menor `platform_connections.id` (la dada de alta primero) |
-| RA6 | `platform_incoming_orders.order_id` no es único: subconsulta escalar tumbaría la lista | `left join lateral … order by i.id limit 1`; filtro con `exists`; índice parcial `(company_id, order_id)` en la 0139 |
+| RA6 | `platform_incoming_orders.order_id` no es único: subconsulta escalar tumbaría la lista | `left join lateral … order by i.id limit 1`; filtro con `exists`; índice parcial `(company_id, order_id)` en la 0140 |
 | RA7 | Lista y resumen con predicados distintos; faltaba `merged_into_order_id is null` | Un solo predicado en lista, conteo y resumen: plataforma, rango, tienda, no fusionado, no cancelado ni reembolsado (R6) |
 | RA8 | Nueve módulos no caben en el riel a 1280×854 (8×72 px ya va al límite) | El botón del riel angosto baja de 72 a 64 px (9×64 + 8×4 + divisor ≈ 617 px de ~630); test que lo mide |
 | RA9 | Prefijo `/plataformas` en permisos, `moduleOf` y medición rompe Liquidaciones y Emparejar | Permisos por sección en `ROUTE_PERMISSIONS`; Emparejar pertenece a «Menú y precios»; una pantalla medida por sección; `/plataformas` redirige a la primera sección que la sesión puede abrir |
@@ -84,7 +84,7 @@ nueva. Revertir a la anterior es seguro: conserva lo suyo y el Down solo borra l
 **Primary Dependencies**: chi, pgx + sqlc, goose; Chakra UI v3, TanStack Query. Sin dependencias
 nuevas.
 
-**Storage**: PostgreSQL con RLS. Migración 0139 aditiva (dos tablas, una función, relleno).
+**Storage**: PostgreSQL con RLS. Migración 0140 aditiva (dos tablas, una función, relleno).
 
 **Testing**: `go test` table-driven en `domain` (regla de sincronía por tienda, filtro de
 liquidaciones), integración contra Postgres real bajo `appRoleStore` con `inTheThreeCases` (precios
@@ -111,7 +111,7 @@ plataforma al día.
 |---|---|---|
 | `PriceSync` sin el parámetro de tiendas: compara contra los precios de ESA tienda | `domain` | `server/internal/domain/pairing.go` |
 | Filtro de liquidaciones (rango, plataforma, tienda, página) con su `Validate` | `domain` | `server/internal/domain/settlements_filter.go` (nuevo) |
-| Tablas, relleno, `pricing_branch_id()` | migración | `server/migrations/0139_platform_store_prices.sql` |
+| Tablas, relleno, `pricing_branch_id()` | migración | `server/migrations/0140_platform_store_prices.sql` |
 | Precios efectivos, precios de una tienda, sincronía por tienda | queries | `server/queries/platform_prices.sql` |
 | Lista, conteo y resumen de liquidaciones con el mismo `where` | queries | `server/queries/settlements.sql` |
 | Sincronía por tienda y su bitácora con la tienda | `app` | `server/internal/app/pairing.go` |
@@ -195,12 +195,12 @@ specs/107-plataformas-modulo/
 
 ```text
 server/
-├── migrations/0139_platform_store_prices.sql
+├── migrations/0140_platform_store_prices.sql
 ├── queries/platform_prices.sql, settlements.sql
 ├── internal/domain/pairing.go, settlements_filter.go, uso.go
 ├── internal/app/pairing.go, menu.go, orders.go, platform_prices.go, menus_de_plataforma.go, settlements.go
 ├── internal/httpapi/handlers_settlements.go, handlers_menus_plataforma.go, router.go
-└── internal/integration/ (precios por tienda, lista de liquidaciones, migración 0139)
+└── internal/integration/ (precios por tienda, lista de liquidaciones, migración 0140)
 
 web/src/
 ├── app/nav.ts, routes.ts, rutas-medidas.ts, App.tsx

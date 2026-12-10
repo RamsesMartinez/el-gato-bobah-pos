@@ -20,3 +20,30 @@ if [[ -n "$faltan" ]]; then
   exit 1
 fi
 echo "ok: nuevo-worktree.sh limpia las $(echo "$exportadas" | wc -l) variables que exporta el Makefile"
+
+# SEGUNDA PRUEBA: features de tres dígitos. La 106 (2026-12-09) no arrancaba: worktree-env.sh solo
+# aceptaba n de 1 a 99, y nuevo-worktree.sh esperaba /readyz en 8000+106 aunque la API escuchara en
+# otro puerto. Corre worktree-env.sh de verdad, con `ss` y `docker` de mentira para que el chequeo de
+# puertos no dependa de lo que esté vivo en la máquina.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/ss"; printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/docker"
+chmod +x "$tmp/bin/ss" "$tmp/bin/docker"
+envde() { PATH="$tmp/bin:$PATH" WORKTREE_ENV_FORCE=1 WORKTREE_ENV_OUT="$tmp/env-$1" \
+  bash "$SRC/scripts/worktree-env.sh" "$1" >/dev/null 2>"$tmp/err-$1"; }
+valor() { sed -n "s/^$2=//p" "$tmp/env-$1"; }
+espera() { # n clave valor
+  local v; v=$(valor "$1" "$2")
+  [[ "$v" == "$3" ]] || { echo "FALLA: con n=$1, $2=$v y debía ser $3" >&2; exit 1; }
+}
+envde 106 || { echo "FALLA: worktree-env.sh rechazó n=106: $(cat "$tmp/err-106")" >&2; exit 1; }
+espera 106 PG_PORT 5506; espera 106 PG_TEST_PORT 5606; espera 106 BACKEND_PORT 8006
+espera 106 FRONTEND_PORT 3006; espera 106 COMPOSE_PROJECT_NAME egb106
+envde 35 && espera 35 PG_PORT 5535 && espera 35 COMPOSE_PROJECT_NAME egb35
+envde 200 && espera 200 PG_PORT 5600 && espera 200 COMPOSE_PROJECT_NAME egb200
+if envde 1000; then echo "FALLA: worktree-env.sh aceptó n=1000" >&2; exit 1; fi
+if grep -qE 'API_PORT=\$\(\(8000' "$SRC/scripts/nuevo-worktree.sh"; then
+  echo "FALLA: nuevo-worktree.sh calcula el puerto de la API en vez de leer el BACKEND_PORT de worktree-env" >&2
+  exit 1
+fi
+echo "ok: n=106 → puertos de 06 y proyecto egb106; nuevo-worktree espera la API en el BACKEND_PORT escrito"

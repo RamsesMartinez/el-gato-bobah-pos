@@ -16,7 +16,7 @@
 
 ## R2. Relleno de lo ya copiado
 
-- **Decision**: la 0139 copia cada fila `source = 'platform'` de la tabla vieja a la tienda que tiene
+- **Decision**: la 0140 copia cada fila `source = 'platform'` de la tabla vieja a la tienda que tiene
   ese producto (u opción) emparejado con `is_capture_price` y `confirmed_at`, de la misma plataforma,
   **solo si es UNA tienda**. Con dos o más candidatas no se copia: la fila vieja no dice de cuál vino
   y copiarla a las dos sería un hecho falso con «lo pone la plataforma». La próxima lectura de cada
