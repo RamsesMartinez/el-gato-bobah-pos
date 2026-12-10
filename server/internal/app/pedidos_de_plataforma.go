@@ -221,11 +221,29 @@ func (s *PedidosDePlataformaService) RetirarLlaveAnterior(ctx context.Context, p
 type sobreDelAviso struct {
 	EventType string `json:"event_type"`
 	EventID   string `json:"event_id"`
+	// EventTime en segundos Unix. Crudo y no numérico: el sobre se lee para TODOS los avisos, y un
+	// campo estricto que no cuadrara (texto, decimales) rechazaría también los avisos de pedido.
+	// Solo el aviso de entrega lo interpreta, y si no se entiende vale la hora de recepción.
+	EventTime json.RawMessage `json:"event_time"`
 	Meta      struct {
 		StoreID    string `json:"user_id"`
 		ResourceID string `json:"resource_id"`
+		// Lo que trae `delivery.state_changed` (spec 111): la tienda en `store_id` —y a veces
+		// nula—, el pedido en `order_id` y el estado del repartidor en `status`.
+		DeliveryStoreID string `json:"store_id"`
+		OrderID         string `json:"order_id"`
+		Status          string `json:"status"`
 	} `json:"meta"`
 	ResourceHref string `json:"resource_href"`
+}
+
+// tienda es el id de la tienda del sobre: los avisos de pedido lo traen en `user_id` y los de
+// entrega en `store_id`.
+func (s sobreDelAviso) tienda() string {
+	if s.Meta.StoreID != "" {
+		return s.Meta.StoreID
+	}
+	return s.Meta.DeliveryStoreID
 }
 
 // AvisoRecibido dice qué dejó un aviso, para que quien lo recibió avise a las tabletas.
@@ -278,15 +296,26 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	if err := json.Unmarshal(in.Crudo, &sobre); err != nil {
 		return AvisoRecibido{}, fmt.Errorf("%w: el cuerpo no es JSON", domain.ErrValidation)
 	}
-	r := AvisoRecibido{EventType: sobre.EventType, StoreID: sobre.Meta.StoreID}
-	if sobre.EventID == "" || !domain.ValidExternalStoreID(sobre.Meta.StoreID) {
-		return r, fmt.Errorf("%w: el aviso no trae identificador ni tienda válida", domain.ErrValidation)
+	r := AvisoRecibido{EventType: sobre.EventType, StoreID: sobre.tienda()}
+	verifica := func(l domain.LlavesDeFirma) bool { return l.Verifican(in.Crudo, in.Firma) }
+	var conexion, empresa int64
+	var err error
+	switch {
+	case sobre.EventID == "":
+		return r, fmt.Errorf("%w: el aviso no trae identificador", domain.ErrValidation)
+	case domain.ValidExternalStoreID(sobre.tienda()):
+		var known bool
+		conexion, empresa, known, err = s.resolverTienda(ctx, plataforma, sobre.tienda(), verifica)
+		r.KnownStore = known
+	case domain.ClasificarAviso(sobre.EventType) == domain.AvisoEstadoDeEntrega && domain.ValidExternalStoreID(sobre.Meta.OrderID):
+		// Uber manda el aviso de entrega con `store_id` nulo (medido el 2026-12-10): la empresa
+		// sale del pedido, que ya está registrado aquí. KnownStore se queda en falso: no nombra
+		// tienda, y el presupuesto del registro lo trata como anónimo hasta que autentique.
+		r.StoreID = ""
+		conexion, empresa, err = s.resolverPorPedido(ctx, plataforma, sobre.Meta.OrderID, verifica)
+	default:
+		return r, fmt.Errorf("%w: el aviso no trae tienda válida", domain.ErrValidation)
 	}
-
-	conexion, empresa, known, err := s.resolverTienda(ctx, plataforma, sobre.Meta.StoreID, func(l domain.LlavesDeFirma) bool {
-		return l.Verifican(in.Crudo, in.Firma)
-	})
-	r.KnownStore = known
 	if err != nil {
 		return r, err
 	}
@@ -405,7 +434,37 @@ func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, platafo
 	if err != nil {
 		return 0, 0, false, fmt.Errorf("buscar la tienda del aviso: %w", err)
 	}
+	return s.elegirDuenia(ctx, plataforma, candidatas, verifica)
+}
 
+// resolverPorPedido es resolverTienda para el aviso que no trae tienda: las candidatas salen del
+// pedido ya registrado (vista `order_notice_candidates`, mismo corte que la de tiendas: sin
+// empresa fijada y sin llaves) y la firma decide igual.
+//
+// UN PEDIDO QUE NO CONOCEMOS RESPONDE LO MISMO QUE UNA FIRMA INVÁLIDA, y no 200. Lo mismo, porque
+// distinguirlos diría qué ids de pedido existen aquí. Y no 200 porque el caso real de un pedido
+// desconocido con firma buena es la carrera: el aviso de entrega llegó antes de que su pedido se
+// registrara (su `orders.notification` falló y se está reintentando). Con el 4xx la plataforma lo
+// reintenta y el reintento sí lo encuentra; un 200 lo tiraría. Si nunca aparece, la plataforma se
+// rinde sola y la consulta del seguimiento (spec 109) sigue de respaldo.
+func (s *PedidosDePlataformaService) resolverPorPedido(ctx context.Context, plataforma, pedido string, verifica func(domain.LlavesDeFirma) bool) (conexion, empresa int64, _ error) {
+	filas, err := s.store.Q.OrderNoticeCandidates(ctx, db.OrderNoticeCandidatesParams{
+		ExternalOrderID: pedido, PlatformName: plataforma,
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("buscar el pedido del aviso: %w", err)
+	}
+	candidatas := make([]db.CandidatasDelAvisoRow, len(filas))
+	for i, f := range filas {
+		candidatas[i] = db.CandidatasDelAvisoRow(f)
+	}
+	conexion, empresa, _, err = s.elegirDuenia(ctx, plataforma, candidatas, verifica)
+	return conexion, empresa, err
+}
+
+// elegirDuenia verifica la firma contra la llave de cada candidata activa y se queda con la única
+// que valida.
+func (s *PedidosDePlataformaService) elegirDuenia(ctx context.Context, plataforma string, candidatas []db.CandidatasDelAvisoRow, verifica func(domain.LlavesDeFirma) bool) (conexion, empresa int64, known bool, _ error) {
 	var duenias []db.CandidatasDelAvisoRow
 	for _, c := range candidatas {
 		if !c.IsActive {
@@ -495,6 +554,11 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 	case domain.AvisoPedidoNuevo:
 		nuevo, clase, err := s.registrarPedido(ctx, plataforma, conexion, sobre)
 		return noticeEffect{nuevo: nuevo}, clase, err
+	case domain.AvisoEstadoDeEntrega:
+		if err := s.applyDeliveryNotice(ctx, conexion, sobre); err != nil {
+			return noticeEffect{}, domain.FalloRespuestaInvalida, err
+		}
+		return noticeEffect{}, "", nil
 	case domain.AvisoPedidoCancelado:
 		// La plataforma canceló. Sin esto el pedido pendiente sonaba para siempre (093), y el
 		// aceptado seguía en cocina y se cobraba al entregarlo.
@@ -505,6 +569,35 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 		// haría que la plataforma los reintente para siempre.
 		return noticeEffect{}, "", nil
 	}
+}
+
+// applyDeliveryNotice guarda el estado del repartidor que trae `delivery.state_changed`, con el
+// mismo mapeo que la consulta del seguimiento. Un estado que el POS no conoce, un pedido que aquí no
+// está aceptado o un aviso más viejo que lo guardado se confirman sin cambiar nada: reintentarlos no
+// los arregla, y la consulta sigue de respaldo.
+func (s *PedidosDePlataformaService) applyDeliveryNotice(ctx context.Context, conexion int64, sobre sobreDelAviso) error {
+	state, ok := domain.UberDeliveryState(sobre.Meta.Status)
+	if !ok || !domain.ValidExternalStoreID(sobre.Meta.OrderID) {
+		return nil
+	}
+	_, err := s.store.QC(ctx).ApplyDeliveryNotice(ctx, db.ApplyDeliveryNoticeParams{
+		DeliveryState:   db.PlatformDeliveryState(state),
+		EventAt:         domain.DeliveryNoticeTime(eventSeconds(sobre.EventTime), s.ahora()),
+		ConnectionID:    conexion,
+		ExternalOrderID: sobre.Meta.OrderID,
+	})
+	if err != nil {
+		return fmt.Errorf("guardar el estado de la entrega: %w", err)
+	}
+	return nil
+}
+
+// eventSeconds lee `event_time` como número; lo que no lo sea vale 0, que DeliveryNoticeTime
+// convierte en la hora de recepción.
+func eventSeconds(raw json.RawMessage) float64 {
+	var f float64
+	_ = json.Unmarshal(raw, &f)
+	return f
 }
 
 // noticeEffect es lo que un aviso cambió de lo que pinta la tableta.

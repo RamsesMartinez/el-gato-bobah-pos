@@ -122,6 +122,8 @@ const (
 	AvisoTiendaConectada
 	AvisoTiendaDesconectada
 	AvisoEstadoDeTienda
+	// AvisoEstadoDeEntrega: el repartidor de la plataforma cambió de estado (spec 111).
+	AvisoEstadoDeEntrega
 )
 
 // ClasificarAviso traduce el `event_type` de la plataforma.
@@ -141,6 +143,8 @@ func ClasificarAviso(tipo string) ClaseDeAviso {
 		return AvisoTiendaDesconectada
 	case "store.status.changed":
 		return AvisoEstadoDeTienda
+	case "delivery.state_changed":
+		return AvisoEstadoDeEntrega
 	default:
 		return AvisoDesconocido
 	}

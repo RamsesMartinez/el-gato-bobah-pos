@@ -351,8 +351,9 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   DiDi responde «no aplica» (`unsupported`), sin correo: enchufarlo es implementar `MarkReady` y
   `FetchTracking` en su adaptador.
 - **Seguimiento**: `GET /v2/eats/order/{id}` como máximo una vez por minuto por pedido aceptado, con
-  su pedido del POS vivo, hasta 3 h después de recibido. Uber no avisa los cambios del repartidor ni
-  documenta su límite de consultas. Se guarda el último estado (`delivery_state`, en vocabulario del
+  su pedido del POS vivo, hasta 3 h después de recibido. Uber no documenta su límite de consultas;
+  los cambios del repartidor los avisa solo si la tienda tiene prendido `delivery.state_changed`
+  (spec 111, abajo), y la consulta sigue de respaldo. Se guarda el último estado (`delivery_state`, en vocabulario del
   POS), nombre y vehículo del repartidor, hora estimada y `delivery_state_at` (cuándo cambió: con
   `ready_sent_at` deja medir cuánto espera una bolsa lista). Una falla de la plataforma conserva el
   último estado. Teléfono, foto y placa no se guardan.
@@ -370,3 +371,31 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   (`TestFulfillmentLogsCarryNoPersonalData`).
 - **No verificado en el sandbox**: el efecto del «listo» en la app del cliente y los estados reales
   del repartidor (el sandbox no asigna repartidor). El intérprete sigue la referencia pública v2.
+
+## Aviso de entrega de Uber (spec 111)
+
+- **`delivery.state_changed` llega sin tienda** (medido el 2026-12-10 en la tienda de prueba, con
+  `webhooks_config.delivery_status_webhooks.is_enabled`): `meta.store_id` nulo,
+  `meta.external_order_id` vacío, y solo `meta.order_id` (el id de Uber del pedido, el
+  `external_order_id` de `platform_incoming_orders`), `meta.status` y `meta.courier_trip_id`. El
+  POS lo rechazaba con 400. La referencia pone `store_id` en su ejemplo, pero el esquema solo dice
+  `meta: object`.
+- **Con tienda, el camino de siempre; sin tienda, por el pedido.** La vista
+  `order_notice_candidates` (0145, dueña `gatobobah_webhook`, como `candidatas_del_aviso`) da
+  (conexión, empresa) del pedido sin empresa fijada; la llave se lee después con el tenant fijado y
+  la firma decide igual. El rol del webhook solo tiene `select` sobre tres columnas de
+  `platform_incoming_orders`: el nombre del cliente y el detalle crudo quedan fuera.
+- **Pedido desconocido = firma inválida** (401, sin escribir nada), a propósito: distinguirlos diría
+  qué pedidos existen, y el caso real es la carrera con un `orders.notification` que se está
+  reintentando, que el reintento de Uber resuelve. Con una sola aplicación de Uber, dos empresas
+  tienen la misma llave: por tienda sería ambiguo; por pedido no, porque el pedido es de una sola.
+  Queda el mismo residuo de temporización que el camino por tienda (con un pedido real se descifra
+  la llave y se calcula el HMAC); exige adivinar un UUID de Uber y se acepta.
+- **El estado se traduce con el mismo mapeo que la consulta** (`domain.UberDeliveryState`) y se
+  guarda solo si cambió y si `event_time` no es más viejo que `delivery_state_at` (en el `where`,
+  para que la consulta de cada minuto no se cuele). Un `event_time` en el futuro vale la hora de
+  recepción, igual que uno ausente o que no sea número. Un estado desconocido se confirma sin tocar nada. El aviso no trae repartidor ni hora
+  estimada: eso lo sigue llenando la consulta, que no se apaga.
+- **Pendiente**: `store.provisioned` también llegó rechazado como 400 «sin tienda» tras el PATCH. No
+  se revisó su cuerpo (vive en la base de app-dev); hoy el POS no hace nada con ese tipo aunque
+  autentique, así que solo cambiaría el 400 por un 200.

@@ -92,6 +92,27 @@ var uberDeliveryStates = map[string]DeliveryState{
 	"FAILED":              DeliveryFailed,
 }
 
+// UberDeliveryState traduce un estado del repartidor de Uber al vocabulario del POS. Lo comparten
+// la consulta del seguimiento (spec 109) y el aviso `delivery.state_changed` (spec 111): con dos
+// mapeos, la misma entrega se vería distinta según por dónde llegó. Falso = estado que el POS no
+// conoce, y entonces no borra el último que sí conocía.
+func UberDeliveryState(status string) (DeliveryState, bool) {
+	st, ok := uberDeliveryStates[status]
+	return st, ok
+}
+
+// DeliveryNoticeTime es el momento del cambio que trae un aviso de entrega (`event_time`, segundos
+// Unix). Sin hora, o con una más adelante que la de recepción, vale la de recepción: una hora en el
+// futuro haría que ningún cambio posterior pudiera pisarla, y el tablero se quedaría en ese estado.
+// Se compara como número ANTES de construir la hora: un valor enorme desborda time.Unix, da una
+// fecha que parece pasada y llegaría a Postgres como una que no cabe.
+func DeliveryNoticeTime(eventTime float64, received time.Time) time.Time {
+	if !(eventTime > 0) || eventTime > float64(received.Unix()) {
+		return received
+	}
+	return time.Unix(int64(eventTime), 0)
+}
+
 type uberTrackingDoc struct {
 	CurrentState      string `json:"current_state"`
 	Type              string `json:"type"`
@@ -137,7 +158,7 @@ func ParseUberTracking(raw []byte) (PlatformTracking, error) {
 		return t, nil
 	}
 	last := d.Deliveries[len(d.Deliveries)-1]
-	t.State = uberDeliveryStates[last.CurrentState]
+	t.State, _ = UberDeliveryState(last.CurrentState)
 	if t.State == DeliveryDelivered || t.State == DeliveryFailed {
 		t.Ended = true
 	}

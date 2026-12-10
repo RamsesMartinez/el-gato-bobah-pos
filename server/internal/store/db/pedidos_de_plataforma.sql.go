@@ -1001,6 +1001,48 @@ func (q *Queries) MarkWebhookEventDone(ctx context.Context, arg MarkWebhookEvent
 	return err
 }
 
+const orderNoticeCandidates = `-- name: OrderNoticeCandidates :many
+select connection_id, company_id, is_active
+  from order_notice_candidates
+ where external_order_id = $1 and lower(platform_name) = lower($2::text)
+ order by connection_id
+`
+
+type OrderNoticeCandidatesParams struct {
+	ExternalOrderID string `json:"external_order_id"`
+	PlatformName    string `json:"platform_name"`
+}
+
+type OrderNoticeCandidatesRow struct {
+	ConnectionID int64 `json:"connection_id"`
+	CompanyID    int64 `json:"company_id"`
+	IsActive     bool  `json:"is_active"`
+}
+
+// Lo mismo que CandidatasDelAviso, pero por el pedido: un `delivery.state_changed` de Uber llega sin
+// tienda y solo con el id del pedido (spec 111). Corre sin empresa fijada por la misma razón, contra
+// una vista con dueño propio que no trae ninguna llave. Varias filas solo si el mismo id de pedido
+// está en dos conexiones; quién se lo queda lo decide la firma, como con la tienda.
+func (q *Queries) OrderNoticeCandidates(ctx context.Context, arg OrderNoticeCandidatesParams) ([]OrderNoticeCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, orderNoticeCandidates, arg.ExternalOrderID, arg.PlatformName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderNoticeCandidatesRow{}
+	for rows.Next() {
+		var i OrderNoticeCandidatesRow
+		if err := rows.Scan(&i.ConnectionID, &i.CompanyID, &i.IsActive); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const platformThatCollectedOrder = `-- name: PlatformThatCollectedOrder :one
 select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
   from platform_incoming_orders i

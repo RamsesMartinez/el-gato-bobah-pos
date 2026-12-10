@@ -95,6 +95,7 @@ func TestClasificarAviso(t *testing.T) {
 		{"store.provisioned", AvisoTiendaConectada},
 		{"store.deprovisioned", AvisoTiendaDesconectada},
 		{"store.status.changed", AvisoEstadoDeTienda},
+		{"delivery.state_changed", AvisoEstadoDeEntrega},
 		{"orders.release", AvisoDesconocido},
 		{"lo.que.sea", AvisoDesconocido},
 		{"", AvisoDesconocido},

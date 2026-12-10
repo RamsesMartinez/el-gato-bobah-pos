@@ -387,3 +387,13 @@ update orders o
    -- Spec 110: un pedido con algo cobrado sin abrir caja se queda fuera de todo corte; lo que se cobre
    -- de él con caja entra al corte como dinero, sin traer la venta completa.
    and not o.without_register;
+
+-- name: OrderNoticeCandidates :many
+-- Lo mismo que CandidatasDelAviso, pero por el pedido: un `delivery.state_changed` de Uber llega sin
+-- tienda y solo con el id del pedido (spec 111). Corre sin empresa fijada por la misma razón, contra
+-- una vista con dueño propio que no trae ninguna llave. Varias filas solo si el mismo id de pedido
+-- está en dos conexiones; quién se lo queda lo decide la firma, como con la tienda.
+select connection_id, company_id, is_active
+  from order_notice_candidates
+ where external_order_id = $1 and lower(platform_name) = lower(sqlc.arg(platform_name)::text)
+ order by connection_id;
