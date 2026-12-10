@@ -170,6 +170,17 @@ Resultado: pasa sin excepciones.
 | Front: franja y aviso | Ocultos con el ajuste | vitest de `cajaCerrada` |
 | Front: confirmación al encender | Solo al encender | vitest de `BusinessSettingsPage` |
 
+### Medición previa (T001) y de pantalla (T027)
+
+- Base local restaurada (respaldo de producción del 2026-11-23, dos empresas): la empresa de pruebas
+  tiene decenas de pedidos y pagos con turno nulo (de antes de cobrar con caja) y la real ninguno; una
+  devolución sin turno en la real. Tras la 0144, cero filas con la marca: nada cambia de
+  comportamiento por subir.
+- Front real a 1024×600 (Playwright, capturas en `web/test-results/110/`): la tarjeta del ajuste mide
+  86 px; con el aviso de caja abierta, 195 px, y el interruptor no se mueve (899,146 antes y después);
+  la hoja de confirmación ocupa 261 px de alto con sus cinco renglones y los dos botones a la vista.
+  En Caja, el aviso y sus dos botones quedan arriba sin desplazar; en Vender no aparece la franja.
+
 ### Revisión de arquitectura (2026-12-10)
 
 - db-architect: marca `without_register` (hallazgos 1, 2, 5), `charge_correction.go` pasa el turno
