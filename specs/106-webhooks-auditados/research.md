@@ -90,17 +90,22 @@ pintar un nombre.
   - si el sobre nombra una tienda conectada (hubo candidata activa: la falla real más probable es una
     llave rotada), cuerpo de 8 KB con su propio cupo de 30 por minuto; si no, cupo compartido de 30
     por minuto; agotado el cupo, `body = null` y `body_omitted = true`;
-  - **tope de renglones** no autenticados por proceso: 60 por minuto; lo que excede no se escribe, se
-    cuenta en memoria y sale una línea `webhook_audit_dropped` por minuto con el conteo por plataforma y
-    razón.
+  - **tope de renglones** no autenticados anónimos por proceso: 60 por minuto y 5,000 por día; lo que
+    excede no se escribe, se cuenta en memoria y sale una línea `webhook_audit_dropped` por minuto con
+    el conteo por plataforma y razón;
+  - **presupuesto diario de cuerpos** no autenticados por proceso: 20 MB; agotado, `body_omitted`;
+  - lo que nombra una **tienda conectada** (candidata activa) va por su propio presupuesto: 20 renglones
+    por minuto por tienda, con cuerpo de 8 KB. Un barrido anónimo no desplaza el renglón del aviso real
+    con la llave rotada, y uno que nombre la tienda X solo afecta a X.
 - El limitador por IP agrupa IPv6 por /64 (`rateKeyIP`): con la dirección completa, un /64 da cubetas
   sin fin.
 - El correo se agrupa por plataforma + razón (R5): un barrido son dos correos por ventana.
 
-**Rationale**: el peor caso sin cupo es ~19 MB/min por IP (300 × 64 KB). Con 60 cuerpos de 8 KB por
-minuto el cuerpo de lo no autenticado queda en ~0.7 GB/día por proceso en el peor caso (estimado), y
-con 60 renglones de ~500 B por minuto los metadatos en ~43 MB/día (estimado), sea cual sea el número
-de IPs. Sin esos topes, un barrido sostenido llena el disco de la VM y Postgres deja de aceptar escrituras:
+**Rationale**: el peor caso sin cupo es ~19 MB/min por IP (300 × 64 KB). Como nada se poda (decisión
+del dueño), el tope que importa es el anual: con 20 MB/día de cuerpos y 5,000 renglones/día (~2.5 MB)
+lo anónimo queda en ~8 GB/año por proceso en el peor caso sostenido (estimado), contra ~250 GB/año con
+solo topes por minuto (revisión de db-architect). Las tiendas conectadas son pocas y reales, así que su
+presupuesto por tienda no abre un barrido. Sin esos topes, un barrido sostenido llena el disco de la VM y Postgres deja de aceptar escrituras:
 el mostrador dejaría de cobrar por una tabla de auditoría (revisión de db-architect, H1). `// ponytail:` en el contador: es por proceso (dos durante una subida azul/verde); si un
 barrido real lo pide, se mueve a Redis.
 

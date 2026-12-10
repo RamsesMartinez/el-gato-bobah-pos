@@ -29,7 +29,7 @@ Más un **extra** en commit propio: `make nuevo-worktree` con features de tres d
 | D3 | Tabla con `company_id` NULLABLE dentro del esquema de RLS de siempre (pasa `TestEveryCompanyTableIsIsolated`), con política de inserción que admite fila sin empresa y política de lectura `using (true)` solo para `gatobobah_platform` | R3 |
 | D4 | Cuerpo como `bytea`, no `text`: una puerta pública recibe bytes arbitrarios (UTF-8 inválido, `\0`) y un `text` haría fallar la inserción justo del aviso raro que queremos ver | R3 |
 | D5 | El nombre de la sucursal se guarda como copia en el renglón; la consola NO gana permiso sobre `branches` | R3 |
-| D6 | Contra abuso: lo que el límite por IP corta (429) no se guarda; lo NO autenticado (firma, inválido, demasiado grande, apagada) guarda hasta 8 KB de cuerpo con cupos de 30/min (uno para tiendas conectadas y otro para el resto) y como máximo 60 renglones/min por proceso, el exceso contado en el log; IPv6 por /64 en el limitador | R4 |
+| D6 | Contra abuso: lo que el límite por IP corta (429) no se guarda. Lo NO autenticado anónimo (firma, inválido, demasiado grande, apagada): 8 KB de cuerpo, 30 cuerpos/min y 20 MB/día de cuerpos, 60 renglones/min y 5,000/día por proceso, el exceso contado en el log. Lo que nombra una tienda conectada: 20 renglones/min por tienda, aparte. IPv6 por /64 en el limitador | R4 |
 | D7 | Correo solo para lo que exige firma válida (ambiente rechazado o desconocido); `ServerAlert` gana `Title`; agrupa por plataforma + razón | R5 |
 | D10 | Con `UBER_EATS_ENV` vacío la puerta de Uber responde 404; la regla de ambiente decide solo con `UBER_EATS_ENV` | R1 |
 | D11 | La auditoría se escribe después de responder (`Flush`), nunca con el detalle del error de Postgres en el log | R2 |
@@ -37,24 +37,22 @@ Más un **extra** en commit propio: `make nuevo-worktree` con features de tres d
 | D8 | El valor del encabezado se guarda acotado a 128 caracteres; al correo va además saneado con `SanitizeAlertText` | R6 |
 | D9 | `nuevo-worktree` y `worktree-env` aceptan 1–999; los puertos usan `n % 100` (o 100 si da 0) y el proyecto de compose usa el número completo (`egb106`) | R8 |
 
-## Preguntas para el dueño (no bloquean la implementación)
+## Decisiones del dueño (2026-12-09, no se re-litigan)
 
-- **Retención de los rechazados sin empresa.** Hoy la regla es que lo crudo de plataformas no se poda,
-  y así se construye. Los rechazados sin empresa son, en la práctica, barridos y avisos de otro
-  ambiente: ¿se quedan para siempre como el resto, o se podan a los 90 días? El esquema ya trae el
-  índice parcial `where company_id is null` que una poda necesitaría; la poda correría como owner (sin
-  grants nuevos). Mientras no se decida, no se poda nada.
-- **La consola ve el cuerpo de los avisos aceptados** (nombre y dirección del cliente final, de todas
-  las empresas). Es lo que se pidió («detalle con headers y cuerpo»), pero cruza la barrera de la
-  consola, que hasta hoy no lee ningún dato de cliente. Recomendación: guardarlo (es lo que permite
-  depurar un pedido mal leído) y dejarlo escrito en `docs/security-owasp.md` con su test. Alternativa:
-  `body = null` en aceptados y repetidos (el cuerpo ya vive en `platform_webhook_events`, que la
-  consola no lee).
-- **Antes del release a producción**: observar el valor real de `X-Environment` que manda sandbox y
-  agregarlo a la lista de rechazo de producción (la regla no es un control contra atacantes; ver R1).
-- **Valor real de `X-Environment` en sandbox.** Queda pendiente de observar: el primer aviso que llegue
-  a api-dev con esta versión lo deja en la consola y en un correo de «ambiente desconocido» si no es
-  `sandbox`.
+- Maquetas: lista **A** (filtros arriba), detalle **A** (dos columnas).
+- **Se guarda el cuerpo completo de TODOS los avisos** (aceptados, repetidos, fallidos y rechazados),
+  incluidos los de DiDi con datos del cliente, y la consola lo muestra: acceso permitido al staff. Se
+  documenta en `docs/security-owasp.md` con sus pruebas: qué rol lee qué, que `gatobobah_app` (el POS)
+  no lee lo de otras empresas ni lo sin empresa, y que nada de eso llega al journal ni al correo. Los
+  topes de lo NO autenticado (D6) se mantienen.
+- Retención: sin poda (regla vigente del 2026-10-22).
+- La regla de ambiente (D1/D10) y «sin correo por rechazos sin autenticar» (D7) quedan como se plantearon.
+
+## Pendiente antes del release a producción (fuera de esta feature, que llega a develop)
+
+- Observar el valor real de `X-Environment` que manda Uber sandbox (api-dev con esta versión lo deja en
+  la consola y en un correo de «ambiente desconocido») y agregarlo a la lista de rechazo de producción,
+  con su test. La regla no es un control contra atacantes (R1).
 
 ## Technical Context
 
@@ -100,15 +98,41 @@ journal o correo; la consola no gana permisos sobre tablas del negocio
 
 Pantallas nuevas, todas en la consola de plataforma (`web/src/consola/`), ninguna en el POS:
 
-1. **Avisos de plataformas — lista**: navegación desde el encabezado de la consola (Empresas · Avisos),
-   filtros (plataforma, empresa, sucursal, resultado, fechas) y tabla paginada con hora, plataforma,
-   empresa/sucursal, tipo de evento, resultado y razón, ambiente recibido y tamaño.
-2. **Avisos de plataformas — detalle**: encabezados permitidos, metadatos y cuerpo con formato.
+0. **Shell de la consola**: `Consola.tsx` se parte en un shell con barra fija (marca, navegación
+   «Empresas · Avisos» como botones con `aria-current`, «Salir», todo de 44 px) y dos vistas. «Salir» se
+   mueve del encabezado de Empresas a la barra. La vista de Avisos va FUERA del contenedor `.consola`
+   (960 px con scroll de página): usa uno propio de `height: 100dvh; display: flex; flex-direction:
+   column`, para que la tabla tenga alto y su scroll propio funcione.
+1. **Avisos de plataformas — lista (opción A, ajustada por tablet-ui-reviewer)**: una sola fila de cinco
+   botones de filtro que abren hoja inferior (filas de 48 px, lista con scroll propio, alto máx. 70dvh,
+   buscador sin `autoFocus`): Plataforma (Todas · Uber Eats · Didi), Resultado (Todos · Rechazados ·
+   Fallidos · Aceptados · Repetidos), Empresa (buscador, «Todas», «Sin empresa»), Sucursal (deshabilitado
+   sin empresa) y Fechas (Hoy · Ayer · Últimos 7 días · Últimos 30 días; sin rango libre). Presupuesto a
+   600 px: barra 52 + filtros 64 + encabezado 33 + pie 57 → 8 renglones de 44 px. Columnas: hora (un
+   `<button>` que abre el detalle, Enter/Espacio funcionan), plataforma, empresa · sucursal, evento,
+   resultado (pastilla con la razón en segunda línea de 11 px), ambiente recibido (resaltado si es
+   desconocido), tienda · tamaño en una columna tenue. `overflow-x: auto` explícito. Pie «1–50 de N
+   avisos» con Anterior/Siguiente. Los filtros y la página viven en el estado del shell y sobreviven a
+   abrir y cerrar el detalle; un F5 pide entrar otra vez (el acceso vive solo en memoria, a propósito,
+   spec 016), así que no se persisten en la URL. Etiquetas de resultado y razón salen de un solo mapa.
+2. **Avisos de plataformas — detalle (opción A)**: título con «← Avisos», plataforma, pastilla de
+   resultado, razón y código respondido, y la hora. Dos columnas: izquierda (340 px) con «Resolución»
+   (empresa, sucursal, tienda, evento, razón, clase de fallo) y «Encabezados guardados» (ambiente, tipo de
+   contenido, agente, si venía firma, tamaño, si se recortó u omitió); derecha con el cuerpo en un bloque
+   de texto con scroll propio, con formato si es JSON y botón «Ver crudo». Todo se pinta como texto,
+   nunca como HTML.
+
+Sin `<select>` ni `input type="date"`. Todo el CSS nuevo va bajo `.avisos` con prefijo propio
+(`.avisos-filtro`, `.avisos-tabla`, `.avisos-hoja`…): `consola.css` tiene `button { width: 100% }` y
+`th`/`td` globales, y los `.chip` de 30 px del mapa de uso no se tocan. Cada botón nuevo declara `width:
+auto` y `min-height: 44px`, y un test lee el CSS y lo verifica. Los tonos de estado (`--ok`, `--mal`,
+`--aviso`, `--falla`) se declaran en el `:root` de `consola.css` (solo tema oscuro). El detalle oculta
+«Ver crudo» cuando el cuerpo no es JSON y muestra también «Clase de fallo» y «Recortado/omitido».
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Lista de avisos | https://claude.ai/artifact/9iF6SsgJFjmKrvgJSe6493 | pendiente del dueño | — |
-| Detalle de un aviso | https://claude.ai/artifact/W4KCfzJ2BhG55WEcTbycUy | pendiente del dueño | — |
+| Lista de avisos | https://claude.ai/artifact/9iF6SsgJFjmKrvgJSe6493 | A | La tabla completa a la vista; empresa, sucursal y fechas en hoja |
+| Detalle de un aviso | https://claude.ai/artifact/W4KCfzJ2BhG55WEcTbycUy | A | Metadatos, encabezados y cuerpo a la vez para depurar |
 
 ## Project Structure
 
