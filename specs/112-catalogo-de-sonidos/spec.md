@@ -109,7 +109,7 @@ sonido se repite cada 10 s y suena más bajo.
 - **El navegador aún no deja sonar** (sin toque desde que cargó): «Escuchar» es un toque, así que
   destraba y suena; si el navegador lo impide de todos modos, no finge que sonó.
 - **Una plataforma nueva o inactiva**: una plataforma sin sonido propio suena con el base. Una
-  plataforma inactiva no se ofrece para configurar.
+  plataforma inactiva o sin tienda conectada no se ofrece para configurar.
 - **Un sonido que deja de existir en el catálogo** (se retira en una versión futura): lo guardado que
   ya no existe suena como el timbre de hoy, nunca en silencio.
 - **Sin red**: la alarma de un pedido ya conocido sigue sonando con el último ajuste que la tableta
@@ -127,7 +127,7 @@ sonido se repite cada 10 s y suena más bajo.
   entrante, cada uno con un nombre que entienda quien opera, e incluir el timbre de hoy como uno de
   ellos.
 - **FR-002**: Cada empresa MUST poder elegir un sonido base y, para cada plataforma de reparto activa
-  de la empresa, un sonido propio o «Igual que el base».
+  de la empresa con al menos una tienda conectada (las únicas que traen pedidos por aceptar), un sonido propio o «Igual que el base».
 - **FR-003**: Cada empresa MUST poder elegir cada cuánto se repite el sonido, de una lista cerrada:
   2, 3, 5, 10 y 15 segundos. Nada por debajo de 2 s (los sonidos se encimarían) ni por encima de 15 s
   (un pedido podría pasar inadvertido entre repeticiones).
@@ -196,8 +196,9 @@ sonido se repite cada 10 s y suena más bajo.
 
 ## Assumptions
 
-- Las plataformas configurables son las plataformas de reparto activas de la empresa (hoy Uber Eats,
-  DiDi Food, Rappi); una que la empresa agregue después aparece sola con «Igual que el base».
+- Las plataformas configurables son las plataformas de reparto activas de la empresa con al menos una
+  tienda conectada (hoy Uber Eats, DiDi Food, Rappi; «Propio» no trae pedidos por aceptar); una que
+  la empresa conecte después aparece sola con «Igual que el base».
 - El pedido del menú público (#328) aún no existe; cuando llegue, suena con el base.
 - Leer el ajuste no es un dato sensible; lo puede leer cualquier sesión que oiga la alarma.
 - No se agrega un permiso nuevo: configurar el aviso es configurar el negocio.
