@@ -1191,7 +1191,7 @@ test('la fila de totales pone raya si falta un esperado', () => {
 // (lleva a Administrar, que lo exige) e «Ir a Ventas» solo con sales.view: un enlace que la ruta rebota
 // es un toque perdido. Un servidor anterior no manda el campo: queda como hoy.
 describe('la pestaña «Cajas» cobrando sin abrir caja', () => {
-  async function pintar(permissions: string[], chargeWithoutRegister: boolean | undefined) {
+  async function pintar(permissions: string[], chargeWithoutRegister: boolean | undefined, colgado = false) {
     const { useSessionStore } = await import('../../stores/session');
     const { MemoryRouter } = await import('react-router');
     const { posApi } = await import('../../api/pos');
@@ -1199,7 +1199,8 @@ describe('la pestaña «Cajas» cobrando sin abrir caja', () => {
     vi.spyOn(backofficeApi, 'cashRegisters').mockResolvedValue({ items: [
       { id: 4, name: 'Caja principal', isPrimary: true, isActive: true, openSessionId: null, countsCash: chargeWithoutRegister === undefined },
     ] } as never);
-    vi.spyOn(posApi, 'cashStatus').mockResolvedValue({ open: false, chargeWithoutRegister });
+    if (colgado) vi.spyOn(posApi, 'cashStatus').mockReturnValue(new Promise(() => {}));
+    else vi.spyOn(posApi, 'cashStatus').mockResolvedValue({ open: false, chargeWithoutRegister });
     useSessionStore.setState({ user: { id: 1, companyId: 2, name: 'Ana', role: '', permissions } });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(<QueryClientProvider client={qc}><Provider><MemoryRouter>
@@ -1221,6 +1222,14 @@ describe('la pestaña «Cajas» cobrando sin abrir caja', () => {
     expect(await screen.findByText('Tu negocio cobra sin abrir caja')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cambiar el ajuste' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ir a Ventas' })).toBeNull();
+  });
+
+  // Revisión de código: mientras no llega el estado de caja, no se pinta la lista con «Abrir caja»
+  // que un instante después se cambia por el aviso; el dedo caería en un botón que desaparece.
+  test('mientras se pregunta por la caja no ofrece abrir una', async () => {
+    await pintar(['cash.operate'], undefined, true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('Caja principal')).toBeNull();
   });
 
   test('sin el campo (servidor anterior) la pestaña sigue como hoy', async () => {

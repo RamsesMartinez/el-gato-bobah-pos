@@ -24,8 +24,6 @@ func (s *CashShiftService) OpenSession(ctx context.Context, registerID int64, cm
 	if err != nil {
 		return nil, err
 	}
-	// Antes que el conteo: a quien abre una caja que no se cuenta no se le pide motivo ni piezas.
-	// La transacción lo vuelve a revisar con la caja tomada.
 	// Con el negocio cobrando sin abrir caja (spec 110) ninguna caja abre turno, y se dice por qué.
 	// La transacción lo vuelve a revisar con candado.
 	if off, err := s.store.QC(ctx).GetChargeWithoutRegister(ctx); err != nil {
@@ -33,6 +31,8 @@ func (s *CashShiftService) OpenSession(ctx context.Context, registerID int64, cm
 	} else if off {
 		return nil, domain.ErrChargesWithoutRegister
 	}
+	// Antes que el conteo: a quien abre una caja que no se cuenta no se le pide motivo ni piezas.
+	// La transacción lo vuelve a revisar con la caja tomada.
 	if !reg.CountsCash {
 		return nil, domain.ErrRegisterNotCounted
 	}

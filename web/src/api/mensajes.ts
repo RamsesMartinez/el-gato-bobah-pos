@@ -43,5 +43,5 @@ const MENSAJES_DE_CUENTA: Record<string, string> = {
   // Al cerrar: otro cierre autorizado ya dejó la entrada «sin salida». Al reintentar, cierra.
   ATTENDANCE_STATE_CHANGED: 'La asistencia cambió en otra tableta. Vuelve a intentarlo.',
   // Cobrar sin abrir caja (spec 110). CASH_SESSION_OPEN no va aquí: el del servidor nombra la caja.
-  CHARGES_WITHOUT_REGISTER: 'El negocio cobra sin abrir caja. Para abrir caja, cambia el ajuste en Caja › Administrar.',
+  CHARGES_WITHOUT_REGISTER: 'El negocio cobra sin abrir caja: no hay caja que abrir.',
 };

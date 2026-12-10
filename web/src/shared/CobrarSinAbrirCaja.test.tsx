@@ -76,3 +76,12 @@ test('con caja abierta dice cuál cerrar, y «Ir a la caja» solo con cash.opera
     unmount();
   }
 });
+
+// Revisión de código: sin el ajuste cargado, el interruptor no se puede tocar; se vería apagado y un
+// toque abriría la confirmación de encender lo que ya está encendido.
+test('mientras carga el ajuste, el interruptor no se toca', async () => {
+  entrar(['cash.configure']);
+  businessSettings.mockReturnValue(new Promise(() => {}));
+  pinta();
+  expect(await screen.findByRole('checkbox', { name: 'Cobrar sin abrir caja' })).toBeDisabled();
+});

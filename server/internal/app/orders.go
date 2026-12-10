@@ -38,17 +38,17 @@ func NewOrdersService(s *store.Store, now func() time.Time) *OrdersService {
 // esta función está en el camino de una venta, y caer a UTC correría la fecha seis horas en
 // silencio. Un día corrido se ve plausible, y por eso es el peor modo de fallo posible — peor que
 // no cobrar, que al menos se nota.
-// today es el día de negocio de ahora, en la zona del local.
-func (s *OrdersService) today(ctx context.Context) pgtype.Date {
-	return pgtype.Date{Time: domain.BusinessDate(s.now(), s.location(ctx)), Valid: true}
-}
-
 func (s *OrdersService) location(ctx context.Context) *time.Location {
 	tz, err := s.store.QC(ctx).GetBusinessTimezone(ctx)
 	if err != nil {
 		tz = domain.DefaultTimezone
 	}
 	return domain.LoadBusinessLocation(tz)
+}
+
+// today es el día de negocio de ahora, en la zona del local.
+func (s *OrdersService) today(ctx context.Context) pgtype.Date {
+	return pgtype.Date{Time: domain.BusinessDate(s.now(), s.location(ctx)), Valid: true}
 }
 
 type PaymentInput struct {
@@ -2264,7 +2264,9 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 			}
 		case reg.sessionID == nil:
 			// Cobrado sin abrir caja (spec 110): el pedido queda fuera de todo corte, también si se
-			// tomó antes de encender el ajuste. Ninguna apertura ni cobro posterior lo reclama.
+			// tomó antes de encender el ajuste. Ninguna apertura ni cobro posterior lo reclama. Un
+			// pedido de un turno ya cerrado (una deuda) no se mueve: su venta sigue en su corte y este
+			// cobro en ninguno, como el de una deuda cobrada en otro turno cuenta en el turno del pago.
 			if err := q.MarkOrderWithoutRegister(ctx, row.ID); err != nil {
 				return err
 			}

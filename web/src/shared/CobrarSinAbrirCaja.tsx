@@ -55,7 +55,7 @@ export function CobrarSinAbrirCaja() {
             Para negocios que no cuentan su cajón: se cobra sin abrir caja y no hay cortes.
           </Text>
         </Box>
-        <Interruptor checked={encendido} aria-label="Cobrar sin abrir caja" disabled={cambiar.isPending}
+        <Interruptor checked={encendido} aria-label="Cobrar sin abrir caja" disabled={cambiar.isPending || !data}
           onCheckedChange={(e) => (e.checked ? setConfirmando(true) : cambiar.mutate(false))} />
       </HStack>
       {cajaAbierta && (
@@ -69,7 +69,7 @@ export function CobrarSinAbrirCaja() {
       <ConfirmSheet isOpen={confirmando} title="¿Cobrar sin abrir caja?" confirmLabel="Cobrar sin abrir caja"
         onCancel={() => setConfirmando(false)}
         onConfirm={() => { setConfirmando(false); cambiar.mutate(true); }}>
-        <VStack as="ul" align="stretch" gap={1} ps={5}>
+        <VStack as="ul" align="stretch" gap={1} ps={5} listStyleType="disc">
           {LO_QUE_CAMBIA.map((l) => <Text as="li" key={l}>{l}</Text>)}
         </VStack>
       </ConfirmSheet>

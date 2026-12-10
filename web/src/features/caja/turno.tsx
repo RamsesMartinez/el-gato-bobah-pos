@@ -87,7 +87,10 @@ export function RegistersTab({ cajaId, onCaja, onCajaNoEncontrada, cerrando = fa
   // Selección derivada: sin elección explícita (o si la caja elegida desaparece) cae en la primera
   // (la primaria). Evita un useEffect+setState solo para inicializar el default.
 
-  if (isLoading) return <Center h="40vh"><Spinner size="xl" /></Center>;
+  // También espera la primera respuesta del estado de caja: pintar la lista y cambiarla un instante
+  // después por el aviso dejaría el dedo sobre un «Abrir caja» que desaparece. Si esa respuesta falla
+  // (sin red) no espera a los reintentos: la caja la decide el servidor al abrir.
+  if (isLoading || (estado.isLoading && estado.failureCount === 0)) return <Center h="40vh"><Spinner size="xl" /></Center>;
   if (estado.data?.chargeWithoutRegister) return <CobraSinAbrirCaja />;
   if (registers.length === 0) return <Text color="fg.muted">No hay cajas configuradas. Créalas en «Administrar».</Text>;
 

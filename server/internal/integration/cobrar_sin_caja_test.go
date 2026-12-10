@@ -292,6 +292,32 @@ func TestApagarElAjusteNoMeteAlTurnoLoYaCobrado(t *testing.T) {
 	}
 }
 
+// Revisión de código: una deuda de un turno ya cerrado, cobrada con el ajuste encendido. La venta se
+// queda en su corte (ya firmado) y el cobro en ninguno, como una deuda cobrada en otro turno cuenta en
+// el turno del pago; el pedido no se mueve de turno.
+func TestADebtFromAClosedShiftChargedWithoutRegisterStaysInItsCut(t *testing.T) {
+	t.Parallel()
+	k := newShiftlessKit(t)
+	s := k.open(t)
+	o := k.order(t, makeProduct(t, k.st, "Deuda vieja", pesos("40"), false))
+	if err := k.orders.DeliverAll(k.ctx, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	// El cierre de hoy no deja deudas: este es un turno anterior a esa regla, cerrado por SQL.
+	if _, err := k.st.Pool.Exec(k.ctx, `update register_sessions set status = 'cerrada', closed_at = now(), closed_by = opened_by where id = $1`, s); err != nil {
+		t.Fatal(err)
+	}
+	k.setOff(t, true)
+	k.charge(t, o.ID, "Efectivo", "40", "0", nil)
+	if got := k.sessionOf(t, o.ID); got == nil || *got != s {
+		t.Fatalf("la venta de la deuda debe seguir en su corte (%d), quedó en %v", s, got)
+	}
+	var pago *int64
+	if err := k.st.Pool.QueryRow(k.ctx, `select register_session_id from order_payments where order_id = $1`, o.ID).Scan(&pago); err != nil || pago != nil {
+		t.Fatalf("el cobro sin caja no entra a ningún corte, cayó en %v (%v)", pago, err)
+	}
+}
+
 func TestShiftlessNamesRepeatOnlyAcrossDaysWithTheSetting(t *testing.T) {
 	t.Parallel()
 	k := newNoRegisterKit(t)
