@@ -299,5 +299,44 @@ exigiendo la caja (`ErrNoOpenRegister` dentro de la transacción del cobro). Lo 
 - **Rollback**: la API anterior no reclama los de mostrador al abrir; al volver a subir la nueva los
   reclama la apertura siguiente o el cobro. Lo que la anterior cobre de esos pedidos queda con el pago
   en su turno y la venta sin turno: el rollback se hace con la caja abierta.
-- **Feature siguiente** (decisión del dueño): «cobrar sin arqueos» por empresa. Lo nuevo de aquí ya
-  tolera el turno nulo; que la caja principal deba llevar arqueo (0099) lo resuelve esa feature.
+- **«Cobrar sin arqueos» por empresa** ya existe: ver *Cobrar sin abrir caja (spec 110)*.
+
+## Cobrar sin abrir caja (spec 110)
+
+Ajuste de la empresa (`business_settings.charge_without_register`, apagado por omisión), en Ajustes
+del negocio › Caja y en Caja › Administrar, permiso `cash.configure`. Encendido, se cobra sin turno y
+ninguna caja abre turno. Lo que no se ve:
+
+- **El pago sin turno lleva `register_session_id` nulo y su `business_date`.** Ventas y Reportes ya
+  son por día y lo cuentan una vez (`TestUnCobroSinCajaSeCuentaUnaSolaVez`); ningún corte lo ve.
+- **Un turno nulo ya significaba «espera al turno que se abra»** (plataforma con la caja cerrada,
+  mostrador de la 108, devoluciones sin cajón). Por eso lo hecho sin caja lleva la marca
+  `without_register` (pedidos y devoluciones): la ponen el pedido creado sin turno con el ajuste, todo
+  pedido cobrado sin turno (`MarkOrderWithoutRegister`), lo que sale de él al pasar productos y la
+  devolución sin turno con el ajuste. La filtran `ListOrphanCounterOrders`, `ClaimCounterOrder`,
+  `ListOrphanPlatformOrders`, `FolioNamesUsedWithoutShift` y `ClaimOrphanRefunds`. **Un reclamo nuevo
+  de turnos nulos filtra la marca**, o al apagar el ajuste la primera apertura se llevaría semanas de
+  ventas y devoluciones a su corte (`TestApagarElAjusteNoMeteAlTurnoLoYaCobrado`).
+- **La regla de la 0099 (la principal lleva arqueo) no se tocó.** El ajuste manda al leer:
+  `domain.EffectiveCountsCash`. `GET /cash-registers` responde `countsCash` efectivo, y por eso las
+  pantallas que ya distinguen cajas sin arqueo (gastos, turnos) se comportan solas;
+  `GET /cash-registers/all` (Administrar) sigue mostrando la columna.
+- **Candados**: encender toma la fila de ajustes `for update` y luego mira los turnos abiertos; abrir
+  caja toma la caja `for update` y luego el ajuste `for share`; el cobro sin turno toma el ajuste
+  `for share`. Nunca quedan el ajuste encendido y un turno abierto. Un cobro sin turno espera un
+  instante detrás de cualquier guardado de ajustes.
+- **Encender se niega con una caja abierta** (409 `CASH_SESSION_OPEN`, el mensaje nombra la caja);
+  apagar siempre se permite. **Abrir caja con el ajuste**: 409 `CHARGES_WITHOUT_REGISTER`.
+- **Devoluciones**: también en efectivo, sin salida de caja. **Devolver un pago mal cobrado** sin
+  turno: solo el mismo día de negocio (`domain.PaymentVoidableWithoutShift`); por eso
+  `order_payment_voids.register_session_id` admite nulo desde la 0144.
+- **Nombres**: con el ajuste, únicos por día de negocio y sucursal (`FolioNamesUsedOnBusinessDay`).
+- **Entregados**: con el ajuste, la lista se limpia a medianoche aunque el negocio eligiera «al abrir
+  el turno» o «al cerrar la caja».
+- **Lo que no existe con el ajuste**: corte, resumen diario por correo (sale al cerrar), reparto de
+  propinas desde la caja (se reparte con Reportes › Propinas por persona), fondo fijo, movimientos de
+  caja y la regla de asistencia al abrir y cerrar.
+- **Pedido a medio cobrar al apagar**: lo que se cobra con caja entra al corte; la venta se queda fuera
+  de las ventas del turno.
+- **Rollback**: primero apagar el ajuste en toda empresa; después la imagen anterior. El Down de la
+  0144 se niega con pagos devueltos sin turno o con algo marcado.
