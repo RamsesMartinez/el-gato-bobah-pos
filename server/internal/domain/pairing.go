@@ -194,6 +194,43 @@ type PlatformLineOption struct {
 	// Options son las opciones de esta opción: en la plataforma un modificador es un item y puede
 	// traer sus propios grupos (el azúcar del bubble tea que viene dentro de un combo).
 	Options []PlatformLineOption
+	// OptionID es su pareja en el catálogo; nil si no tiene.
+	OptionID *int64
+}
+
+// PlatformPairedOption es una opción emparejada que va a las opciones del renglón: Qty es por unidad
+// del platillo, como en el mostrador.
+type PlatformPairedOption struct {
+	OptionID int64
+	Qty      int16
+}
+
+// SplitPlatformOptions separa lo que va a las opciones del renglón (lo emparejado, a cualquier
+// profundidad) de lo que se queda en la nota (lo que no tiene pareja), para que cocina no lea dos
+// veces la misma opción. Una emparejada sigue en la nota solo si trae algo sin pareja: sin su
+// nombre, cocina no sabría a qué pertenece.
+//
+// Las opciones del renglón son piezas enteras (smallint); una cantidad que no lo es se queda en la
+// nota. El almacén no depende de esto: lo descuenta el árbol completo al aceptar.
+func SplitPlatformOptions(opts []PlatformLineOption) (paired []PlatformPairedOption, note []PlatformLineOption) {
+	return splitPlatformOptions(opts, decimal.NewFromInt(1))
+}
+
+func splitPlatformOptions(opts []PlatformLineOption, factor decimal.Decimal) (paired []PlatformPairedOption, note []PlatformLineOption) {
+	for _, o := range opts {
+		qty := o.Quantity.Mul(factor)
+		toLine := o.OptionID != nil && qty.IsInteger() && qty.IsPositive() && qty.LessThanOrEqual(MaxOrderQty)
+		if toLine {
+			paired = append(paired, PlatformPairedOption{OptionID: *o.OptionID, Qty: int16(qty.IntPart())})
+		}
+		childPaired, childNote := splitPlatformOptions(o.Options, qty)
+		paired = append(paired, childPaired...)
+		if !toLine || len(childNote) > 0 {
+			o.Options = childNote
+			note = append(note, o)
+		}
+	}
+	return paired, note
 }
 
 // PlatformLineNotes escribe en una línea lo que el cliente eligió, para la nota del renglón: es lo

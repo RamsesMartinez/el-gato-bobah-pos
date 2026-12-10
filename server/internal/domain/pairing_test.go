@@ -190,3 +190,49 @@ func TestPlatformLineNoteAppendsTheCustomerInstruction(t *testing.T) {
 		}
 	}
 }
+
+// LAS OPCIONES EMPAREJADAS VAN AL RENGLÓN COMO OPCIONES DEL CATÁLOGO, Y SOLO UNA VEZ. Antes todas
+// viajaban como texto en la nota: el ticket reimpreso salía sin ellas y los reportes de opciones
+// vendidas no las contaban. Una opción que va a las opciones del renglón ya no se repite en la
+// nota (cocina la leería dos veces); la que no tiene pareja sigue en la nota con lo que mandó la
+// plataforma. La anidada se cuenta por unidad del platillo, multiplicada por su opción padre.
+func TestSplitPlatformOptionsSendsPairedOnesToTheLineOnce(t *testing.T) {
+	id := func(v int64) *int64 { return &v }
+	opts := []PlatformLineOption{
+		{Name: "Mediano", Quantity: price("1"), OptionID: id(10)},
+		{Name: "Pudín", Quantity: price("2"), UnitPrice: price("10"), OptionID: id(11)},
+		{Name: "Sin hielo", Quantity: price("1")},
+		// Combo sin pareja con un bubble tea emparejado dentro, que trae su azúcar emparejada.
+		{Name: "Combo", Quantity: price("1"), Options: []PlatformLineOption{
+			{Name: "Bubble tea chico", Quantity: price("2"), OptionID: id(12), Options: []PlatformLineOption{
+				{Name: "25%", Quantity: price("1"), OptionID: id(13)},
+				{Name: "Popote ancho", Quantity: price("1")},
+			}},
+		}},
+		// Media cantidad no cabe en las opciones del renglón (son piezas enteras): se queda en la nota.
+		{Name: "Media perla", Quantity: price("0.5"), OptionID: id(14)},
+	}
+	paired, note := SplitPlatformOptions(opts)
+
+	want := []PlatformPairedOption{
+		{OptionID: 10, Qty: 1}, {OptionID: 11, Qty: 2}, {OptionID: 12, Qty: 2}, {OptionID: 13, Qty: 2},
+	}
+	if len(paired) != len(want) {
+		t.Fatalf("opciones del renglón = %+v, quería %+v", paired, want)
+	}
+	for i := range want {
+		if paired[i] != want[i] {
+			t.Fatalf("opción %d del renglón = %+v, quería %+v (la anidada va por platillo: 2 chicos con 25%% = 2)", i, paired[i], want[i])
+		}
+	}
+	// El bubble tea emparejado sigue en la nota SOLO porque trae algo sin pareja (el popote): sin él,
+	// cocina no sabría a qué bebida va.
+	if got, want := PlatformLineNotes(note), "Sin hielo · Combo (2× Bubble tea chico (Popote ancho)) · Media perla"; got != want {
+		t.Fatalf("la nota repite o pierde opciones:\n quería %q\n fue    %q", want, got)
+	}
+
+	todoEmparejado := []PlatformLineOption{{Name: "Mediano", Quantity: price("1"), OptionID: id(10)}}
+	if _, n := SplitPlatformOptions(todoEmparejado); PlatformLineNotes(n) != "" {
+		t.Fatalf("con todo emparejado la nota no lleva opciones: %q", PlatformLineNotes(n))
+	}
+}

@@ -100,8 +100,21 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   en la base del worktree; aceptados ya vienen pagados y se cierran entregándolos.
 - **Las opciones de un pedido de plataforma son un árbol de cualquier profundidad** (el azúcar del
   bubble tea que viene dentro de un combo). La tarjeta por aceptar lo arma con `incomingLinesTree`,
-  y al aceptar viaja a la **nota** del renglón (`domain.PlatformLineNotes`), que es lo que pintan
-  «En preparación» y la comanda; `order_line_modifiers` queda vacío para estos pedidos a propósito.
+  y al aceptar se reparte (`domain.SplitPlatformOptions`): lo **emparejado**, a cualquier
+  profundidad, va a `order_line_modifiers` como en el mostrador (lo leen el ticket, las opciones
+  vendidas y la salud de inventario); lo **sin pareja** va a la **nota** del renglón
+  (`domain.PlatformLineNote`), que es lo que pintan «En preparación» y la comanda junto a las
+  opciones. Una opción no se escribe en los dos lados: cocina la leería dos veces. Tres reglas:
+  - **La opción entra con `price_delta` 0**: el precio del platillo que manda la plataforma ya la
+    incluye, y con el precio del catálogo cualquier recálculo del renglón la cobraría dos veces.
+    Con «imprimir opciones sin costo» apagado, el ticket no las muestra.
+  - **El costo sí es copia**: el de la opción y el del renglón (platillo + opciones), como el
+    mostrador. Hasta el 2026-12-10 el renglón de plataforma nacía con costo 0.
+  - **El almacén no cambia**: lo descuenta el árbol completo al aceptar (`extrasEmparejados`);
+    guardar la opción en el renglón no descuenta nada. Lo vigila
+    `TestPairedPlatformOptionsReachTheLineWithoutChargingOrDepletingTwice`.
+  La opción sin pareja no va a `order_line_modifiers` porque su `modifier_option_id` es not null; el
+  árbol completo sigue en `platform_incoming_order_lines`, y pasarla después cuesta lo mismo.
   Hasta el 2026-12-10 el árbol guardaba punteros dentro de un slice que se realojaba: el primer
   platillo de cada pedido salía sin opciones y la anidada no llegaba a cocina.
 - **Lo que pasa después de decidir** (pruebas reales contra el sandbox de Uber, 2026-12-10):
@@ -133,6 +146,12 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     dice que el rechazo «no necesariamente cancela el pedido de inmediato» porque la tienda podría
     aceptarlo en la tableta de Uber. No se puede saber si en producción pasa igual sin un pedido
     real; el POS ya lo da por rechazado y no hay aviso posterior que lo contradiga.
+- **A un pedido que entró por la API de una plataforma no se le quitan ni se le pasan productos**
+  (quitar, anular, quitar lo pendiente, pasar a otro pedido): responde «Este pedido lo cobró Uber
+  Eats: no se le pueden quitar productos aquí…». Nace cobrado por la plataforma, y quitarle algo en
+  el POS no cambia lo que ella cobró ni lo que deposita; antes respondía «Primero hay que devolver
+  un pago», un pago que quien opera nunca registró. Vive en `loadPaymentGuard`, la validación que
+  comparten los cuatro caminos. Un pedido de plataforma capturado a mano sigue como siempre.
 - **Se retiran en una subida posterior**: `GET /orders/platform/pending`, `POST
   /orders/platform/{id}/accept` y los eventos `platform.order.received`/`platform.order.decided`.
   Siguen esta subida para las tabletas con el front anterior en caché; el front nuevo usa

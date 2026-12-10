@@ -326,3 +326,23 @@ select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display
    and coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at) >= @since::timestamptz
  order by closed_at desc, o.id desc
  limit 200;
+
+-- name: ListOptionSnapshotsForPlatformLines :many
+-- Lo que se copia en las opciones del renglón al aceptar: nombre y grupo del catálogo y su costo
+-- vigente, como el mostrador.
+select mo.id, mo.name::text as name, mg.name::text as group_title, mo.current_cost
+  from modifier_options mo
+  join modifier_groups mg on mg.id = mo.group_id
+ where mo.id = any(sqlc.arg(ids)::bigint[]);
+
+-- name: ListProductCostsForPlatformLines :many
+select id, current_cost from products where id = any(sqlc.arg(ids)::bigint[]);
+
+-- name: PlatformThatCollectedOrder :one
+-- La plataforma que cobró el pedido, si entró por su API; '' si se capturó en el POS.
+select coalesce((select p.name::text
+                   from platform_incoming_orders i
+                   join platform_connections c on c.id = i.connection_id
+                   join delivery_platforms p on p.id = c.delivery_platform_id
+                  where i.order_id = sqlc.arg(order_id)::bigint
+                  limit 1), '')::text as platform_name;

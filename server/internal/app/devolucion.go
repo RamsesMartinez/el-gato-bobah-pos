@@ -636,7 +636,17 @@ type paymentGuard struct {
 	paid    decimal.Decimal
 }
 
+// Un pedido que entró por la API de una plataforma no admite quitar ni pasar productos: nace cobrado
+// por la plataforma, y quitarle algo aquí no cambia lo que ella cobró ni lo que va a depositar. El
+// mensaje de «devolver un pago» mandaba a quien opera a devolver un pago que nunca registró.
 func loadPaymentGuard(ctx context.Context, q *db.Queries, orderID int64) (paymentGuard, error) {
+	platform, err := q.PlatformThatCollectedOrder(ctx, orderID)
+	if err != nil {
+		return paymentGuard{}, err
+	}
+	if platform != "" {
+		return paymentGuard{}, domain.PlatformCollectedOrderLocked(platform)
+	}
 	rows, err := q.ListLinesForSelection(ctx, orderID)
 	if err != nil {
 		return paymentGuard{}, err
