@@ -66,8 +66,8 @@
 
 - [X] T026 Documentar en docs/mecanica/caja-y-cobro.md (sección «Cobrar sin abrir caja», y cerrar la «Feature siguiente» de la 108) y en docs/mecanica/gastos.md (gastos con el ajuste)
 - [X] T027 Medir con el front real a 1024×600 (Playwright, capturas en test-results/) la sección Caja de Ajustes con el aviso de caja abierta y la pestaña Cajas con el ajuste
-- [ ] T028 `/revision-de-codigo` y corregir lo que encuentre con su test
-- [ ] T029 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con base restaurada; cobrar y entregar todo pedido de prueba
+- [X] T028 `/revision-de-codigo` y corregir lo que encuentre con su test
+- [X] T029 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con base restaurada; cobrar y entregar todo pedido de prueba
 - [ ] T030 `make ci-local` verde, PR a develop, CI verde y merge con develop al día
 
 ## Dependencies
@@ -87,3 +87,12 @@ T013 (vitest del interruptor) ‖ T019 (vitest de cajaCerrada) ‖ T024 (vitest 
 MVP: Phase 2 + US1 + US2 (encender y cobrar). Después US3/US4 (las garantías de dinero), la pantalla de
 Caja y el pulido. Todo en una sola subida: la marca y el filtro van juntos o lo cobrado sin caja se
 reclamaría al apagar.
+
+## Prueba con usuario nuevo (T029, 2026-12-10)
+
+A 1024×600 con táctil contra el `make start` del worktree y la base restaurada: encontró el ajuste en
+Ajustes del negocio › Caja (primero buscó en «Venta en mostrador»), entendió la hoja de confirmación y
+la pantalla de Caja, cobró en efectivo y con tarjeta en 5 toques cada uno sin que nada pidiera abrir
+caja, y vio los dos cobros en Ventas una vez. Los dos pedidos quedaron entregados y cobrados. Lo que
+señaló y no es de esta feature (menú lateral recortado a 600 px, nombres de las cuentas, Ventas abre
+en el mes) queda fuera.
