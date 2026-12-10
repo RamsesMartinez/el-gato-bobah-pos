@@ -35,6 +35,9 @@ import { ColumnaPorAceptar } from '../../shared/entrantes/ColumnaPorAceptar';
 import { useEntrantes } from '../../shared/entrantes/useEntrantes';
 import { usePestanaDePedidos, type PestanaDePedidos } from '../../shared/entrantes/estado';
 import { orderRef, orderRefShort } from '../../utils/orderRef';
+import { esPlataforma, platformBrand, type PlatformBrand } from '../plataformas/marca';
+import { estadoDeCerrado, renglonDeSeguimiento, type Tono } from './seguimiento';
+import { ACCENT_W } from '../../theme/ui';
 import { AvisoDeCajaCerrada, useCobrarConCaja } from '../../shared/cajaCerrada';
 
 // para_llevar ya no se ofrece al cobrar, pero hay pedidos históricos con ese tipo y sin su etiqueta
@@ -49,17 +52,56 @@ const SERVICE_META: Record<string, { label: string; icon: IconType }> = {
 // entregado o por cobrado lo que no fue.
 const TAP = '44px';
 
-// La plataforma y el número que el cliente ve en su app, para cruzar el pedido con ella.
+// La marca de la plataforma (spec 109, maqueta A «Franja y marca»): nombre, iniciales y color, sin
+// logo oficial (marca.ts). «Propio» es reparto del negocio y se ve como pedido del local.
+const marcaDe = (o: BoardOrder): PlatformBrand | null => (esPlataforma(o.platformName) ? platformBrand(o.platformName!) : null);
+
+// El título: el número que el cliente y el repartidor dicen («AC537») si el pedido vino de una
+// plataforma; si no, el nombre o la referencia, como siempre.
+const numeroDeApp = (o: BoardOrder): string => (marcaDe(o) ? (o.platformDisplayId ?? '').trim() : '');
+const tituloDe = (o: BoardOrder): string => numeroDeApp(o) || o.folioName || orderRef(o) || '';
+
+// La plataforma en el renglón gris. Sin el número: ya es el título.
 function Origen({ o }: { o: BoardOrder }) {
-  if (!o.platformName || !o.platformDisplayId) return null;
-  return <>{o.platformName} {o.platformDisplayId}{' · '}</>;
+  const marca = marcaDe(o);
+  if (!marca) return null;
+  return <>{marca.label}{' · '}</>;
+}
+
+// El cuadro de iniciales. Informativo: no se toca.
+function Iniciales({ marca }: { marca: PlatformBrand }) {
+  return (
+    <Center role="img" aria-label={marca.label} boxSize="24px" flexShrink={0} borderRadius="md" bg={marca.bg} color={marca.fg}
+      borderWidth="1px" borderColor={marca.border} fontSize="2xs" fontWeight="800">
+      {marca.initials}
+    </Center>
+  );
+}
+
+const TONO_SEGUIMIENTO: Record<Tono, string> = { neutro: 'fg.muted', normal: 'fg', bien: 'fg.success', mal: 'fg.error' };
+
+// Dónde va el repartidor: el estado, quién viene y a qué hora recoge. Hasta dos renglones: en uno, el
+// nombre y el vehículo quedaban fuera en una columna de 1024 px (prueba con usuario nuevo).
+function Seguimiento({ o, zona }: { o: BoardOrder; zona: string }) {
+  // Solo con marca: un pedido del local o de reparto propio no tiene repartidor de plataforma.
+  const marca = marcaDe(o);
+  const r = marca ? renglonDeSeguimiento(o.platformTracking, zona, marca.label) : null;
+  if (!r) return null;
+  return (
+    <HStack data-testid="seguimiento" fontSize="xs" color={TONO_SEGUIMIENTO[r.tono]} gap={1} mt={0.5} minW={0}>
+      <LuBike size={12} style={{ flexShrink: 0 }} />
+      <Text as="span" lineClamp={2}>
+        <Text as="span" fontWeight="700">{r.estado}</Text>{r.detalle ? ` · ${r.detalle}` : ''}
+      </Text>
+    </HStack>
+  );
 }
 
 // Los 6 caracteres del final de la referencia en el renglón gris (spec 104, maqueta «Tablero» C):
 // lo que distingue al pedido del día sin gastar ancho; la completa va en el cobro, el ticket y Ventas.
 // Solo cuando el título es el nombre: sin nombre, el título ya es la referencia completa.
 function RefCorta({ o }: { o: BoardOrder }) {
-  if (!o.folioName || !orderRef(o)) return null;
+  if (!o.folioName || !orderRef(o) || numeroDeApp(o)) return null;
   return <><span title={orderRef(o)} aria-label={`Referencia ${orderRef(o)}`}>{orderRefShort(o)}</span>{' · '}</>;
 }
 
@@ -454,16 +496,22 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
   // Con todo entregado, cancelar el pedido lo rechaza el servidor y la salida es «Cerrar pedido».
   const ofreceCancelar = acciones.puedeCancelar && !(listo && algoEntregado);
   const ofreceQuitarFaltante = acciones.puedeQuitarFaltante && faltan.length > 0;
+  const marca = marcaDe(o);
 
   return (
-    <Box data-order-card bg="bg.panel" borderWidth="1px" borderColor={debe ? 'orange.300' : 'border'} borderRadius="lg" p={2.5}>
+    // La franja de la plataforma va en su propio borde izquierdo: el naranja de «debe» no la pisa.
+    <Box data-order-card data-platform={marca?.label} bg="bg.panel" borderWidth="1px" borderColor={debe ? 'orange.300' : 'border'}
+      {...(marca ? { borderLeftWidth: ACCENT_W, borderLeftColor: marca.accent } : {})} borderRadius="lg" p={2.5}>
       <Flex justify="space-between" align="start" gap={2} mb={2}>
         <Box minW={0}>
-          {/* El nombre manda: es con lo que se canta el pedido. El número queda en el renglón de
-              abajo, junto a lo demás que solo se consulta. */}
-          <Text fontWeight="800" fontSize="lg" lineHeight="1.2" lineClamp={1}>
-            {o.folioName || orderRef(o)}
-          </Text>
+          {/* El nombre manda: es con lo que se canta el pedido; en uno de plataforma, su número. Lo
+              demás queda en el renglón de abajo, junto a lo que solo se consulta. */}
+          <HStack gap={1.5} minW={0}>
+            {marca && <Iniciales marca={marca} />}
+            <Text fontWeight="800" fontSize="lg" lineHeight="1.2" lineClamp={1}>
+              {tituloDe(o)}
+            </Text>
+          </HStack>
           <HStack fontSize="xs" color="fg.muted" gap={1}>
             {Svc && <Svc size={12} />}
             <Text as="span" lineClamp={1}>
@@ -473,6 +521,7 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
               {` · ${diaCortoYHora(o.openedAt, acciones.zona)}`}
             </Text>
           </HStack>
+          <Seguimiento o={o} zona={acciones.zona} />
         </Box>
         <HStack gap={1} align="start" flexShrink={0}>
           {/* El ticket a un toque (093, M-Pedidos): antes vivía dentro del ⋮ y costaba dos. Va junto
@@ -688,19 +737,30 @@ function Entregadas({ orders, corteDeVista, zona, onRefund, onTicket, onAbrirCue
         <VStack align="stretch" gap={1.5}>
           {orders.map((o) => {
             const debe = Number(o.outstanding) > 0;
+            const marca = marcaDe(o);
+            // En uno de plataforma el cliente va junto al número: es con lo que se busca.
+            const conNumero = numeroDeApp(o) !== '';
+            const estado = marca ? estadoDeCerrado(o.platformTracking, marca.label) : null;
             return (
-              <Flex key={o.id} data-delivered-row bg="bg.panel" borderWidth="1px"
-                borderColor={debe ? 'orange.300' : 'border'} borderRadius="lg"
+              <Flex key={o.id} data-delivered-row data-platform={marca?.label} bg="bg.panel" borderWidth="1px"
+                borderColor={debe ? 'orange.300' : 'border'}
+                {...(marca ? { borderLeftWidth: ACCENT_W, borderLeftColor: marca.accent } : {})} borderRadius="lg"
                 px={3} py={1.5} justify="space-between" align="center" gap={2}>
-                <Box minW={0}>
-                  <Text fontWeight="700" lineHeight="1.2" lineClamp={1}>{o.folioName || orderRef(o)}</Text>
-                  <Text fontSize="xs" color="fg.muted" lineClamp={1}>
-                    <Origen o={o} /><RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
-                    {o.customerName ? ` · ${o.customerName}` : ''}
-                    {` · ${diaCortoYHora(o.openedAt, zona)}`}
-                  </Text>
-                </Box>
+                <HStack gap={2} minW={0}>
+                  {marca && <Iniciales marca={marca} />}
+                  <Box minW={0}>
+                    <Text fontWeight="700" lineHeight="1.2" lineClamp={1}>
+                      {tituloDe(o)}{conNumero && o.customerName ? ` · ${o.customerName}` : ''}
+                    </Text>
+                    <Text fontSize="xs" color="fg.muted" lineClamp={1}>
+                      <Origen o={o} /><RefCorta o={o} />{SERVICE_META[o.serviceType]?.label ?? o.serviceType}
+                      {!conNumero && o.customerName ? ` · ${o.customerName}` : ''}
+                      {` · ${diaCortoYHora(o.openedAt, zona)}`}
+                    </Text>
+                  </Box>
+                </HStack>
                 <HStack gap={2} flexShrink={0}>
+                  {estado && <Badge colorPalette={estado.color} variant="subtle">{estado.texto}</Badge>}
                   <MarcaDeDevolucion o={o} />
                   <Text fontWeight="700">{money(o.total, o.currency)}</Text>
                   {/* Aquí es donde el pendiente deja de tener remedio: el cliente ya se fue con la

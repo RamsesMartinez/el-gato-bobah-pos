@@ -1,0 +1,9 @@
+{
+  "id": "00000000-0000-4000-8000-000000000109",
+  "display_id": "A1B2C",
+  "current_state": "ACCEPTED",
+  "type": "DELIVERY_BY_UBER",
+  "placed_at": "2026-12-10T14:00:00-06:00",
+  "estimated_ready_for_pickup_at": "2026-12-10T14:20:00-06:00",
+  "deliveries": []
+}

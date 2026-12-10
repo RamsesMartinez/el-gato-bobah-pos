@@ -34,6 +34,13 @@ type DecisorDePedidos interface {
 	AceptarPedido(ctx context.Context, tienda, pedidoID, referenciaPropia string) error
 	RechazarPedido(ctx context.Context, tienda, pedidoID, motivo, explicacion string) error
 	ClaseDeFallo(err error) domain.ClaseDeFallo
+	// MarkReady le avisa a la plataforma que el pedido está listo para recoger (spec 109).
+	// domain.ErrPlatformFeatureUnsupported si la plataforma no lo ofrece desde aquí;
+	// domain.ErrPlatformRejectedPermanently si reintentar no lo arregla.
+	MarkReady(ctx context.Context, store, orderID string) error
+	// FetchTracking devuelve el detalle crudo del pedido para seguir la entrega, o
+	// domain.ErrPlatformFeatureUnsupported.
+	FetchTracking(ctx context.Context, store, orderID string) ([]byte, error)
 }
 
 // AvisoEntrante es lo que la puerta pública entrega al servicio: los bytes crudos y sus cabeceras.

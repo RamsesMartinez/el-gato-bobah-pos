@@ -20,7 +20,8 @@ var archivosDondeSePermiteNombrarUnVerboDeEscritura = map[string]bool{
 	"token.go":               true,
 	"token_test.go":          true,
 	"sin_escrituras_test.go": true,
-	// Las DOS únicas escrituras de toda la integración: aceptar y rechazar un pedido (spec 021).
+	// Las TRES únicas escrituras de toda la integración: aceptar y rechazar un pedido (spec 021) y
+	// avisar que está listo (spec 109).
 	// Que el archivo esté en esta lista no las autoriza — lo que las autoriza es la lista blanca
 	// de rutas del transporte, y TestLaListaBlancaNoAbreElMenuNiLaTienda vigila que no crezca.
 	"pedidos.go":      true,
@@ -123,6 +124,10 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 			t.Errorf("la lista blanca admite %q, que no es una decisión sobre un pedido", ruta)
 		}
 	}
+	// La tercera escritura (spec 109) no es sufijo: es UNA forma exacta, sobre un pedido.
+	if readyRoute.String() != `^/v1/delivery/order/[^/]+/ready$` {
+		t.Fatalf("la ruta de «listo» cambió de forma: %s", readyRoute)
+	}
 }
 
 // Y que el guardia siga rechazando lo que no está en la lista, en tiempo de ejecución y no solo en
@@ -138,6 +143,19 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"POST", "https://test-api.uber.com/v1/eats/store/abc/status"},
 		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz"},
 		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/accept_pos_order/../../menus"},
+		// «Listo» (spec 109) pasa SOLO con su forma exacta: un sufijo `/ready` abriría cualquier otra
+		// ruta que termine igual.
+		{"POST", "https://test-api.uber.com/v1/eats/stores/abc/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/a/b/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/ready/x"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order//ready"},
+		{"PUT", "https://test-api.uber.com/v1/delivery/order/abc/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/../../../v2/eats/stores/x/menus/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/../ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/./ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/a%2Fb/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/READY"},
+		{"POST", "https://test-api.uber.com/v1/DELIVERY/order/abc/ready"},
 	}
 	for _, c := range casos {
 		req, err := http.NewRequest(c.metodo, c.url, nil)
@@ -157,6 +175,7 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 	for _, url := range []string{
 		"https://test-api.uber.com/v1/eats/orders/abc-123/accept_pos_order",
 		"https://test-api.uber.com/v1/eats/orders/abc-123/deny_pos_order",
+		"https://test-api.uber.com/v1/delivery/order/abc-123/ready",
 	} {
 		req, err := http.NewRequest("POST", url, nil)
 		if err != nil {

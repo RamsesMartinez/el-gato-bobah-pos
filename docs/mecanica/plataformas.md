@@ -315,3 +315,46 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Un aviso que falla responde 5xx para que la plataforma reintente, y su cuerpo NO va al journal**
   (antes sí: el registro de peticiones vuelca los cuerpos de los 5xx, y cada reintento escribía el
   nombre del cliente de DiDi). El cuerpo vive en el registro.
+
+## Aviso de «listo» y seguimiento del repartidor (spec 109)
+
+- **Qué dispara el «listo»**: que el pedido del POS de un pedido aceptado por API llegue a `lista` o
+  `entregada` (hoy, «Entregar todo» o el último producto). No hay botón nuevo. Lo pide un **barrido**
+  del proceso de fondo (`PlatformFulfillmentService`, cada 10 s por empresa) y no cada camino de
+  entrega: así lo cubre cualquier camino que cierre el pedido, también la API anterior durante una
+  subida. Solo mira lo cerrado en los **últimos 15 min**: al subir, los pedidos históricos no reciben
+  un «listo» tardío.
+- **La ruta de Uber** es `POST /v1/delivery/order/{id}/ready`, sin cuerpo (medida en el sandbox el
+  2026-12-10; no está en la referencia pública). Es la tercera escritura de la lista blanca del
+  transporte, con **forma exacta** (`rutaDeListo`), no sufijo.
+- **Una sola vez**: `ready_state is null` dentro del update que lo pide; el reclamo es un lote de 5
+  con `= any(array(… for update skip locked))` (con `in (select …)` el planificador podía
+  re-ejecutar la subconsulta por fila y reclamar todo) y la condición repetida afuera, suma el intento y corre
+  `ready_next_at` 60 s como candado; el desenlace se escribe con **cerco** sobre ese valor. Sin el
+  cerco, una llamada lenta que perdió el candado pisaba el `sent` de otro proceso con un `failed` y
+  mandaba un correo falso (lo atrapó `TestASlowCallThatLostTheLeaseDoesNotOverwriteTheOutcome`).
+- **Reintentos** 15 s, 30 s, 1, 2, 5 y 10 min; se rinde a los 8 intentos o a las 2 h, y de inmediato
+  con un 400/404/422 (un 409 se toma como «ya estaba listo», sin verificar). Un aviso cuyo pedido
+  se canceló se cierra como `cancelled` para que no tape la fila. Al rendirse, correo por el notifier de la spec 070; quien opera no ve nada.
+  DiDi responde «no aplica» (`unsupported`), sin correo: enchufarlo es implementar `MarkReady` y
+  `FetchTracking` en su adaptador.
+- **Seguimiento**: `GET /v2/eats/order/{id}` como máximo una vez por minuto por pedido aceptado, con
+  su pedido del POS vivo, hasta 3 h después de recibido. Uber no avisa los cambios del repartidor ni
+  documenta su límite de consultas. Se guarda el último estado (`delivery_state`, en vocabulario del
+  POS), nombre y vehículo del repartidor, hora estimada y `delivery_state_at` (cuándo cambió: con
+  `ready_sent_at` deja medir cuánto espera una bolsa lista). Una falla de la plataforma conserva el
+  último estado. Teléfono, foto y placa no se guardan.
+- **Un pedido aceptado que la plataforma cancela queda `aceptado` en `platform_incoming_orders`**:
+  `CancelIncomingOrder` solo toca `pendiente`. Lo que cambia es `orders.status`, y por eso el aviso y
+  el seguimiento miran el pedido del POS.
+- **Aceptado aquí, DENIED o CANCELED allá, sin aviso** (medido el 2026-12-10: 28 de 35 pedidos
+  aceptados de la tienda de prueba; uno CANCELED con el pedido ya entregado). La consulta lo detecta,
+  guarda `platform_cancelled_at`, manda un correo una vez y deja de consultar; **no** cancela el
+  pedido del POS ni mueve cobro o inventario. La tarjeta dice «Uber Eats lo marca como cancelado» y
+  «Cerrados» lleva la etiqueta roja. Que sea cosa del sandbox es hipótesis no verificada.
+- **Datos personales**: el nombre del repartidor vive en `platform_incoming_orders`, que el respaldo
+  anónimo trunca entera; sí viaja en el respaldo nocturno de producción, como el del cliente. Ningún
+  log del proceso lleva nombre, vehículo ni cuerpo de la respuesta
+  (`TestFulfillmentLogsCarryNoPersonalData`).
+- **No verificado en el sandbox**: el efecto del «listo» en la app del cliente y los estados reales
+  del repartidor (el sandbox no asigna repartidor). El intérprete sigue la referencia pública v2.

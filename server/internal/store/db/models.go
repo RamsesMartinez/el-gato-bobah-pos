@@ -411,6 +411,52 @@ func (ns NullPaymentKind) Value() (driver.Value, error) {
 	return string(ns.PaymentKind), nil
 }
 
+type PlatformDeliveryState string
+
+const (
+	PlatformDeliveryStateUnassigned PlatformDeliveryState = "unassigned"
+	PlatformDeliveryStateToPickup   PlatformDeliveryState = "to_pickup"
+	PlatformDeliveryStateAtPickup   PlatformDeliveryState = "at_pickup"
+	PlatformDeliveryStateToDropoff  PlatformDeliveryState = "to_dropoff"
+	PlatformDeliveryStateDelivered  PlatformDeliveryState = "delivered"
+	PlatformDeliveryStateFailed     PlatformDeliveryState = "failed"
+)
+
+func (e *PlatformDeliveryState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PlatformDeliveryState(s)
+	case string:
+		*e = PlatformDeliveryState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PlatformDeliveryState: %T", src)
+	}
+	return nil
+}
+
+type NullPlatformDeliveryState struct {
+	PlatformDeliveryState PlatformDeliveryState `json:"platform_delivery_state"`
+	Valid                 bool                  `json:"valid"` // Valid is true if PlatformDeliveryState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPlatformDeliveryState) Scan(value interface{}) error {
+	if value == nil {
+		ns.PlatformDeliveryState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PlatformDeliveryState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPlatformDeliveryState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PlatformDeliveryState), nil
+}
+
 type PlatformItemKind string
 
 const (
@@ -540,6 +586,51 @@ func (ns NullPlatformReadStatus) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.PlatformReadStatus), nil
+}
+
+type PlatformReadyState string
+
+const (
+	PlatformReadyStatePending     PlatformReadyState = "pending"
+	PlatformReadyStateSent        PlatformReadyState = "sent"
+	PlatformReadyStateFailed      PlatformReadyState = "failed"
+	PlatformReadyStateUnsupported PlatformReadyState = "unsupported"
+	PlatformReadyStateCancelled   PlatformReadyState = "cancelled"
+)
+
+func (e *PlatformReadyState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PlatformReadyState(s)
+	case string:
+		*e = PlatformReadyState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PlatformReadyState: %T", src)
+	}
+	return nil
+}
+
+type NullPlatformReadyState struct {
+	PlatformReadyState PlatformReadyState `json:"platform_ready_state"`
+	Valid              bool               `json:"valid"` // Valid is true if PlatformReadyState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPlatformReadyState) Scan(value interface{}) error {
+	if value == nil {
+		ns.PlatformReadyState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PlatformReadyState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPlatformReadyState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PlatformReadyState), nil
 }
 
 type ProductType string
@@ -1763,23 +1854,36 @@ type PlatformCredential struct {
 }
 
 type PlatformIncomingOrder struct {
-	ID              int64              `json:"id"`
-	ConnectionID    int64              `json:"connection_id"`
-	ExternalOrderID string             `json:"external_order_id"`
-	DisplayID       *string            `json:"display_id"`
-	PlacedAt        pgtype.Timestamptz `json:"placed_at"`
-	DecideBefore    pgtype.Timestamptz `json:"decide_before"`
-	Total           *decimal.Decimal   `json:"total"`
-	State           PlatformOrderState `json:"state"`
-	SettledAt       pgtype.Timestamptz `json:"settled_at"`
-	DecidedBy       *int64             `json:"decided_by"`
-	DenyReason      *string            `json:"deny_reason"`
-	OrderID         *int64             `json:"order_id"`
-	ServiceType     ServiceType        `json:"service_type"`
-	CustomerName    *string            `json:"customer_name"`
-	RawDetail       *string            `json:"raw_detail"`
-	CreatedAt       time.Time          `json:"created_at"`
-	CompanyID       int64              `json:"company_id"`
+	ID                  int64                  `json:"id"`
+	ConnectionID        int64                  `json:"connection_id"`
+	ExternalOrderID     string                 `json:"external_order_id"`
+	DisplayID           *string                `json:"display_id"`
+	PlacedAt            pgtype.Timestamptz     `json:"placed_at"`
+	DecideBefore        pgtype.Timestamptz     `json:"decide_before"`
+	Total               *decimal.Decimal       `json:"total"`
+	State               PlatformOrderState     `json:"state"`
+	SettledAt           pgtype.Timestamptz     `json:"settled_at"`
+	DecidedBy           *int64                 `json:"decided_by"`
+	DenyReason          *string                `json:"deny_reason"`
+	OrderID             *int64                 `json:"order_id"`
+	ServiceType         ServiceType            `json:"service_type"`
+	CustomerName        *string                `json:"customer_name"`
+	RawDetail           *string                `json:"raw_detail"`
+	CreatedAt           time.Time              `json:"created_at"`
+	CompanyID           int64                  `json:"company_id"`
+	ReadyState          *PlatformReadyState    `json:"ready_state"`
+	ReadyRequestedAt    pgtype.Timestamptz     `json:"ready_requested_at"`
+	ReadySentAt         pgtype.Timestamptz     `json:"ready_sent_at"`
+	ReadyAttempts       int16                  `json:"ready_attempts"`
+	ReadyNextAt         pgtype.Timestamptz     `json:"ready_next_at"`
+	DeliveryState       *PlatformDeliveryState `json:"delivery_state"`
+	DeliveryStateAt     pgtype.Timestamptz     `json:"delivery_state_at"`
+	CourierName         *string                `json:"courier_name"`
+	CourierVehicle      *string                `json:"courier_vehicle"`
+	PickupEta           pgtype.Timestamptz     `json:"pickup_eta"`
+	PlatformCancelledAt pgtype.Timestamptz     `json:"platform_cancelled_at"`
+	TrackedAt           pgtype.Timestamptz     `json:"tracked_at"`
+	TrackingEndedAt     pgtype.Timestamptz     `json:"tracking_ended_at"`
 }
 
 type PlatformIncomingOrderLine struct {

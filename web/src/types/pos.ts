@@ -304,6 +304,15 @@ export interface ReceiptLine {
 export type ReceiptOrder =
   Omit<OrderView, 'lines' | 'outstanding' | 'deliveryPlatformId' | 'platformOrderRef'> & { lines?: ReceiptLine[] };
 
+export interface PlatformTracking {
+  deliveryState?: string;
+  courierName?: string;
+  courierVehicle?: string;
+  pickupEta?: string;
+  // La plataforma lo tiene cancelado o rechazado y aquí sigue aceptado.
+  platformCancelled?: boolean;
+}
+
 export interface BoardOrder {
   // Si a este pedido todavía se le puede AGREGAR. Viene del servidor y no se deduce del estado
   // aquí: la regla quedaría implementada en dos lados y se separarían al primer cambio.
@@ -324,6 +333,9 @@ export interface BoardOrder {
   // mostrador. Opcionales: el front se despliega antes que el backend.
   platformName?: string;
   platformDisplayId?: string;
+  // Lo último que se supo de la entrega de la plataforma (spec 109). Falta en un pedido que no vino
+  // por la API o del que no se sabe nada; opcional para que el compilador obligue a la guarda.
+  platformTracking?: PlatformTracking;
   total: string;
   currency: Currency;
   paid: boolean;

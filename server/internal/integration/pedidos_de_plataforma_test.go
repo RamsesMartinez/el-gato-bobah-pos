@@ -35,6 +35,33 @@ type decisorFalso struct {
 	// durante corre mientras la plataforma «responde»: simula lo que otra tableta o un aviso hacen
 	// entre la lectura del pedido y su update.
 	durante func()
+	// listos cuenta los avisos de «listo» (spec 109); listoFalla es lo que responde la plataforma.
+	listos     atomic.Int32
+	listoFalla error
+	// seguimiento es el detalle que devuelve la consulta del repartidor; consultas, cuántas hubo.
+	seguimiento      []byte
+	seguimientoFalla error
+	consultas        atomic.Int32
+	// mientrasListo corre dentro del aviso de «listo»: simula una llamada lenta.
+	mientrasListo func()
+}
+
+func (d *decisorFalso) MarkReady(ctx context.Context, tienda, pedidoID string) error {
+	d.listos.Add(1)
+	if d.mientrasListo != nil {
+		d.mientrasListo()
+	}
+	return d.listoFalla
+}
+func (d *decisorFalso) FetchTracking(ctx context.Context, tienda, pedidoID string) ([]byte, error) {
+	d.consultas.Add(1)
+	if d.seguimientoFalla != nil {
+		return nil, d.seguimientoFalla
+	}
+	if d.seguimiento == nil {
+		return nil, domain.ErrPlatformFeatureUnsupported
+	}
+	return d.seguimiento, nil
 }
 
 func (d *decisorFalso) TraerDetalleDePedido(ctx context.Context, liga string) ([]byte, error) {

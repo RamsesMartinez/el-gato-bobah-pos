@@ -752,33 +752,102 @@ describe('referencia en la tarjeta', () => {
   });
 });
 
-// EL NÚMERO QUE VE EL CLIENTE EN SU APP (caso 1 de la noche de pruebas con Uber): las tarjetas solo
-// traían el folio interno y no había forma de cruzar el pedido con la aplicación de la plataforma.
-describe('pedidos de plataforma: el número del cliente y la plataforma', () => {
-  const deUber = { deliveryPlatformId: 3, platformName: 'Uber Eats', platformDisplayId: '35A34' };
+// EL NÚMERO QUE VE EL CLIENTE EN SU APP Y LA MARCA DE LA PLATAFORMA (caso 1 de la noche de pruebas
+// con Uber, y spec 109, maqueta A «Franja y marca»): un pedido de Uber se confundía con uno del
+// mostrador y su número quedaba en un renglón gris pequeño.
+describe('pedidos de plataforma: la marca, el número del cliente y el seguimiento', () => {
+  const deUber = { deliveryPlatformId: 3, platformName: 'Uber Eats', platformDisplayId: '35A34', customerName: 'Ana' };
 
-  test('en curso: la tarjeta dice la plataforma y el número de la app', async () => {
-    pintar(pedido(deUber));
-    const c = await tarjeta();
-    expect(within(c).getByText(/Uber Eats 35A34/)).toBeInTheDocument();
-  });
-
-  test('cerrados: el renglón dice la plataforma y el número de la app', async () => {
+  const pintarCerrado = async (o: Partial<BoardOrder>) => {
     api.activeOrders.mockResolvedValue({ items: [] });
     api.businessSettings.mockResolvedValue({ timezone: 'America/Mexico_City', corteDeVista: '' });
     entrar(['orders.delivered_view']);
-    api.deliveredOrders.mockResolvedValue({ items: [pedido({ id: 9, folioName: 'Siamés', status: 'entregada', lines: [], ...deUber })] });
+    api.deliveredOrders.mockResolvedValue({ items: [pedido({ id: 9, folioName: 'Siamés', status: 'entregada', lines: [], ...o })] });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<Provider><QueryClientProvider client={qc}><OrdersBoardPage /></QueryClientProvider></Provider>);
     await abrirCerrados();
-    const r = (await screen.findByText('Siamés')).closest('[data-delivered-row]') as HTMLElement;
-    expect(within(r).getByText(/Uber Eats 35A34/)).toBeInTheDocument();
+    return (await screen.findByText(/^35A34/)).closest('[data-delivered-row]') as HTMLElement;
+  };
+
+  test('en curso: el número de la app es el título, con la marca y el cliente; sin repetir el número', async () => {
+    pintar(pedido(deUber));
+    const c = await tarjeta('35A34');
+    expect(within(c).getByLabelText('Uber Eats')).toHaveTextContent('Ub');
+    expect(c.textContent?.match(/35A34/g)).toHaveLength(1);
+    expect(within(c).getByText(/Uber Eats · Mostrador · Ana/)).toBeInTheDocument();
+    expect(c.getAttribute('data-platform')).toBe('Uber Eats');
   });
 
-  test('un pedido de mostrador no inventa plataforma', async () => {
-    pintar(pedido());
+  test('la franja de la plataforma no la pisa el naranja de «debe»', async () => {
+    pintar(pedido({ ...deUber, outstanding: '110' }));
+    const c = await tarjeta('35A34');
+    expect(getComputedStyle(c).borderLeftColor).toBe('rgb(6, 193, 103)');
+  });
+
+  test('un pedido de plataforma capturado a mano lleva la marca y su nombre de título', async () => {
+    pintar(pedido({ deliveryPlatformId: 3, platformName: 'Uber Eats', platformDisplayId: '' }));
+    const c = await tarjeta('Persa');
+    expect(within(c).getByLabelText('Uber Eats')).toBeInTheDocument();
+  });
+
+  test('un pedido de mostrador, o de reparto propio, no inventa plataforma ni franja', async () => {
+    pintar(pedido({ deliveryPlatformId: 9, platformName: 'Propio' }));
     const c = await tarjeta();
-    expect(c.textContent).not.toMatch(/Uber|35A34/);
+    expect(c.textContent).not.toMatch(/Uber|35A34|repartidor/);
+    expect(c.getAttribute('data-platform')).toBeNull();
+  });
+
+  test('en curso: el seguimiento dice dónde va el repartidor, en un solo renglón', async () => {
+    pintar(pedido({ ...deUber, platformTracking: { deliveryState: 'to_pickup', courierName: 'Bruce', courierVehicle: 'Honda Wave roja' } }));
+    const c = await tarjeta('35A34');
+    const r = within(c).getByTestId('seguimiento');
+    expect(r).toHaveTextContent('El repartidor va por el pedido');
+    expect(r).toHaveTextContent('Bruce · Honda Wave roja');
+  });
+
+  test('sin repartidor dice eso y nada más; sin seguimiento no hay renglón', async () => {
+    pintar(pedido({ ...deUber, platformTracking: { deliveryState: 'unassigned' } }));
+    expect(within(await tarjeta('35A34')).getByTestId('seguimiento')).toHaveTextContent(/^Sin repartidor todavía$/);
+  });
+
+  test('un pedido de reparto propio no pinta repartidor aunque llegara seguimiento', async () => {
+    pintar(pedido({ deliveryPlatformId: 9, platformName: 'Propio', platformTracking: { deliveryState: 'to_pickup' } }));
+    expect(within(await tarjeta()).queryByTestId('seguimiento')).toBeNull();
+  });
+
+  test('un número de la app en blanco no deja el título vacío', async () => {
+    pintar(pedido({ ...deUber, platformDisplayId: '   ' }));
+    expect(await tarjeta('Persa')).toBeInTheDocument();
+  });
+
+  test('sin seguimiento (lo recoge el cliente) no hay renglón de repartidor', async () => {
+    pintar(pedido(deUber));
+    expect(within(await tarjeta('35A34')).queryByTestId('seguimiento')).toBeNull();
+  });
+
+  test('cancelado en la plataforma: la tarjeta lo dice', async () => {
+    pintar(pedido({ ...deUber, platformTracking: { deliveryState: 'to_pickup', platformCancelled: true } }));
+    expect(within(await tarjeta('35A34')).getByTestId('seguimiento')).toHaveTextContent('Uber Eats lo marca como cancelado');
+  });
+
+  test('cerrados: la marca, el número de la app y el cliente', async () => {
+    const r = await pintarCerrado(deUber);
+    expect(within(r).getByLabelText('Uber Eats')).toBeInTheDocument();
+    expect(within(r).getByText('35A34 · Ana')).toBeInTheDocument();
+  });
+
+  test.each([
+    [{ deliveryState: 'delivered' }, 'Entregado al cliente'],
+    [{ deliveryState: 'to_dropoff' }, 'Con el repartidor'],
+    [{ deliveryState: 'delivered', platformCancelled: true }, 'Cancelado en Uber Eats'],
+  ])('cerrados: %o se dice «%s»', async (platformTracking, texto) => {
+    const r = await pintarCerrado({ ...deUber, platformTracking });
+    expect(within(r).getByText(texto)).toBeInTheDocument();
+  });
+
+  test('cerrados: sin dato de la entrega no dice ni entregado ni con el repartidor', async () => {
+    const r = await pintarCerrado({ ...deUber, platformTracking: { deliveryState: 'to_pickup' } });
+    expect(r.textContent).not.toMatch(/Entregado al cliente|Con el repartidor/);
   });
 });
 

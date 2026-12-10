@@ -150,7 +150,8 @@ from order_payments where client_uuid = $1;
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce(pi.display_id, '')::text as platform_display_id,
+       pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
@@ -158,6 +159,14 @@ select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
+-- El pedido entrante del pedido (spec 109): el más reciente (`order_id` no es único; antes era un
+-- `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
+-- número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
+left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
+                          i.platform_cancelled_at
+                     from platform_incoming_orders i
+                    where i.order_id = o.id
+                    order by i.id desc limit 1) pi on true
 where o.status in ('abierta','lista')
 order by o.opened_at;
 
@@ -202,7 +211,8 @@ where id = $1;
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce(pi.display_id, '')::text as platform_display_id,
+       pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
@@ -210,6 +220,14 @@ select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
+-- El pedido entrante del pedido (spec 109): el más reciente (`order_id` no es único; antes era un
+-- `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
+-- número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
+left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
+                          i.platform_cancelled_at
+                     from platform_incoming_orders i
+                    where i.order_id = o.id
+                    order by i.id desc limit 1) pi on true
 -- Desde un INSTANTE, y mirando cuándo se COMPLETÓ.
 --
 -- Filtraba `business_date = <hoy según el reloj del servidor>`, que corre en UTC: en México la
