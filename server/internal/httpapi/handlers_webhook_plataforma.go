@@ -140,13 +140,20 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	h.afterWebhook(w, r, d)
 }
 
-// afterWebhook registra el aviso DESPUÉS de responder (spec 106): con la base lenta, la plataforma
+// afterWebhook registra el aviso DESPUÉS de responder (spec 106), y avisa por correo lo que lo amerita: con la base lenta, la plataforma
 // no espera —DiDi corta a los 6 s—. Sin cancelarse si la plataforma cuelga, pero con plazo.
 func (h *Handlers) afterWebhook(w http.ResponseWriter, r *http.Request, d app.WebhookDelivery) {
 	_ = http.NewResponseController(w).Flush()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), webhookAuditTimeout)
 	defer cancel()
 	h.webhookAudit.Record(ctx, d)
+	if domain.WebhookAlertWanted(d.Reason, d.EnvironmentUnknown) {
+		h.alerts.Report(domain.WebhookAlert(domain.WebhookAlertInput{
+			At: time.Now(), Environment: h.cfg.AlertEnvironment(), Platform: d.Platform, Reason: d.Reason,
+			EnvironmentUnknown: d.EnvironmentUnknown, CompanyID: d.CompanyID, StoreID: d.StoreID,
+			EnvironmentHeader: d.EnvironmentHeader,
+		}))
+	}
 }
 
 // webhookAuditTimeout acota cuánto puede tardar el registro de un aviso ya respondido.

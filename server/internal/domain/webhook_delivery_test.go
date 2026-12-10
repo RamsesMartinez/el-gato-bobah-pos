@@ -78,3 +78,52 @@ func TestWebhookReasonAuthenticated(t *testing.T) {
 		}
 	}
 }
+
+// SOLO AVISA LO QUE EXIGE FIRMA VÁLIDA (spec 106, D7). Un rechazo sin autenticar lo fabrica
+// cualquiera: con dos peticiones cada 15 minutos por llave saldrían cientos de correos al día por la
+// misma cuenta que manda los restablecimientos de contraseña.
+func TestWebhookAlertWanted(t *testing.T) {
+	for _, r := range AllWebhookReasons() {
+		want := r == ReasonWrongEnvironment
+		if got := WebhookAlertWanted(r, false); got != want {
+			t.Errorf("WebhookAlertWanted(%s) = %v, se esperaba %v", r, got, want)
+		}
+	}
+	if !WebhookAlertWanted("", true) {
+		t.Error("un aviso procesado con ambiente desconocido no avisa: no sabríamos el valor real")
+	}
+	if WebhookAlertWanted("", false) {
+		t.Error("un aviso aceptado normal manda correo")
+	}
+}
+
+func TestWebhookAlertCarriesNoCustomerDataAndGroupsByPlatformAndReason(t *testing.T) {
+	in := WebhookAlertInput{
+		Platform: "Uber Eats", Reason: ReasonWrongEnvironment, CompanyID: 2, StoreID: "tienda-1",
+		EnvironmentHeader: "Sandbox\r\nBcc: x@y \u202Etoken=abc123secretXYZ",
+	}
+	a := WebhookAlert(in)
+	if a.Title == "" || a.Method != "POST" || a.Route != "/api/v1/webhooks/{plataforma}" || a.CompanyID != 2 {
+		t.Fatalf("alerta mal armada: %+v", a)
+	}
+	if a.Kind != "webhook:uber-eats:wrong_environment" {
+		t.Fatalf("Kind = %q: solo valores de lista cerrada, nunca texto del cliente", a.Kind)
+	}
+	if strings.ContainsAny(a.Message, "\r\n\u202E") || strings.Contains(a.Message, "abc123secretXYZ") {
+		t.Fatalf("el valor del encabezado llegó sin sanear al correo: %q", a.Message)
+	}
+	if !strings.Contains(a.Message, "tienda-1") || !strings.Contains(a.Message, "Sandbox") {
+		t.Fatalf("el correo no dice la tienda ni el ambiente recibido: %q", a.Message)
+	}
+	b := WebhookAlert(WebhookAlertInput{Platform: "Uber Eats", Reason: ReasonWrongEnvironment, EnvironmentHeader: "otro"})
+	if AlertKey(a) != AlertKey(b) {
+		t.Fatal("dos rechazos por ambiente de la misma plataforma no se agrupan")
+	}
+	u := WebhookAlert(WebhookAlertInput{Platform: "Didi", EnvironmentUnknown: true})
+	if u.Kind != "webhook:didi:unknown_environment" || u.Title == a.Title {
+		t.Fatalf("ambiente desconocido: Kind %q, título %q", u.Kind, u.Title)
+	}
+	if c := AlertEmail(a, AlertSummary{}); !strings.Contains(c.Subject, a.Title) || strings.Contains(c.What, "500") {
+		t.Fatalf("el correo de un aviso dice que fue un 500: %+v", c)
+	}
+}

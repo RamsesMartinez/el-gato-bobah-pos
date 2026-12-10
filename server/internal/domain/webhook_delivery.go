@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"fmt"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -104,4 +106,44 @@ func CleanText(s string, max int) string {
 		n++
 	}
 	return b.String()
+}
+
+// WebhookAlertWanted reports whether a notice deserves an email: only what passed signature
+// verification. Lo no autenticado lo fabrica cualquiera; con correo, dos peticiones cada 15 minutos
+// por llave agotarían la cuota de la cuenta que también manda los restablecimientos de contraseña.
+func WebhookAlertWanted(reason WebhookReason, environmentUnknown bool) bool {
+	return reason == ReasonWrongEnvironment || (reason == "" && environmentUnknown)
+}
+
+// WebhookAlertInput es lo que el correo de un aviso puede decir: nada del cuerpo.
+type WebhookAlertInput struct {
+	At                 time.Time
+	Environment        string
+	Platform           string
+	Reason             WebhookReason
+	EnvironmentUnknown bool
+	CompanyID          int64
+	StoreID            string
+	EnvironmentHeader  string
+}
+
+// WebhookAlert builds the email alert of a notice. La llave de agrupamiento (método, ruta, Kind) es
+// plataforma + razón, con valores de lista cerrada: nada de lo que manda el cliente entra al Kind, así
+// que un barrido no abre una ventana de correo por cada valor que invente.
+func WebhookAlert(in WebhookAlertInput) ServerAlert {
+	slug := "uber-eats"
+	if in.Platform == DiDiPlatformName {
+		slug = "didi"
+	}
+	kind, title := string(in.Reason), "Aviso de plataforma rechazado"
+	if in.Reason == "" && in.EnvironmentUnknown {
+		kind, title = "unknown_environment", "Aviso con ambiente desconocido"
+	}
+	msg := fmt.Sprintf("Plataforma: %s. Razón: %s. X-Environment recibido: %q. Tienda: %s.",
+		in.Platform, kind, CleanText(in.EnvironmentHeader, 128), CleanText(in.StoreID, 128))
+	return ServerAlert{
+		At: in.At, Environment: in.Environment, Method: "POST", Route: "/api/v1/webhooks/{plataforma}",
+		CompanyID: in.CompanyID, Kind: "webhook:" + slug + ":" + kind, Title: title,
+		Message: SanitizeAlertText(msg),
+	}
 }

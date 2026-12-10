@@ -27,6 +27,9 @@ type ServerAlert struct {
 	Message     string // ya pasó por SanitizeAlertText
 	Panic       bool
 	Frames      []string
+	// Title reemplaza a «Error 500» cuando el aviso no es un 500 (spec 106: un aviso de plataforma
+	// rechazado). Vacío en los 500 de siempre.
+	Title string
 }
 
 // AlertSummary es lo que un correo agrega al aviso. Repeats > 0 lo vuelve el resumen de una ventana.
@@ -143,7 +146,10 @@ type AlertContent struct {
 // AlertEmail arma el contenido del correo de un aviso (inmediato o resumen de repeticiones).
 func AlertEmail(a ServerAlert, s AlertSummary) AlertContent {
 	what := "Error 500"
-	if a.Panic {
+	switch {
+	case a.Title != "":
+		what = a.Title
+	case a.Panic:
 		what = "Panic"
 	}
 	if s.Repeats > 0 {
