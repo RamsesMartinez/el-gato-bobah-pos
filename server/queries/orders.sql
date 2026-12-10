@@ -150,6 +150,8 @@ from order_payments where client_uuid = $1;
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
+       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
@@ -199,6 +201,8 @@ where id = $1;
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
+       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,

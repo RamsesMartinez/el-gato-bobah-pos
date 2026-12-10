@@ -49,7 +49,7 @@ func renglonesEntrantes(rs []RenglonPendiente) []domain.IncomingLine {
 	for _, r := range rs {
 		out = append(out, domain.IncomingLine{
 			Name: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice, Matched: r.Matched,
-			Options: renglonesEntrantes(r.Options),
+			Instruction: r.Instruction, Options: renglonesEntrantes(r.Options),
 		})
 	}
 	return out

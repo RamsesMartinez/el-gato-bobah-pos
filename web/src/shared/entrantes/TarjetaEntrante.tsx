@@ -8,8 +8,6 @@ import { money } from '../../utils/format';
 import { tiempoDe } from './urgencia';
 
 const TAP = '44px';
-/** Renglones a la vista en la tarjeta abierta: con más, sus botones salían de la pantalla a 600 px. */
-const RENGLONES_A_LA_VISTA = 3;
 
 // El ícono del origen junto al nombre (M-PorAceptar): se reconoce de un vistazo de dónde viene.
 const ICONO: Record<string, { icon: IconType; bg: string; color: string }> = {
@@ -66,13 +64,11 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
   // queda abierta sola, y una que se abrió a mano no se vuelve a plegar.
   const [abiertaAMano, setAbierta] = useState(false);
   const abierta = !plegada || abiertaAMano;
-  const [todos, setTodos] = useState(false);
   const lines = p.lines ?? [];
   const recoger = p.serviceType === 'para_llevar';
   const Svc = recoger ? LuStore : LuBike;
   const sinPareja = lines.filter((l) => !l.matched).length;
   const n = piezas(lines);
-  const visibles = todos ? lines : lines.slice(0, RENGLONES_A_LA_VISTA);
 
   return (
     <Box data-entrante bg="bg.panel" borderWidth="1px" borderColor="border" borderRadius="lg" p={2.5}>
@@ -107,22 +103,23 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
           <LuChevronDown />
         </Button>
       ) : (
-        <VStack role="list" align="stretch" gap={1} mb={2}>
-          {visibles.map((l, i) => (
+        // Los renglones hacen scroll DENTRO de la tarjeta y los botones quedan al pie, fuera de la
+        // lista: con un pedido de 9 renglones a 1024×600 Aceptar y Rechazar salían de la pantalla
+        // con el reloj corriendo. El alto va en dvh porque lo que se reparte es el de la tableta.
+        <VStack role="list" align="stretch" gap={1} mb={2} maxH="38dvh" overflowY="auto">
+          {lines.map((l, i) => (
             <HStack role="listitem" key={`${l.name}-${i}`} gap={1.5} borderWidth="1px" borderColor="border" borderRadius="md" px={1.5} py={1}>
               <Text fontWeight="800" fontSize="sm" minW="1.75rem" textAlign="center" flexShrink={0}>{Number(l.quantity)}</Text>
               <Box flex="1" minW={0}>
                 <Text fontWeight="600" fontSize="sm" lineHeight="1.25" lineClamp={1}>{l.name}</Text>
                 {(l.options ?? []).length > 0 && (
-                  <Text fontSize="xs" color="fg.muted" lineClamp={3}>{textoDeOpciones(l.options ?? [])}</Text>
+                  <Text fontSize="xs" color="fg.muted">{textoDeOpciones(l.options ?? [])}</Text>
                 )}
+                {l.instruction && <Text fontSize="xs" fontWeight="700" color="orange.fg">Nota: {l.instruction}</Text>}
                 {!l.matched && <Text fontSize="xs" fontWeight="700" color="orange.600">No está en el menú</Text>}
               </Box>
             </HStack>
           ))}
-          {lines.length > visibles.length && (
-            <Button minH={TAP} variant="ghost" size="sm" onClick={() => setTodos(true)}>+{lines.length - visibles.length} más</Button>
-          )}
         </VStack>
       )}
 

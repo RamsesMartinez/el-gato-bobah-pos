@@ -205,6 +205,19 @@ func PlatformLineNotes(opts []PlatformLineOption) string {
 	return platformOptionsText(opts, " · ")
 }
 
+// PlatformLineNote es la nota completa del renglón: las opciones y, al final, lo que el cliente
+// pidió con sus palabras. Con «Nota:» para que en la comanda no se lea como una opción más.
+func PlatformLineNote(opts []PlatformLineOption, instruction string) string {
+	parts := make([]string, 0, 2)
+	if o := PlatformLineNotes(opts); o != "" {
+		parts = append(parts, o)
+	}
+	if i := strings.TrimSpace(instruction); i != "" {
+		parts = append(parts, "Nota: "+i)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // platformOptionsText escribe un nivel del árbol de opciones; sep separa a las hermanas de ese nivel.
 func platformOptionsText(opts []PlatformLineOption, sep string) string {
 	parts := make([]string, 0, len(opts))
