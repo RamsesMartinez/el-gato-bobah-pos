@@ -114,3 +114,19 @@ docs/mecanica/plataformas.md                    # renglón de la spec 112 (reemp
 ## Complexity Tracking
 
 Sin violaciones que justificar.
+
+## Revisión de arquitectura (2026-12-10)
+
+`db-architect` y `tablet-ui-reviewer`: aprobado, sin críticos ni altos. Lo que se incorpora:
+
+| Hallazgo | Cómo queda |
+|---|---|
+| El `update` de `business_settings` sin fila responde 200 sin guardar | `:execrows`; 0 filas → `ErrValidation` («primero captura los datos del negocio»), como Asistencia. Con test |
+| `delivery_platforms.id` es smallint: un id de 40000 daría 500 | El servicio rechaza un id fuera de int16 con `ErrValidation` antes de llegar a pgx. Con test |
+| Respaldo anónimo | `business_settings.incoming_sound` y `delivery_platforms.incoming_sound` a `noPersonalData` |
+| Pestañas con `role="tab"` sin `tabpanel` | Grupo de botones con `aria-pressed` (`role="group"`, «Aviso para»), como `AddLineSheet` |
+| Muchas plataformas parten la fila de pestañas | `flexWrap="nowrap"` + `overflowX="auto"` |
+| La tarjeta elegida solo tiene ✓ | `aria-pressed` en cada tarjeta y en «Igual que el base» |
+| ▷ solo cambia de ícono al sonar | `aria-label` «Escuchar {sonido}» / «Sonando {sonido}»; suena al volumen elegido |
+| Guardado al instante sin aviso de fallo | La selección se pinta con lo que responde el servidor; un fallo muestra `role="alert"` y deja lo guardado |
+| Relleno | `p={5}`, como `VentaEnWebSection` |
