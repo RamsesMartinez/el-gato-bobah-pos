@@ -221,7 +221,7 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
                     discount_total, discount_set_by, discount_set_at, branch_id,
-                    platform_portal_total, discount_absorbed_by, reference)
+                    platform_portal_total, discount_absorbed_by, reference, without_register)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         $14, case when $14::order_status = 'entregada' then now() end,
         $15, $16, $17,
@@ -236,9 +236,11 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
         -- referencia de la empresa no se inserta nada (sin fila de vuelta) y el servicio reintenta con
         -- otro; el árbitro es SOLO ese único, así que un reenvío con el mismo ` + "`" + `client_uuid` + "`" + ` sigue
         -- tronando como siempre y no se confunde con un choque de referencia.
-        $23)
+        $23,
+        -- Spec 110: tomado mientras el negocio cobra sin abrir caja; no entra a ningún corte.
+        $24::boolean)
 on conflict on constraint orders_reference_key do nothing
-returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by, reference
+returning id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by, reference, without_register
 `
 
 type CreateOrderParams struct {
@@ -265,6 +267,7 @@ type CreateOrderParams struct {
 	PlatformPortalTotal *decimal.Decimal   `json:"platform_portal_total"`
 	DiscountAbsorbedBy  *string            `json:"discount_absorbed_by"`
 	Reference           *string            `json:"reference"`
+	WithoutRegister     bool               `json:"without_register"`
 }
 
 // status y completed_at los decide quien llama: un pedido que se cobra y se entrega en el mismo
@@ -305,6 +308,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		arg.PlatformPortalTotal,
 		arg.DiscountAbsorbedBy,
 		arg.Reference,
+		arg.WithoutRegister,
 	)
 	var i Order
 	err := row.Scan(
@@ -351,6 +355,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.PlatformPortalTotal,
 		&i.DiscountAbsorbedBy,
 		&i.Reference,
+		&i.WithoutRegister,
 	)
 	return i, err
 }
@@ -538,7 +543,7 @@ type CreateOrderPaymentVoidParams struct {
 	Amount            decimal.Decimal `json:"amount"`
 	TipAmount         decimal.Decimal `json:"tip_amount"`
 	Reference         *string         `json:"reference"`
-	RegisterSessionID int64           `json:"register_session_id"`
+	RegisterSessionID *int64          `json:"register_session_id"`
 	ReceivedBy        *int64          `json:"received_by"`
 	PaidAt            time.Time       `json:"paid_at"`
 	ClientUuid        *uuid.UUID      `json:"client_uuid"`
@@ -703,10 +708,45 @@ func (q *Queries) FolioNamesUsedInSession(ctx context.Context, registerSessionID
 	return items, nil
 }
 
+const folioNamesUsedOnBusinessDay = `-- name: FolioNamesUsedOnBusinessDay :many
+select o.folio_name::text from orders o
+where o.register_session_id is null and o.folio_name is not null
+  and o.branch_id = current_branch_id()
+  and o.business_date = $1
+  -- Acota por hora para que el índice parcial de la 0142 (sucursal, hora) corte el barrido: con el
+  -- ajuste encendido TODOS los pedidos son sin turno. Un día de negocio no dura más de 36 h.
+  and o.opened_at > now() - interval '36 hours'
+`
+
+// Los nombres de los pedidos sin turno de la sucursal en el día de negocio (spec 110). Cuando la
+// empresa cobra sin abrir caja no hay cierres: el periodo de FolioNamesUsedWithoutShift crecería sin
+// fin y los nombres no se repetirían nunca. El día hace de turno.
+func (q *Queries) FolioNamesUsedOnBusinessDay(ctx context.Context, businessDate pgtype.Date) ([]string, error) {
+	rows, err := q.db.Query(ctx, folioNamesUsedOnBusinessDay, businessDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var o_folio_name string
+		if err := rows.Scan(&o_folio_name); err != nil {
+			return nil, err
+		}
+		items = append(items, o_folio_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const folioNamesUsedWithoutShift = `-- name: FolioNamesUsedWithoutShift :many
 select o.folio_name::text from orders o
 where o.register_session_id is null and o.folio_name is not null
   and o.branch_id = current_branch_id()
+  -- Spec 110: los tomados sin abrir caja no se reclaman nunca; contarlos agotaría los nombres.
+  and not o.without_register
   and o.opened_at > coalesce(
     (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
@@ -771,7 +811,7 @@ func (q *Queries) GetLoteDeRenglones(ctx context.Context, clientUuid uuid.UUID) 
 }
 
 const getOrder = `-- name: GetOrder :one
-select id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by, reference from orders where id = $1
+select id, client_uuid, business_date, daily_number, status, service_type, delivery_platform_id, customer_name, notes, register_session_id, opened_by, subtotal, discount_total, total, opened_at, ready_at, completed_at, cancelled_at, cancelled_by, cancel_reason, updated_at, currency, refunded_at, refunded_by, refund_reason, refund_amount, delivery_fee, folio_name, platform_order_ref, platform_ref_set_by, platform_ref_set_at, discount_set_by, discount_set_at, branch_id, merged_into_order_id, written_off_amount, written_off_reason, written_off_by, written_off_at, written_off_business_date, platform_portal_total, discount_absorbed_by, reference, without_register from orders where id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id int64) (Order, error) {
@@ -821,6 +861,7 @@ func (q *Queries) GetOrder(ctx context.Context, id int64) (Order, error) {
 		&i.PlatformPortalTotal,
 		&i.DiscountAbsorbedBy,
 		&i.Reference,
+		&i.WithoutRegister,
 	)
 	return i, err
 }
@@ -871,7 +912,8 @@ func (q *Queries) GetOrderForCharge(ctx context.Context, id int64) (GetOrderForC
 const getOrderForMove = `-- name: GetOrderForMove :one
 select o.id, o.status, o.delivery_platform_id, o.register_session_id,
        coalesce(rs.status::text, '')::text as session_status,
-       o.business_date, o.service_type, o.opened_by, o.branch_id, o.discount_total, o.delivery_fee, o.total
+       o.business_date, o.service_type, o.opened_by, o.branch_id, o.discount_total, o.delivery_fee, o.total,
+       o.without_register
 from orders o
 left join register_sessions rs on rs.id = o.register_session_id
 where o.id = $1
@@ -891,6 +933,7 @@ type GetOrderForMoveRow struct {
 	DiscountTotal      decimal.Decimal `json:"discount_total"`
 	DeliveryFee        decimal.Decimal `json:"delivery_fee"`
 	Total              decimal.Decimal `json:"total"`
+	WithoutRegister    bool            `json:"without_register"`
 }
 
 // Un pedido de «Pasar», BLOQUEADO, con lo que decide si puede dar o recibir productos y lo que
@@ -911,6 +954,7 @@ func (q *Queries) GetOrderForMove(ctx context.Context, id int64) (GetOrderForMov
 		&i.DiscountTotal,
 		&i.DeliveryFee,
 		&i.Total,
+		&i.WithoutRegister,
 	)
 	return i, err
 }
@@ -1197,7 +1241,7 @@ func (q *Queries) GetOrderPaymentForBounce(ctx context.Context, id int64) (GetOr
 const getOrderPaymentForVoid = `-- name: GetOrderPaymentForVoid :one
 select p.id, p.order_id, p.payment_method_id, p.amount, p.tip_amount, p.reference, p.register_session_id,
        p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number, p.bounced_at,
-       coalesce(rs.status::text, '')::text as session_status,
+       p.business_date, coalesce(rs.status::text, '')::text as session_status,
        coalesce((select jsonb_agg(jsonb_build_object('lineId', pl.order_line_id, 'qty', pl.qty, 'amount', pl.amount)
                                   order by pl.order_line_id)
                    from order_payment_lines pl where pl.order_payment_id = p.id), '[]'::jsonb)::jsonb as covered
@@ -1221,6 +1265,7 @@ type GetOrderPaymentForVoidRow struct {
 	SplitOf           *int16             `json:"split_of"`
 	PaymentNumber     *int16             `json:"payment_number"`
 	BouncedAt         pgtype.Timestamptz `json:"bounced_at"`
+	BusinessDate      pgtype.Date        `json:"business_date"`
 	SessionStatus     string             `json:"session_status"`
 	Covered           []byte             `json:"covered"`
 }
@@ -1244,6 +1289,7 @@ func (q *Queries) GetOrderPaymentForVoid(ctx context.Context, id int64) (GetOrde
 		&i.SplitOf,
 		&i.PaymentNumber,
 		&i.BouncedAt,
+		&i.BusinessDate,
 		&i.SessionStatus,
 		&i.Covered,
 	)
@@ -1541,10 +1587,13 @@ func (q *Queries) InsertLineModifier(ctx context.Context, arg InsertLineModifier
 
 const insertOrderRefund = `-- name: InsertOrderRefund :one
 insert into order_refunds (order_id, order_line_id, payment_method_id, amount, tip_amount, reason, refunded_by,
-                           cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by)
+                           cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by,
+                           without_register)
 values ($1, $2, $3, $4, $5,
         $6, $7, $8, $9,
-        $10, $11, $12)
+        $10, $11, $12,
+        -- Spec 110: hecha sin abrir caja; ningún turno la reclama.
+        $13)
 returning id
 `
 
@@ -1561,6 +1610,7 @@ type InsertOrderRefundParams struct {
 	BusinessDate         pgtype.Date     `json:"business_date"`
 	CardRefundFolio      *string         `json:"card_refund_folio"`
 	CardRefundCapturedBy *int64          `json:"card_refund_captured_by"`
+	WithoutRegister      bool            `json:"without_register"`
 }
 
 // Con su turno y su día (spec 031): una devolución cuenta en el turno y el día en que ocurrió, no en
@@ -1580,6 +1630,7 @@ func (q *Queries) InsertOrderRefund(ctx context.Context, arg InsertOrderRefundPa
 		arg.BusinessDate,
 		arg.CardRefundFolio,
 		arg.CardRefundCapturedBy,
+		arg.WithoutRegister,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -3174,6 +3225,17 @@ func (q *Queries) MarkOrderMerged(ctx context.Context, arg MarkOrderMergedParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const markOrderWithoutRegister = `-- name: MarkOrderWithoutRegister :exec
+update orders set without_register = true where id = $1 and register_session_id is null
+`
+
+// Un cobro sin abrir caja (spec 110) deja el pedido fuera de todo corte: ninguna apertura ni cobro
+// posterior lo reclama, aunque se haya tomado antes de encender el ajuste.
+func (q *Queries) MarkOrderWithoutRegister(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markOrderWithoutRegister, id)
+	return err
 }
 
 const moveLineStockMovements = `-- name: MoveLineStockMovements :exec

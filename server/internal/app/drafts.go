@@ -279,7 +279,7 @@ func (s *DraftsService) createAccount(ctx context.Context, q *db.Queries, cmd Cr
 	if err != nil {
 		return uuid.UUID{}, false, err
 	}
-	nombre, esquema, err := bindDraftName(ctx, q, cmd.FolioName)
+	nombre, esquema, err := bindDraftName(ctx, q, cmd.FolioName, s.orders.today(ctx))
 	if err != nil {
 		return uuid.UUID{}, false, err
 	}
@@ -370,12 +370,12 @@ func (s *DraftsService) createNewOfOrder(ctx context.Context, q *db.Queries, cmd
 // vivas, leídos aquí, dentro de la transacción. Gana el propuesto por la pantalla si está libre.
 // Si otra tableta se lo lleva en el mismo instante, el único parcial de la tabla lo rechaza con
 // 23505 y Create reintenta todo con los vivos ya actualizados.
-func bindDraftName(ctx context.Context, q *db.Queries, propuesto string) (string, db.FolioScheme, error) {
+func bindDraftName(ctx context.Context, q *db.Queries, propuesto string, day pgtype.Date) (string, db.FolioScheme, error) {
 	sessionID, err := openPrimarySessionID(ctx, q)
 	if err != nil {
 		return "", "", err
 	}
-	usados, err := usedFolioNames(ctx, q, sessionID)
+	usados, err := usedFolioNames(ctx, q, sessionID, day)
 	if err != nil {
 		return "", "", err
 	}

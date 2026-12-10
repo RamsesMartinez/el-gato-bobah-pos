@@ -60,6 +60,9 @@ type BusinessSettings struct {
 	// para que cuadre. Apagado por default: encenderlo enmienda FR-005 de la spec 003, y esa es una
 	// decisión del negocio y no un efecto de un deploy.
 	BlindCashCount bool `json:"blindCashCount"`
+	// ChargeWithoutRegister: el negocio cobra sin abrir caja (spec 110). Encendido no hay turnos ni
+	// cortes; se cambia por su propio endpoint, que revisa que no haya caja abierta.
+	ChargeWithoutRegister bool `json:"chargeWithoutRegister"`
 	// Identificación: cómo se identifica quien opera la estación y cada cuánto deja de estarlo.
 	PinOnlyUnlock    bool `json:"pinOnlyUnlock"`
 	LockAfterSeconds int  `json:"lockAfterSeconds"`
@@ -120,6 +123,7 @@ func (s *SettingsService) Get(ctx context.Context) (BusinessSettings, error) {
 		PrintKitchenTicket:     row.PrintKitchenTicket,
 		CorteDeVista:           row.CorteDeVista,
 		BlindCashCount:         row.BlindCashCount,
+		ChargeWithoutRegister:  row.ChargeWithoutRegister,
 		PinOnlyUnlock:          row.PinOnlyUnlock,
 		LockAfterSeconds:       int(row.LockAfterSeconds),
 		SessionHours:           int(row.SessionHours),

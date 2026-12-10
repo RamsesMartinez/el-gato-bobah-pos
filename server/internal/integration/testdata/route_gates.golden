@@ -298,6 +298,7 @@ PUT /api/v1/platform-prices/modifier-option admin,gerente,cajero
 PUT /api/v1/platform-prices/product admin,gerente,cajero
 PUT /api/v1/settings/cash-close admin,gerente
 PUT /api/v1/settings/cash-close/opener-clock-out admin,gerente
+PUT /api/v1/settings/charge-without-register admin,gerente
 PUT /api/v1/settings/count-limits admin,gerente
 PUT /api/v1/settings/daily-summary-emails admin,gerente
 PUT /api/v1/settings/expected-waste admin,gerente

@@ -41,3 +41,20 @@ select coalesce((select close_opener_clock_out_mode from business_settings), 'wa
 
 -- name: SetCashCloseOpenerMode :execrows
 update business_settings set close_opener_clock_out_mode = @mode, updated_at = now(), updated_by = @updated_by;
+
+-- name: GetChargeWithoutRegister :one
+-- Si la empresa cobra sin abrir caja (spec 110). Sin fila de ajustes, como el default: no.
+select coalesce((select charge_without_register from business_settings), false)::boolean as enabled;
+
+-- name: LockChargeWithoutRegister :one
+-- El mismo ajuste con candado compartido, para las transacciones que deciden con él (cobro sin turno,
+-- apertura, devolución): cambiarlo espera a que terminen, y ellas no ven uno a medio confirmar.
+select charge_without_register from business_settings for share;
+
+-- name: LockChargeWithoutRegisterForUpdate :one
+-- El candado del cambio: lo toma ANTES de mirar si hay cajas abiertas, así una apertura que corre a la
+-- vez o confirmó antes (y aquí se ve) o espera y ve el ajuste encendido.
+select charge_without_register from business_settings for update;
+
+-- name: SetChargeWithoutRegister :execrows
+update business_settings set charge_without_register = @enabled, updated_at = now(), updated_by = @updated_by;

@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
@@ -77,6 +79,51 @@ func (s *CashReportService) SetCashCloseOpenerMode(ctx context.Context, actor in
 		// La llave no es «mode»: en la bitácora esa ya nombra qué resta un producto.
 		return auditEntity(ctx, q, domain.AuditSettingsCashCloseOpenerMode, "business_settings", 0, nil, &actor,
 			map[string]any{"openerClockOutMode": before}, map[string]any{"openerClockOutMode": mode})
+	})
+}
+
+// SetChargeWithoutRegister enciende o apaga «Cobrar sin abrir caja» (spec 110).
+//
+// La fila de ajustes se toma `for update` ANTES de mirar las cajas abiertas: la apertura toma ese
+// mismo ajuste `for share` después de la caja, así que o confirmó antes y aquí se ve su turno, o
+// espera y ve el ajuste encendido. Nunca quedan los dos. Apagar no revisa nada: lo cobrado sin caja
+// ya tiene su día y se queda fuera de todo corte.
+func (s *CashReportService) SetChargeWithoutRegister(ctx context.Context, actor int64, enabled bool) error {
+	return s.store.WithTx(ctx, func(q *db.Queries) error {
+		before, err := q.LockChargeWithoutRegisterForUpdate(ctx)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			return err
+		}
+		if before == enabled {
+			return nil
+		}
+		if enabled {
+			abiertas, err := q.ListOpenSessions(ctx)
+			if err != nil {
+				return err
+			}
+			nombres := make([]string, len(abiertas))
+			for i, a := range abiertas {
+				nombres[i] = a.RegisterName
+			}
+			if err := domain.CanEnableChargeWithoutRegister(nombres); err != nil {
+				return err
+			}
+		}
+		// Sin `where`: RLS lo acota a la fila de la empresa. Cero filas es una sesión sin empresa, y la
+		// bitácora no puede decir que algo cambió.
+		n, err := q.SetChargeWithoutRegister(ctx, db.SetChargeWithoutRegisterParams{Enabled: enabled, UpdatedBy: &actor})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return domain.ErrNotFound
+		}
+		return auditEntity(ctx, q, domain.AuditSettingsChargeWithoutRegister, "business_settings", 0, nil, &actor,
+			map[string]any{"chargeWithoutRegister": before}, map[string]any{"chargeWithoutRegister": enabled})
 	})
 }
 

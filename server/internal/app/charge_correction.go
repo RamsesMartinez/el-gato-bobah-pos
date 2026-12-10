@@ -269,13 +269,9 @@ func voidPaymentForCorrection(ctx context.Context, q *db.Queries, cmd ChargeCorr
 			}
 		}
 	}
-	sessionID := int64(0)
-	if p.RegisterSessionID != nil {
-		sessionID = *p.RegisterSessionID
-	}
 	if err := q.CreateOrderPaymentVoid(ctx, db.CreateOrderPaymentVoidParams{
 		OrderID: cmd.OrderID, OriginalPaymentID: p.ID, PaymentNumber: number, PaymentMethodID: p.PaymentMethodID,
-		Amount: p.Amount, TipAmount: p.TipAmount, Reference: p.Reference, RegisterSessionID: sessionID,
+		Amount: p.Amount, TipAmount: p.TipAmount, Reference: p.Reference, RegisterSessionID: p.RegisterSessionID,
 		ReceivedBy: p.ReceivedBy, PaidAt: p.CreatedAt, ClientUuid: p.ClientUuid, Covered: []byte("[]"),
 		VoidedBy: cmd.Actor, Reason: why,
 	}); err != nil {

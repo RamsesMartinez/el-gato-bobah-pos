@@ -584,7 +584,7 @@ func (s *cashDeps) cobradoPorCajero(ctx context.Context, sessionID int64) ([]Cas
 
 // voidedPayments lista los pagos devueltos de un turno. Slice no-nil → [] en JSON.
 func (s *cashDeps) voidedPayments(ctx context.Context, sessionID int64) ([]VoidedPaymentView, error) {
-	rows, err := s.store.QC(ctx).ListSessionPaymentVoids(ctx, sessionID)
+	rows, err := s.store.QC(ctx).ListSessionPaymentVoids(ctx, &sessionID)
 	if err != nil {
 		return nil, err
 	}

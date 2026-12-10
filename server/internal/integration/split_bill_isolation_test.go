@@ -122,7 +122,7 @@ func TestSplitBillQueriesStayIsolated(t *testing.T) {
 			{"ListPaidQtyForOrders", func() bool { r, err := q.ListPaidQtyForOrders(c, []int64{ord.ID}); return err == nil && len(r) > 0 }},
 			{"GetOrderPaymentForVoid", func() bool { _, err := q.GetOrderPaymentForVoid(c, payment); return err == nil }},
 			{"GetLineMoveBatch", func() bool { _, err := q.GetLineMoveBatch(c, moveKey); return err == nil }},
-			{"ListSessionPaymentVoids", func() bool { r, err := q.ListSessionPaymentVoids(c, session); return err == nil && len(r) > 0 }},
+			{"ListSessionPaymentVoids", func() bool { r, err := q.ListSessionPaymentVoids(c, &session); return err == nil && len(r) > 0 }},
 			{"Detail con pagos", func() bool {
 				v, err := app.NewOrdersService(st2, clock).Detail(c, ord.ID)
 				return err == nil && v != nil
