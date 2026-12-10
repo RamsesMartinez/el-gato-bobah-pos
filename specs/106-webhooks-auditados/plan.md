@@ -51,8 +51,8 @@ Más un **extra** en commit propio: `make nuevo-worktree` con features de tres d
 ## Pendiente antes del release a producción (fuera de esta feature, que llega a develop)
 
 - Observar el valor real de `X-Environment` que manda Uber sandbox (api-dev con esta versión lo deja en
-  la consola y en un correo de «ambiente desconocido») y agregarlo a la lista de rechazo de producción,
-  con su test. La regla no es un control contra atacantes (R1).
+  la consola y en un correo de «ambiente desconocido») (resultado, 2026-12-10: es `production`, no se puede
+  rechazar; ver docs/mecanica/plataformas.md). La regla no es un control contra atacantes (R1).
 
 ## Technical Context
 

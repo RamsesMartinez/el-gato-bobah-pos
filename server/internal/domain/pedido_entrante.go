@@ -64,12 +64,19 @@ type detalleCrudo struct {
 }
 
 type itemCrudo struct {
-	ID               string      `json:"id"`
-	InstanceID       string      `json:"instance_id"`
-	Title            string      `json:"title"`
-	Quantity         int64       `json:"quantity"`
-	Price            priceCrudo  `json:"price"`
-	SelectedModifier []itemCrudo `json:"selected_modifier_groups_items"`
+	ID               string       `json:"id"`
+	InstanceID       string       `json:"instance_id"`
+	Title            string       `json:"title"`
+	Quantity         int64        `json:"quantity"`
+	Price            priceCrudo   `json:"price"`
+	SelectedModifier []grupoCrudo `json:"selected_modifier_groups"`
+}
+
+// grupoCrudo es un grupo de modificadores elegido. Forma de la referencia oficial de
+// GET /v2/eats/order/{id}: las opciones van en `selected_items` (que puede ser null) y cada una es
+// un item, con sus propios grupos. Leer otra llave pierde las opciones en silencio.
+type grupoCrudo struct {
+	SelectedItems []itemCrudo `json:"selected_items"`
 }
 
 type priceCrudo struct {
@@ -142,8 +149,16 @@ func leerRenglones(items []itemCrudo) []RenglonDePlataforma {
 			Nombre:         it.Title,
 			Cantidad:       decimal.NewFromInt(cantidad),
 			PrecioUnitario: deCentavos(it.Price.UnitPrice.Amount),
-			Opciones:       leerRenglones(it.SelectedModifier),
+			Opciones:       leerRenglones(opcionesDe(it.SelectedModifier)),
 		})
+	}
+	return out
+}
+
+func opcionesDe(grupos []grupoCrudo) []itemCrudo {
+	var out []itemCrudo
+	for _, g := range grupos {
+		out = append(out, g.SelectedItems...)
 	}
 	return out
 }

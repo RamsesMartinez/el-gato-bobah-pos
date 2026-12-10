@@ -242,10 +242,17 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 
   El encabezado no va firmado: la regla protege de un mal enrutamiento, no de un atacante. Que una
   tienda de prueba de Uber nunca se conecte en producción es la barrera real.
-- **Pendiente antes de subir esto a producción**: el 2026-12-09 Uber sandbox mandó un
-  `X-Environment` que no era `sandbox` y no quedó registrado. El primer aviso que llegue al ambiente
-  de pruebas con esta versión lo deja en la consola y en un correo. Ese valor se agrega a la lista de
-  rechazo de producción, con su test, antes del release a `main`.
+- **`X-Environment` no distingue ambientes en Uber** (medido el 2026-12-10): el sandbox lo manda
+  como `production`, igual que producción. Por eso no se puede agregar «ese valor» a la lista de
+  rechazo de producción: rechazaría también los avisos reales. La regla de la tabla queda como
+  aviso de mal enrutamiento y no como barrera; la barrera real sigue siendo que una tienda de
+  prueba de Uber nunca se conecta en producción.
+- **El sandbox de Uber entrega `resource_href` con el host de producción** (`api.uber.com`),
+  aunque el aviso sea suyo y venga firmado. Ahí el token del sandbox da 401; el mismo pedido en
+  `test-api.uber.com` da 200. Seguir la liga tal cual dejó un pedido real de la tienda de prueba
+  en 502 en los 11 reintentos. `ligaDeLaPlataforma` ([pedidos.go](../../server/internal/uber/pedidos.go))
+  reescribe al host configurado solo en sandbox y solo si el host es exactamente `api.uber.com` con
+  https, sin puerto ni credenciales; cualquier otro host se rechaza (SSRF). En producción no cambia.
 - **Un aviso que falla responde 5xx para que la plataforma reintente, y su cuerpo NO va al journal**
   (antes sí: el registro de peticiones vuelca los cuerpos de los 5xx, y cada reintento escribía el
   nombre del cliente de DiDi). El cuerpo vive en el registro.

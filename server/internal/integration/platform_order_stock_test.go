@@ -18,8 +18,7 @@ const detalleConExtraDoble = `{
   "payment":{"charges":{"total":{"amount":31800}}},
   "cart":{"items":[
     {"id":"taro","title":"Frappé Taro","quantity":2,"price":{"unit_price":{"amount":14900}},
-     "selected_modifier_groups_items":[
-       {"id":"perla","title":"Extra perla","quantity":1,"price":{"unit_price":{"amount":1000}}}]},
+     "selected_modifier_groups":[{"id":"g","title":"Extras","selected_items":[{"id":"perla","title":"Extra perla","quantity":1,"price":{"unit_price":{"amount":1000}}}]}]},
     {"id":"misterio","title":"Platillo sin pareja","quantity":1,"price":{"unit_price":{"amount":0}}}]}}`
 
 // ACEPTAR UN PEDIDO DE PLATAFORMA DESCUENTA EL ALMACÉN.

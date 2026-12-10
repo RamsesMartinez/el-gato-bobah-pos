@@ -30,8 +30,8 @@ después consulta `domain.ClassifyEnvironment(own, received)`:
   esté conectada en producción; por eso el correo de `EnvUnknown` lleva empresa y tienda.
 - `own` sale SOLO de `UBER_EATS_ENV`, nunca de `APP_ENV` (api-dev corre con `APP_ENV=production`). Con
   `UBER_EATS_ENV` vacío la puerta de Uber responde 404, como DiDi apagado.
-- **Antes de subir a producción** se observa en api-dev el valor real que manda sandbox y se agrega a la
-  lista de rechazo de producción, con su test. Esta feature llega solo a develop.
+- **Antes de subir a producción** se observó en api-dev el valor real que manda sandbox: es
+  `production`, así que no hay valor que rechazar (ver docs/mecanica/plataformas.md). Esta feature llega solo a develop.
 
 **Alternatives considered**:
 - *Rechazar lo desconocido con 5xx para que Uber reintente mientras alguien mira*: el pedido vence a

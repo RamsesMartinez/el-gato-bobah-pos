@@ -37,9 +37,12 @@ const detalleDePrueba = `{
   "cart": {"items": [
     {"id": "crepa-nutella", "title": "Crepa de Nutella", "quantity": 2,
      "price": {"unit_price": {"amount": 12900}},
-     "selected_modifier_groups_items": [
-       {"id": "extra-fresa", "title": "Extra fresa", "quantity": 1,
-        "price": {"unit_price": {"amount": 2000}}}
+     "selected_modifier_groups": [
+       {"id": "grupo-extras", "title": "Extras", "selected_items": [
+         {"id": "extra-fresa", "title": "Extra fresa", "quantity": 1,
+          "price": {"unit_price": {"amount": 2000}}}
+       ], "removed_items": null},
+       {"id": "grupo-vacio", "title": "Salsa", "selected_items": null}
      ]},
     {"id": "cafe", "title": "Café americano", "quantity": 1,
      "price": {"unit_price": {"amount": 4500}}}
@@ -122,5 +125,54 @@ func TestLeerPedidoDePlataformaBordes(t *testing.T) {
 				t.Fatalf("no debía fallar: %v", err)
 			}
 		})
+	}
+}
+
+// EL DETALLE REAL DEL SANDBOX DE UBER (anonimizado), con el tipo DELIVERY_BY_UBER, un renglón y
+// `selected_modifier_groups: null`. Fija que la forma que sí entrega la plataforma se lee, y no la
+// que habíamos supuesto.
+func TestLeerPedidoDePlataformaConElDetalleRealDelSandbox(t *testing.T) {
+	crudo, err := os.ReadFile("testdata/uber_sandbox_order.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := LeerPedidoDePlataforma(crudo)
+	if err != nil {
+		t.Fatalf("el detalle real no se pudo leer: %v", err)
+	}
+	if p.ID != "00000000-0000-4000-8000-000000000001" || p.FolioCorto != "A1B2C" {
+		t.Fatalf("identificadores mal leídos: %+v", p)
+	}
+	if p.TipoDeServicio != "domicilio" {
+		t.Fatalf("tipo = %q, DELIVERY_BY_UBER es a domicilio", p.TipoDeServicio)
+	}
+	if p.Total.String() != "1" {
+		t.Fatalf("total = %s, se esperaba 1 (100 centavos)", p.Total)
+	}
+	if len(p.Renglones) != 1 || p.Renglones[0].Nombre != "Best Burger" || len(p.Renglones[0].Opciones) != 0 {
+		t.Fatalf("renglones mal leídos: %+v", p.Renglones)
+	}
+}
+
+// LOS MODIFICADORES SE PIERDEN EN SILENCIO SI SE LEE LA LLAVE EQUIVOCADA: el pedido entra, cobra bien
+// y la cocina no ve la opción. Uber los entrega en cart.items[].selected_modifier_groups[].selected_items
+// (referencia oficial del GET /v2/eats/order/{id}); anidados, dentro del item elegido.
+func TestLosModificadoresSeLeenDeSelectedModifierGroups(t *testing.T) {
+	crudo := `{"id":"p","cart":{"items":[{"id":"a","title":"Burger","quantity":1,
+	  "price":{"unit_price":{"amount":10000}},
+	  "selected_modifier_groups":[{"id":"g","title":"Extras","selected_items":[
+	    {"id":"queso","title":"Queso","quantity":2,"price":{"unit_price":{"amount":1500}},
+	     "selected_modifier_groups":[{"id":"g2","title":"Tipo","selected_items":[
+	       {"id":"manchego","title":"Manchego","quantity":1,"price":{"unit_price":{"amount":0}}}]}]}]}]}]}}`
+	p, err := LeerPedidoDePlataforma([]byte(crudo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := p.Renglones[0].Opciones
+	if len(ops) != 1 || ops[0].Nombre != "Queso" || ops[0].Cantidad.String() != "2" || ops[0].PrecioUnitario.String() != "15" {
+		t.Fatalf("la opción no se leyó de selected_modifier_groups: %+v", ops)
+	}
+	if len(ops[0].Opciones) != 1 || ops[0].Opciones[0].Nombre != "Manchego" {
+		t.Fatalf("la opción anidada se perdió: %+v", ops[0].Opciones)
 	}
 }

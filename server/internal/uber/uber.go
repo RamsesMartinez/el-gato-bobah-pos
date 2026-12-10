@@ -22,6 +22,8 @@ const (
 	authProd    = "https://auth.uber.com"
 	apiSandbox  = "https://test-api.uber.com"
 	apiProd     = "https://api.uber.com"
+	// hostDeProduccion es el host que el sandbox escribe en las ligas de sus avisos.
+	hostDeProduccion = "api.uber.com"
 )
 
 // tiempoDeLectura acota cuánto puede tardar una lectura de menú. El menú real pesa 211 KB sin
