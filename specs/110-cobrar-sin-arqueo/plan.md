@@ -21,6 +21,10 @@ ajuste de la empresa manda sobre la columna mientras está encendido.
 - `alter table order_payment_voids alter column register_session_id drop not null` (devolver el
   pago mal cobrado sin turno, FR-009). La API anterior nunca selecciona esa columna (solo la usa en
   `where` e `insert`), así que un nulo no le rompe ningún scan.
+- `orders.without_register` y `order_refunds.without_register` (`boolean not null default false`): la
+  marca de «hecho sin abrir caja, no entra a ningún corte». Sin ella, un turno nulo significa a la vez
+  «espera al turno que se abra» (108, 031) y «nunca», y al apagar el ajuste la primera apertura
+  reclamaría semanas de pedidos y devoluciones (revisión de arquitectura, hallazgos 1, 2 y 5).
 
 ## Technical Context
 
@@ -37,8 +41,9 @@ ajuste de la empresa manda sobre la columna mientras está encendido.
 
 **Project Type**: web-service + SPA
 
-**Performance Goals**: un cobro sin turno agrega una lectura `for share` de la fila de ajustes de su
-empresa (una fila); nada más en el camino con caja
+**Performance Goals**: un cobro sin turno toma la fila de ajustes de su empresa `for share`: espera un
+instante detrás de cualquier guardado de ajustes que corra a la vez (sin ciclo). El camino con caja
+no cambia
 
 **Constraints**: la API anterior convive con la nueva durante la subida; el ajuste nace apagado
 
@@ -56,7 +61,7 @@ empresa (una fila); nada más en el camino con caja
 | V. Seguridad | El endpoint nuevo cuelga de `RequirePermission(PermCashConfigure)`; nada se decide por rol. El front decide mostrar el interruptor con `can('cash.configure')`, solo como espejo. |
 | VI. YAGNI | Sin «cierre del día» ni resumen por correo sin caja; sin ajuste por sucursal; sin tocar `counts_cash`. |
 | VII. Idioma | Identificadores en inglés (`charge_without_register`, `chargeWithoutRegister`); textos en español. |
-| VIII. Puertas | ¿Se puede agregar después al mismo costo? Sí: el pago sin turno guarda día, método, propina, terminal y quién cobró, los mismos hechos que uno con turno. «Más de una caja vendiendo a la vez» no se cierra más: el cobro sin turno solo usa una caja para resolver la terminal (la principal de la sucursal, como hoy). |
+| VIII. Puertas | ¿Se puede agregar después al mismo costo? Sí, salvo un matiz: el pago sin turno guarda día, método, propina, terminal y quién cobró, pero no de qué caja salió (eso lo daba el turno). Con una caja que vende por sucursal (la regla de hoy, `GetOpenPrimarySession`) se deduce de la sucursal del pedido; si un día venden varias cajas sin turno, ese hecho faltaría, igual que hoy falta qué tableta capturó (`opened_by` compartido). La marca `without_register` es el hecho que sí se guarda hoy porque después no se reconstruye. El ajuste por sucursal se agrega después con una columna y relleno desde el de la empresa. |
 | Tableta | Interruptor de 44 px (`Interruptor` de la misma página), confirmación con `ConfirmSheet`, aviso de Caja con componentes comunes; sin `<select>`. |
 | Permisos, no roles | `cash.configure` en servidor y `can()` en el front. |
 
@@ -102,11 +107,14 @@ Resultado: pasa sin excepciones.
 8. **Estado de caja** (`EstadoDeCaja`, `GET /cash-status`): agrega `chargeWithoutRegister`.
 9. **Nombres sin turno** (`usedFolioNames`): con el ajuste encendido, `FolioNamesUsedOnBusinessDay`
    (pedidos sin turno de la sucursal del día de negocio de hoy). Apagado, el periodo de la 108.
-10. **Reclamo al abrir** (`ListOrphanCounterOrders`): agrega `and not exists (select 1 from
-    order_payments p where p.order_id = o.id)`. Un pedido con un cobro ya tiene su dinero fuera de
-    corte; meterlo al turno pondría en el corte una venta sin su dinero (FR-012). La red del cobro
-    (`ClaimCounterOrder`) no cambia: un pedido a medio cobrar entra al turno donde se cobra lo que
-    falta, como decidió la 108.
+10. **La marca `without_register`**: la llevan el pedido creado sin turno con el ajuste encendido
+    (mostrador y plataforma, `takenWithoutRegister`), el que sale de él al pasar productos, todo pedido
+    que se cobra sin turno (`MarkOrderWithoutRegister`, también si se tomó antes de encender) y la
+    devolución hecha sin turno con el ajuste. La filtran `ListOrphanCounterOrders`, `ClaimCounterOrder`,
+    `ListOrphanPlatformOrders`, `FolioNamesUsedWithoutShift` y `ClaimOrphanRefunds`: lo hecho sin caja
+    no entra nunca a un corte (FR-012). Un pedido a medio cobrar sin caja y terminado de cobrar con caja
+    se queda fuera de las ventas del turno; su segundo pago sí entra al corte, que es donde está ese
+    dinero (decisión del hallazgo 5).
 11. **Entregados** (`desdeCuandoSeVenLosEntregados`): con el ajuste encendido, medianoche.
 12. **Resumen diario, propinas por turno, fondo fijo, movimientos de caja**: sin cambios; necesitan
     turno y con el ajuste no lo hay (spec, *Decisiones*).
@@ -117,13 +125,23 @@ Resultado: pasa sin excepciones.
    sube antes que la API).
 2. `cajaCerrada.tsx`: `AvisoDeCajaCerrada` no se pinta y `useCobrarConCaja` cobra directo cuando
    `chargeWithoutRegister`.
-3. **Ajustes › Caja**: interruptor «Cobrar sin abrir caja», solo con `can('cash.configure')`.
-   Encender pide confirmación (`ConfirmSheet`) con lo que deja de existir; apagar no. El 409
-   `CASH_SESSION_OPEN` se muestra con el nombre de la caja. Disposición: la elegida en *Pantallas y
-   maquetas*.
-4. **Caja** (`/caja`, `turno.tsx`): con el ajuste encendido, en vez de «No hay cajas configuradas»,
-   el aviso de que el negocio cobra sin abrir caja con su enlace a Ajustes; el histórico sigue en su
-   pestaña. Disposición: la elegida en *Pantallas y maquetas*.
+3. **Ajustes › Caja** (maqueta A): primera tarjeta de la sección, un renglón con el `Interruptor` de
+   la página, «Cobrar sin abrir caja», solo con `can('cash.configure')`. Encender abre `ConfirmSheet`
+   (botón «Volver» por omisión, `confirmLabel="Cobrar sin abrir caja"`, sin `destructive`) con lo que
+   deja de existir: cortes y diferencias, resumen por correo, reparto de propinas desde la caja, y que
+   un cobro mal hecho solo se devuelve el mismo día. Apagar no pregunta. Encendido, «Contar sin ver lo
+   esperado» se queda igual (sin atenuar) y agrega «No aplica mientras se cobre sin abrir caja.». El
+   409 `CASH_SESSION_OPEN` se muestra en la tarjeta (estado local: se limpia al reintentar o al
+   cambiar `['cash']`) con el nombre de la caja, y «Ir a la caja» solo con `can('cash.operate')`. El
+   resumen de la sección en el índice nombra el ajuste. Se mide a 1024×600 con el front real que el
+   aviso no empuje el interruptor (revisión de arquitectura, tableta 1–6).
+4. **Caja** (maqueta A; `/caja`, `turno.tsx`): con `chargeWithoutRegister` de `GET /cash-status` (una
+   sola fuente; ausente = como hoy), la pestaña «Cajas» pinta, en vez de «No hay cajas configuradas»,
+   «Tu negocio cobra sin abrir caja» con «Ir a Ventas» y «Cambiar el ajuste», que lleva a
+   `/caja/administrar`, y se pinta solo con `can('cash.configure')`. El interruptor es un componente
+   (`CobrarSinAbrirCaja`) que se pinta en Ajustes del negocio › Caja y también en Caja › Administrar
+   con `cash.configure`: así el enlace nunca lleva a una pantalla que el rol no puede abrir. Histórico y Administrar sin
+   cambios.
 5. `mensajes`: textos de `CHARGES_WITHOUT_REGISTER` y `CASH_SESSION_OPEN`.
 
 ### Formas de fallar (constitución IV) y su test
@@ -152,6 +170,14 @@ Resultado: pasa sin excepciones.
 | Front: franja y aviso | Ocultos con el ajuste | vitest de `cajaCerrada` |
 | Front: confirmación al encender | Solo al encender | vitest de `BusinessSettingsPage` |
 
+### Revisión de arquitectura (2026-12-10)
+
+- db-architect: marca `without_register` (hallazgos 1, 2, 5), `charge_correction.go` pasa el turno
+  nulo tal cual en vez de 0 (3), `SetChargeWithoutRegister` falla si no afecta filas y el candado sin
+  fila es «no encontrado» (4), espera de los cobros sin turno detrás de un guardado de ajustes (6).
+- tablet-ui-reviewer: enlaces solo a pantallas que el rol abre, sin atenuar «Contar sin ver», el límite
+  del mismo día en la confirmación, «Volver» por omisión, resumen de la sección, aviso que se limpia.
+
 ### Rollback
 
 Primero apagar el ajuste en toda empresa que lo tenga encendido (la API anterior no cobra sin turno:
@@ -167,8 +193,8 @@ aviso (se quita, no cambia su disposición).
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Ajustes › Caja: «Cobrar sin abrir caja» | [maquetas](https://claude.ai/artifact/7qpfXrSYmrT2xQEsZ8ERjJ) | pendiente del dueño | — |
-| Caja con el ajuste encendido | [maquetas](https://claude.ai/artifact/CCuzoa4wBVDn4Kg3WeVkWp) | pendiente del dueño | — |
+| Ajustes › Caja: «Cobrar sin abrir caja» | [maquetas](https://claude.ai/artifact/7qpfXrSYmrT2xQEsZ8ERjJ) | A | Interruptor como «Contar sin ver lo esperado», con hoja de confirmación al encender (dueño, 2026-12-10) |
+| Caja con el ajuste encendido | [maquetas](https://claude.ai/artifact/CCuzoa4wBVDn4Kg3WeVkWp) | A | Mismas pestañas; «Cajas» explica que no hay caja que abrir y lleva a Ventas o al ajuste (dueño, 2026-12-10) |
 
 ## Project Structure
 
