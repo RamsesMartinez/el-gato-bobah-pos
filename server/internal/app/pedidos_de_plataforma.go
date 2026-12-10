@@ -329,7 +329,10 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 		return r, err
 	}
 	r.PedidoNuevo, r.Cambio = efecto.nuevo, efecto.nuevo || efecto.cancelado
-	r.CancelledOrderID, r.CancelledOrder = efecto.cancelled.ID, efecto.cancelled
+	r.CancelledOrder = efecto.cancelled
+	if !efecto.cancelled.NotApplied {
+		r.CancelledOrderID = efecto.cancelled.ID
+	}
 	return r, nil
 }
 
@@ -895,7 +898,7 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 		for _, p := range payments {
 			// Solo montos positivos. Un pedido de $0 (un regalo, un 2x1) no tiene cobro que registrar:
 			// el pago en cero lo rechaza el check de order_payments, y el Aceptar respondía 500 para
-			// siempre (defecto 15 de las pruebas con Uber del 2026-12-10). Nace saldado igual.
+			// siempre (pruebas con Uber del 2026-12-10). Nace saldado igual.
 			if !p.monto.IsPositive() {
 				continue
 			}
@@ -939,7 +942,7 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 				return err
 			}
 		}
-		// LA PLATAFORMA SE ENTERA AL FINAL, DENTRO DE LA TRANSACCIÓN (defecto 15). Se le confirmaba
+		// LA PLATAFORMA SE ENTERA AL FINAL, DENTRO DE LA TRANSACCIÓN. Se le confirmaba
 		// antes de registrar: si el registro fallaba, allá quedaba aceptado, el cliente esperaba su
 		// comida y ninguna tableta lo tenía. Así, lo que el POS no pudo registrar nunca se confirma,
 		// y si la plataforma no confirma, la transacción se deshace entera.

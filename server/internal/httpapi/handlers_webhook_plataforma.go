@@ -278,8 +278,11 @@ func publishPlatformCancellation(b *realtime.Broker, company int64, c app.Cancel
 	if c.ID == 0 {
 		return
 	}
-	b.Publish(company, realtime.Event{Type: "order.updated", Data: map[string]any{"id": c.ID}})
+	if !c.NotApplied {
+		b.Publish(company, realtime.Event{Type: "order.updated", Data: map[string]any{"id": c.ID}})
+	}
+	// `applied: false`: el POS no lo pudo cancelar solo y la tableta pide hacerlo desde su tarjeta.
 	b.Publish(company, realtime.Event{Type: "platform.order.cancelled", Data: map[string]any{
-		"id": c.ID, "platform": c.Platform, "displayId": c.DisplayID,
+		"id": c.ID, "platform": c.Platform, "displayId": c.DisplayID, "applied": !c.NotApplied,
 	}})
 }

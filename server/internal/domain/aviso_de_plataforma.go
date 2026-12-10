@@ -27,7 +27,7 @@ var (
 	ErrIncomingCancelledByPlatform = fmt.Errorf("%w: la plataforma ya lo canceló", ErrPedidoYaDecidido)
 	// ErrPlatformDidNotConfirm: la plataforma no confirmó la decisión. Envuelve ErrConflict; la
 	// tableta lo distingue de un fallo del propio POS para no culpar a la plataforma de lo que no
-	// hizo (defecto 16 de las pruebas con Uber del 2026-12-10).
+	// hizo (pruebas con Uber del 2026-12-10).
 	ErrPlatformDidNotConfirm = fmt.Errorf("%w: la plataforma no confirmó", ErrConflict)
 	// ErrAmbienteEquivocado: procesar un aviso de producción contra el ambiente de pruebas, o al
 	// revés, mezclaría un pedido real con datos de prueba.

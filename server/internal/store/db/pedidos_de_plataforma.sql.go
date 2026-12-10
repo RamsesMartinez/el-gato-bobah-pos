@@ -713,7 +713,7 @@ const listPlatformOrdersNotDelivered = `-- name: ListPlatformOrdersNotDelivered 
 select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.customer_name, o.total, o.placed_at, o.deny_reason,
        (case
-          when o.state = 'pendiente' then 'expired'
+          when o.state in ('pendiente', 'expirado') then 'expired'
           when o.state = 'rechazado' then 'rejected'
           when o.state = 'cancelado' then 'cancelled'
           else 'cancelled_after_accept'
@@ -725,7 +725,8 @@ select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display
   join delivery_platforms p on p.id = c.delivery_platform_id
   left join orders ord on ord.id = o.order_id
  where o.placed_at is not null
-   and (o.state in ('rechazado', 'cancelado')
+   -- ` + "`" + `expirado` + "`" + ` existe en el enum y hoy nada lo escribe; si algo lo escribe, sigue saliendo aquí.
+   and (o.state in ('rechazado', 'cancelado', 'expirado')
         or (o.state = 'pendiente' and o.decide_before <= $1::timestamptz)
         or (o.state = 'aceptado' and ord.status = 'cancelada'))
    and coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at) >= $2::timestamptz

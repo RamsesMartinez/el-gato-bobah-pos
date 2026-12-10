@@ -14,7 +14,10 @@ export interface AvisoDeFallo {
  */
 export function avisoDeDecisionFallida(e: unknown, accion: 'aceptar' | 'rechazar', plataforma: string): AvisoDeFallo {
   const verbo = accion === 'aceptar' ? 'aceptar' : 'rechazar';
-  if (!(e instanceof ApiError)) {
+  // La red o el proxy sin respuesta de la API (el cliente envuelve la caída de `fetch` como
+  // NETWORK; un 502-504 sin cuerpo llega como ERROR): pudo quedar y perderse la respuesta.
+  const sinRespuesta = !(e instanceof ApiError) || e.code === 'NETWORK' || (e.status >= 502 && e.code === 'ERROR');
+  if (sinRespuesta) {
     // Sin respuesta del servidor no se sabe: pudo quedar y perderse la respuesta.
     return accion === 'aceptar'
       ? { title: 'No se supo si quedó aceptado', description: 'Si aparece en «En preparación», imprime su comanda desde su tarjeta.', type: 'warning' }
@@ -24,9 +27,9 @@ export function avisoDeDecisionFallida(e: unknown, accion: 'aceptar' | 'rechazar
     case 'ALREADY_DECIDED':
       return { title: 'Otra tableta ya lo atendió', type: 'info' };
     case 'INCOMING_EXPIRED':
-      return { title: 'Ese pedido venció', description: `${plataforma} ya lo canceló. Queda en Pedidos › Cerrados.`, type: 'warning' };
+      return { title: 'Ese pedido venció', description: `${plataforma} ya lo canceló.`, type: 'warning' };
     case 'INCOMING_CANCELLED':
-      return { title: `${plataforma} canceló ese pedido`, description: 'Queda en Pedidos › Cerrados.', type: 'info' };
+      return { title: `${plataforma} canceló ese pedido`, type: 'info' };
     case 'PLATFORM_DID_NOT_CONFIRM':
       return { title: `No se pudo ${verbo}`, description: `${plataforma} no lo confirmó. Inténtalo otra vez o atiéndelo en su aplicación.`, type: 'error' };
     default:
@@ -44,7 +47,7 @@ export function avisoDeDecisionFallida(e: unknown, accion: 'aceptar' | 'rechazar
  * ilegible no avisa nada: el tablero se refresca igual por `order.updated`.
  */
 export function avisoDeCancelacionDeLaPlataforma(crudo: unknown): (AvisoDeFallo & { id: number }) | null {
-  type Datos = { id?: unknown; platform?: unknown; displayId?: unknown };
+  type Datos = { id?: unknown; platform?: unknown; displayId?: unknown; applied?: unknown };
   let d: Datos;
   try {
     // El canal manda el evento entero: `{"type": …, "data": {…}}`.
@@ -56,10 +59,19 @@ export function avisoDeCancelacionDeLaPlataforma(crudo: unknown): (AvisoDeFallo 
   if (!d || typeof d.id !== 'number') return null;
   const plataforma = typeof d.platform === 'string' && d.platform ? d.platform : 'La plataforma';
   const folio = typeof d.displayId === 'string' && d.displayId ? ` ${d.displayId}` : '';
+  // `applied: false`: ya estaba entregado o con entregas, y el POS no lo canceló solo.
+  if (d.applied === false) {
+    return {
+      id: d.id,
+      title: `${plataforma} canceló el pedido${folio}`,
+      description: 'No se pudo anular solo porque ya se entregó algo. Revísalo en su tarjeta.',
+      type: 'error',
+    };
+  }
   return {
     id: d.id,
     title: `${plataforma} canceló el pedido${folio}`,
-    description: 'Ya no se prepara ni se cobra. Queda en Pedidos › Cerrados.',
+    description: 'Ya no se prepara ni se cobra.',
     type: 'warning',
   };
 }

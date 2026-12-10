@@ -270,7 +270,7 @@ export function OrdersBoardPage() {
                 )}
               </Tabs.Trigger>
               <Tabs.Trigger value="cerrados" minH={TAP}>
-                Cerrados <Badge borderRadius="full" px={2}>{entregadas.length}</Badge>
+                Cerrados <Badge borderRadius="full" px={2}>{entregadas.length + (noEntregados?.length ?? 0)}</Badge>
               </Tabs.Trigger>
             </Tabs.List>
           </Tabs.Root>

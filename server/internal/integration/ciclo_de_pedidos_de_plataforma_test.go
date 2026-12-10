@@ -135,8 +135,18 @@ func TestUberCancelsAnAcceptedOrderAndItIsNoLongerASale(t *testing.T) {
 
 	// La plataforma reintenta lo que no se confirma, y a veces lo que sí: el segundo aviso no
 	// devuelve el dinero dos veces ni falla.
-	if r2 := e.cancelar(t, "evt-ca-2", "CA-1"); r2.CancelledOrderID != 0 {
-		t.Fatalf("el segundo aviso volvió a cancelar el pedido %d", r2.CancelledOrderID)
+	if r2 := e.cancelar(t, "evt-ca-2", "CA-1"); r2.CancelledOrderID != 0 || r2.CancelledOrder.ID != 0 {
+		t.Fatalf("el segundo aviso volvió a cancelar o a avisar el pedido: %+v", r2)
+	}
+	// La bitácora nombra a la plataforma como autora: quien aceptó el pedido no lo canceló.
+	var actorKind, actorLabel string
+	if err := e.owner.Pool.QueryRow(context.Background(), `
+		select actor_kind::text, coalesce(actor_label, '') from audit_events
+		 where order_id = $1 and action = 'order.cancelled'`, aceptado.ID).Scan(&actorKind, &actorLabel); err != nil {
+		t.Fatal(err)
+	}
+	if actorKind != "platform" || actorLabel != "Uber Eats" {
+		t.Fatalf("la bitácora atribuye la cancelación a %s %q; la hizo la plataforma", actorKind, actorLabel)
 	}
 	var devoluciones int
 	if err := e.owner.Pool.QueryRow(context.Background(),
@@ -233,7 +243,7 @@ func TestPlatformOrdersNotDeliveredAreIsolatedInTheThreeCases(t *testing.T) {
 	})
 }
 
-// UN PEDIDO DE $0 SE ACEPTA (defecto 15): un regalo, un 2x1 o un producto gratis en el menú de la
+// UN PEDIDO DE $0 SE ACEPTA: un regalo, un 2x1 o un producto gratis en el menú de la
 // plataforma. El pago automático iba con monto 0, el check de order_payments lo rechazaba y el
 // Aceptar respondía 500 para siempre. Sin dinero no hay cobro que registrar: el pedido nace saldado.
 func TestAZeroTotalPlatformOrderIsAcceptedWithoutAZeroPayment(t *testing.T) {
@@ -263,7 +273,7 @@ func TestAZeroTotalPlatformOrderIsAcceptedWithoutAZeroPayment(t *testing.T) {
 	}
 }
 
-// NO SE LE CONFIRMA A LA PLATAFORMA LO QUE EL POS NO PUDO REGISTRAR (defecto 15). Se confirmaba
+// NO SE LE CONFIRMA A LA PLATAFORMA LO QUE EL POS NO PUDO REGISTRAR. Se confirmaba
 // primero y se registraba después: si lo segundo fallaba, la plataforma tenía el pedido aceptado,
 // el cliente esperaba su comida y ninguna tableta lo tenía en cocina.
 func TestThePlatformIsNotToldAboutAnOrderThePOSCouldNotRecord(t *testing.T) {
@@ -323,5 +333,66 @@ func TestPlatformOrdersNotDeliveredIsAnEmptyArrayNotNull(t *testing.T) {
 	w := do(t, r, http.MethodGet, "/api/v1/orders/platform-not-delivered", tok, nil, "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"items":[]`) {
 		t.Fatalf("→ %d %s; quería 200 con items: []", w.Code, w.Body.String())
+	}
+}
+
+// YA ENTREGADO, NO SE CANCELA SOLO, PERO SE AVISA. La comida ya salió: cancelarlo repondría
+// inventario que no volvió. Se queda como está y la tableta avisa que la plataforma lo canceló, en
+// vez de que el aviso se pierda en el log.
+func TestAPlatformCancellationThePOSCannotApplyIsReported(t *testing.T) {
+	t.Parallel()
+	e := nuevoCiclo(t, "entregado", fixedNow)
+	ctx := e.tenant(t)
+	id := pendienteDirecto(t, e.owner, e.empresa, e.conexion, "EN-1", fixedNow.Add(5*time.Minute))
+	aceptado, err := e.svc.Aceptar(ctx, id, e.usuario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// El entrante sembrado no trae renglones: se marca entregado directo, como quedaría al entregarlo.
+	if _, err := e.owner.Pool.Exec(context.Background(),
+		`update orders set status = 'entregada', completed_at = now() where id = $1`, aceptado.ID); err != nil {
+		t.Fatalf("entregar: %v", err)
+	}
+	r := e.cancelar(t, "evt-en-1", "EN-1")
+	if r.CancelledOrderID != 0 || !r.CancelledOrder.NotApplied || r.CancelledOrder.ID != aceptado.ID {
+		t.Fatalf("la cancelación de un entregado dio %+v: quería avisar sin cancelarlo", r)
+	}
+	var status string
+	if err := e.owner.Pool.QueryRow(context.Background(), `select status::text from orders where id = $1`, aceptado.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "entregada" {
+		t.Fatalf("el entregado quedó %s", status)
+	}
+}
+
+// UN AVISO DE CANCELACIÓN SIN LA FIRMA DE LA TIENDA NO TOCA NADA. Antes un aviso así a lo sumo
+// apagaba un pendiente; ahora uno válido cancela un pedido aceptado con devolución, así que la
+// barrera importa más: con la llave de otra tienda, el pedido sigue abierto y sin devoluciones.
+func TestAnUnsignedCancellationDoesNotCancelAnAcceptedOrder(t *testing.T) {
+	t.Parallel()
+	e := nuevoCiclo(t, "firma", fixedNow)
+	ctx := e.tenant(t)
+	id := pendienteDirecto(t, e.owner, e.empresa, e.conexion, "FI-1", fixedNow.Add(5*time.Minute))
+	aceptado, err := e.svc.Aceptar(ctx, id, e.usuario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cuerpo := avisoDeCancelacion("evt-fi-1", e.tienda, "FI-1")
+	_, err = e.svc.RecibirAviso(context.Background(), "Uber Eats", app.AvisoEntrante{
+		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, "otra-llave-que-no-es-la-de-la-tienda"), Ambiente: "sandbox",
+	})
+	if !errors.Is(err, domain.ErrFirmaInvalida) {
+		t.Fatalf("un aviso mal firmado dio %v; quería ErrFirmaInvalida", err)
+	}
+	var status string
+	var devoluciones int
+	if err := e.owner.Pool.QueryRow(context.Background(), `
+		select o.status::text, (select count(*) from order_refunds r where r.order_id = o.id)
+		  from orders o where o.id = $1`, aceptado.ID).Scan(&status, &devoluciones); err != nil {
+		t.Fatal(err)
+	}
+	if status != "abierta" || devoluciones != 0 {
+		t.Fatalf("un aviso sin firma dejó el pedido %s con %d devoluciones", status, devoluciones)
 	}
 }

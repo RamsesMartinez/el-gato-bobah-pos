@@ -38,9 +38,10 @@ export function NoEntregados({ pedidos, zona }: { pedidos: PlatformOrderNotDeliv
               <Box minW={0}>
                 <Text fontWeight="700" lineHeight="1.2" lineClamp={1}>{p.platform} · {p.displayId}</Text>
                 <Text fontSize="xs" color="fg.muted" lineClamp={1}>
-                  {p.reason ? `${p.reason} · ` : ''}
-                  {p.customerName ? `${p.customerName} · ` : ''}
                   {diaCortoYHora(p.closedAt, zona)}
+                  {p.customerName ? ` · ${p.customerName}` : ''}
+                  {/* El motivo que repite la etiqueta («Cancelado en Uber Eats») no se dice dos veces. */}
+                  {p.reason && p.reason !== `Cancelado en ${p.platform}` ? ` · ${p.reason}` : ''}
                 </Text>
               </Box>
               <HStack gap={2} flexShrink={0}>

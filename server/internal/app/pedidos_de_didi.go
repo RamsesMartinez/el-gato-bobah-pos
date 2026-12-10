@@ -120,7 +120,10 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	case domain.DiDiOrderCancel:
 		var cancelled CancelledPlatformOrder
 		out.Changed, cancelled, failKind, err = s.cancelPlatformOrder(ctx, connID, domain.DiDiPlatformName, notice.OrderID, DiDiCancelledReason)
-		out.CancelledOrderID, out.CancelledOrder = cancelled.ID, cancelled
+		out.CancelledOrder = cancelled
+		if !cancelled.NotApplied {
+			out.CancelledOrderID = cancelled.ID
+		}
 	default:
 		// Solicitudes de cancelación o reembolso, pedido terminado, reparto y lo que DiDi agregue:
 		// se guardan crudas y se confirman. No confirmarlas haría que DiDi las reintente.
@@ -224,15 +227,21 @@ func (s *PedidosDePlataformaService) cancelPlatformOrder(ctx context.Context, co
 	} else if actor, err = s.configuredActor(ctx, platform); err != nil {
 		return false, CancelledPlatformOrder{}, domain.FalloSinCredenciales, err
 	}
-	err = s.cancelOrder(ctx, CancelacionCmd{OrderID: *ent.OrderID, Motivo: reason, ActorID: actor, Devolver: true})
+	err = s.cancelOrder(ctx, CancelacionCmd{OrderID: *ent.OrderID, Motivo: reason, ActorID: actor, Devolver: true, Platform: platform})
 	switch {
 	case err == nil:
 		return true, CancelledPlatformOrder{ID: *ent.OrderID, Platform: platform, DisplayID: ent.DisplayID}, "", nil
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrValidation):
 		// Determinista: entregado, con entregas, efectivo sin caja, ya cancelado. Reintentar no lo
 		// cambia; queda en el log para quien administra.
+		// Ya cancelado (un reintento del mismo aviso, o alguien lo canceló a mano): nada que avisar.
+		if o, gerr := q.GetOrder(ctx, *ent.OrderID); gerr == nil && o.Status == db.OrderStatusCancelada {
+			return false, CancelledPlatformOrder{}, "", nil
+		}
+		// Queda el log y la tableta avisa que hay que cancelarlo a mano: sin el aviso, el pedido
+		// seguiría en cocina y se cobraría al entregarlo, que es justo lo que esto viene a evitar.
 		slog.WarnContext(ctx, "platform_cancel_not_applied", "platform", platform, "order_id", *ent.OrderID, "reason", err.Error())
-		return false, CancelledPlatformOrder{}, "", nil
+		return false, CancelledPlatformOrder{ID: *ent.OrderID, Platform: platform, DisplayID: ent.DisplayID, NotApplied: true}, "", nil
 	default:
 		return false, CancelledPlatformOrder{}, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido del POS: %w", err)
 	}
@@ -244,6 +253,8 @@ type CancelledPlatformOrder struct {
 	ID        int64
 	Platform  string
 	DisplayID string
+	// NotApplied: el POS no lo pudo cancelar solo (entregado, con entregas): alguien tiene que verlo.
+	NotApplied bool
 }
 
 // configuredActor es quien capturó las credenciales de la plataforma: responde por lo que se
