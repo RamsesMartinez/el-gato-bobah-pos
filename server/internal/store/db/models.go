@@ -1070,6 +1070,9 @@ type BusinessSetting struct {
 	ExpectedWasteDeducts      bool               `json:"expected_waste_deducts"`
 	CloseOpenerClockOutMode   string             `json:"close_opener_clock_out_mode"`
 	ChargeWithoutRegister     bool               `json:"charge_without_register"`
+	IncomingSound             string             `json:"incoming_sound"`
+	IncomingSoundEveryS       int16              `json:"incoming_sound_every_s"`
+	IncomingSoundVolume       int16              `json:"incoming_sound_volume"`
 }
 
 type CandidatasDelAviso struct {
@@ -1238,6 +1241,7 @@ type DeliveryPlatform struct {
 	Name           string          `json:"name"`
 	IsActive       bool            `json:"is_active"`
 	PriceMarkupPct decimal.Decimal `json:"price_markup_pct"`
+	IncomingSound  *string         `json:"incoming_sound"`
 }
 
 type Expense struct {

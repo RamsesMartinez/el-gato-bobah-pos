@@ -58,6 +58,8 @@ type IncomingOrder struct {
 	Total         decimal.Decimal `json:"total"`
 	PlacedAt      *time.Time      `json:"placedAt"`
 	DecideBefore  *time.Time      `json:"decideBefore"`
+	// Sound es el sonido propio de su plataforma (spec 112); se omite cuando suena el base.
+	Sound *string `json:"sound,omitempty"`
 	// Lines nunca es nil: un slice nil sale como `null` y la pantalla hace `.map()` al pintar.
 	Lines []IncomingLine `json:"lines"`
 }

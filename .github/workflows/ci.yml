@@ -65,7 +65,7 @@ jobs:
           common='^(\.github/workflows/|scripts/|Makefile$)'
           echo "go=$(touches "$common|^server/|^web/src/")" >> "$GITHUB_OUTPUT"
           echo "integration=$(touches "$common|^server/")" >> "$GITHUB_OUTPUT"
-          echo "web=$(touches "$common|^web/|^docs/tickets/|^emails/|^server/internal/mailtpl/|^server/internal/domain/testdata/menu_slug_cases.json")" >> "$GITHUB_OUTPUT"
+          echo "web=$(touches "$common|^web/|^docs/tickets/|^emails/|^server/internal/mailtpl/|^server/internal/domain/testdata/menu_slug_cases.json|^server/internal/domain/incoming_sound.go")" >> "$GITHUB_OUTPUT"
 
   backend:
     name: Backend (Go)

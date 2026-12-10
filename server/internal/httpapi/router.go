@@ -273,6 +273,12 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Get("/platform/pending", h.PlatformPendingOrders)
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Post("/platform/{id}/accept", h.AcceptPlatformOrder)
 					}
+					// El sonido del aviso (spec 112): lo lee quien oye la alarma y quien lo configura; lo
+					// cambia solo quien configura el negocio.
+					if h.incomingSound != nil {
+						r.With(RequireAnyPermission(h.permissions, domain.PermOrdersAcceptIncoming, domain.PermBusinessConfigure)).Get("/incoming/sound", h.IncomingSound)
+						r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Put("/incoming/sound", h.SetIncomingSound)
+					}
 					if h.incomingOrders != nil {
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Get("/incoming", h.IncomingOrders)
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Post("/incoming/{source}/{id}/accept", h.AcceptIncomingOrder)
