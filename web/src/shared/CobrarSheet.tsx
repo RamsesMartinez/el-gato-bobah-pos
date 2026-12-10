@@ -63,7 +63,7 @@ function loQueLee(e: unknown): { titulo: string; detalle?: string; recargar: boo
   const msg = e instanceof ApiError ? e.message : String(e);
   const codigo = e instanceof ApiError ? e.code : undefined;
   if (/caja/i.test(msg) || codigo === 'NO_OPEN_REGISTER') {
-    return { titulo: 'No hay caja abierta', detalle: 'Ábrela y vuelve a cobrar.', recargar: false };
+    return { titulo: 'La caja está cerrada', detalle: 'Ábrela para cobrar. El pedido se queda guardado.', recargar: false };
   }
   if (/ya está cobrado|ya está pagado|no puedes cobrar más/i.test(msg)) {
     return { titulo: 'Otra caja acaba de cobrar este pedido', recargar: true };

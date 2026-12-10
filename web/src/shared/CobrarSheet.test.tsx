@@ -6,6 +6,7 @@ import { ChakraProvider, defaultSystem } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
 import type { BoardOrder } from '../types/pos';
 import { round2 } from '../domain/cobro';
+import { ApiError } from '../api/client';
 
 const order = vi.hoisted(() => vi.fn());
 const paymentMethods = vi.hoisted(() => vi.fn());
@@ -229,6 +230,19 @@ test('traduce el rebote de otra caja a algo accionable', async () => {
   await u.click(screen.getByRole('button', { name: /^Cobrar \$500/ }));
 
   expect(await screen.findByText('Otra caja acaba de cobrar este pedido')).toBeInTheDocument();
+});
+
+// La caja se cerró con la hoja abierta (spec 108): el rechazo dice qué hacer y que el pedido no se pierde.
+test('con la caja cerrada a media hoja dice que hay que abrirla', async () => {
+  const u = userEvent.setup();
+  chargeOrder.mockRejectedValue(new ApiError(409, 'NO_OPEN_REGISTER', 'no hay una caja abierta', 'r'));
+  pinta(<CobrarSheet pantalla="pos" order={pedido()} onClose={() => {}} onCobrado={() => {}} />);
+
+  await u.click(await screen.findByRole('button', { name: 'Tarjeta' }));
+  await u.click(screen.getByRole('button', { name: /^Cobrar \$500/ }));
+
+  expect(await screen.findByText('La caja está cerrada')).toBeInTheDocument();
+  expect(screen.getByText('Ábrela para cobrar. El pedido se queda guardado.')).toBeInTheDocument();
 });
 
 // En efectivo, el aviso de faltante es el único control que impide cobrar de menos. En modo

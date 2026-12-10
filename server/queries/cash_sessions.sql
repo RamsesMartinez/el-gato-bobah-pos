@@ -373,3 +373,15 @@ update order_refunds r
    and r.cash_movement_id is null
    and r.created_at >= coalesce((select max(p.closed_at) from register_sessions p
                                   where p.register_id = s.register_id and p.id <> s.id), '-infinity'::timestamptz);
+
+-- name: LockPrimaryRegisterForShare :one
+-- La caja principal de la sucursal, con candado compartido, para crear un pedido SIN turno (spec 108).
+-- La apertura toma esta misma fila `for update` (GetCashRegisterForUpdate): o la apertura confirma
+-- primero y el pedido, al volver a leer, ve su turno; o el pedido confirma primero y la apertura lo
+-- ve al reclamar. Sin esto, un pedido que se escribe mientras otra tableta abre caja quedaba fuera de
+-- los dos. El MISMO predicado que GetOpenPrimarySession: si la principal cambia mientras se espera,
+-- Postgres reevalúa el `where` y no devuelve fila, y quien llama no sigue sin candado.
+select r.id from cash_registers r
+where r.is_primary and r.is_active and r.branch_id = current_branch_id()
+limit 1
+for share;

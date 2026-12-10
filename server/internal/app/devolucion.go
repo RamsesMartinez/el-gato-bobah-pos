@@ -593,7 +593,7 @@ func (s *OrdersService) VoidUnpaidLine(ctx context.Context, orderID, lineID, act
 		if err != nil {
 			return err
 		}
-		shiftOpen := o.SessionStatus == string(db.SessionStatusAbierta)
+		shiftOpen := domain.OrderShiftLive(o.RegisterSessionID != nil, o.SessionStatus, string(o.Status))
 		if err := domain.CanVoidUnpaidLine(string(o.Status), shiftOpen, guard.covered[lineID]); err != nil {
 			return err
 		}

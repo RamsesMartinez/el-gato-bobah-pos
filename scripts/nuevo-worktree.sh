@@ -58,6 +58,7 @@ nohup make start > "$LOG" 2>&1 &
 # El puerto lo decide worktree-env (con los dos últimos dígitos del número): calcularlo aquí otra
 # vez esperaba a la 106 en :8106 mientras su API respondía en :8006.
 API_PORT="$(sed -n 's/^BACKEND_PORT=//p' .env.worktree.local)"
+WEB_PORT="$(sed -n 's/^FRONTEND_PORT=//p' .env.worktree.local)"
 for _ in $(seq 1 60); do
   if curl -fs "localhost:$API_PORT/readyz" >/dev/null 2>&1; then break; fi
   sleep 2
@@ -82,7 +83,7 @@ printf '%s\n%s\n%s\n%s\n' "$ADMIN_PW" "$ADMIN_PW" "$PIN" "$PIN" | make -s reset-
 cat <<EOF
 ✅ Listo: $DEST
    API  http://localhost:$API_PORT   (readyz ok)
-   Web  http://localhost:$((3000 + N))
+   Web  http://localhost:$WEB_PORT
    Entrar: usuario admin · empresa $(grep '^COMPANY_SLUG=' deploy/.env | cut -d= -f2) · contraseña $ADMIN_PW · PIN $PIN
            (no se guardan en ningún archivo; si los pierdes: make reset-admin)
    Detener: (cd $DEST && make stop)   · log: $LOG
