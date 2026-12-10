@@ -151,6 +151,9 @@ func avisoDePedido(eventID, tienda string) []byte {
 	return cuerpo
 }
 
+// uberSandboxConfig prende la puerta de Uber: con UBER_EATS_ENV vacío responde 404 (spec 106).
+var uberSandboxConfig = config.Config{UberEatsEnv: "sandbox"}
+
 func servicioDePedidos(st *store.Store) *app.PedidosDePlataformaService {
 	return app.NewPedidosDePlataformaService(st,
 		fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleDeUnPedido)}}}, signingKeyCipher,
@@ -299,22 +302,78 @@ func TestElMismoAvisoCincoVecesEsUnPedido(t *testing.T) {
 	}
 }
 
-// UN AVISO DE OTRO AMBIENTE NO SE PROCESA. Mezclar un pedido real con datos de prueba es el tipo de
-// error que nadie detecta hasta que alguien cobra algo que no existió.
-func TestUnAvisoDeProduccionNoEntraAlAmbienteDePruebas(t *testing.T) {
+// UN AVISO FIRMADO NO SE PIERDE POR SU ENCABEZADO DE AMBIENTE (spec 106). El 2026-12-09 api-dev
+// (sandbox) rechazó con 400 un aviso auténtico cuyo X-Environment no decía «sandbox», y Uber, que no
+// reintenta un 4xx, perdió el primer pedido de prueba. Esta prueba afirmaba lo contrario —que un
+// aviso «de producción» no entraba a pruebas— y era justo el defecto.
+func TestSignedNoticeWithUnexpectedEnvironmentIsNotLost(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	empresa := makeCompany(t, st, "empresa-ambiente")
 	tiendaConLlave(t, st, empresa, "tienda-amb", "llave-del-ambiente-de-pruebas")
 	svc := servicioDePedidos(st)
 
-	cuerpo := avisoDePedido("evt-prod", "tienda-amb")
-	_, err := svc.RecibirAviso(context.Background(), "Uber Eats", app.AvisoEntrante{
-		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, "llave-del-ambiente-de-pruebas"),
-		Ambiente: "production",
-	})
+	for i, ambiente := range []string{"production", "Sandbox-v2"} {
+		cuerpo := avisoDePedido("evt-amb-"+itoa(i), "tienda-amb")
+		recibido, err := svc.RecibirAviso(context.Background(), "Uber Eats", app.AvisoEntrante{
+			Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, "llave-del-ambiente-de-pruebas"),
+			Ambiente: ambiente,
+		})
+		if err != nil {
+			t.Fatalf("aviso firmado rechazado por ambiente (%q): %v — Uber no reintenta y el pedido se pierde", ambiente, err)
+		}
+		// Los dos avisos son del mismo pedido (ped-1): solo el primero lo crea.
+		if (i == 0 && !recibido.PedidoNuevo) || !recibido.EnvironmentUnknown {
+			t.Fatalf("ambiente %q: pedido nuevo = %v, ambiente desconocido = %v", ambiente, recibido.PedidoNuevo, recibido.EnvironmentUnknown)
+		}
+	}
+}
+
+// PRODUCCIÓN NUNCA ACEPTA UN AVISO QUE SE DECLARA DE SANDBOX, y lo rechaza ANTES de guardarlo o
+// procesarlo. Un valor desconocido sí entra: la firma y la tienda ya lo atan a esta base.
+func TestProductionRejectsSandboxNoticesAndKeepsUnknownOnes(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	empresa := makeCompany(t, st, "empresa-prod-amb")
+	conexion := tiendaConLlave(t, st, empresa, "tienda-prod", "llave-de-produccion-de-prueba")
+	prod := app.NewPedidosDePlataformaService(st,
+		fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleDeUnPedido)}}}, signingKeyCipher,
+		"production", clock)
+	firmar := func(id string) ([]byte, string) {
+		c := avisoDePedido(id, "tienda-prod")
+		return c, domain.FirmarParaPrueba(c, "llave-de-produccion-de-prueba")
+	}
+
+	cuerpo, firma := firmar("evt-de-sandbox")
+	recibido, err := prod.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: cuerpo, Firma: firma, Ambiente: " SANDBOX "})
 	if !errors.Is(err, domain.ErrAmbienteEquivocado) {
-		t.Fatalf("un aviso de producción entró al ambiente de pruebas: %v", err)
+		t.Fatalf("producción aceptó un aviso de sandbox: %v", err)
+	}
+	if recibido.Empresa != empresa || recibido.Conexion != conexion {
+		t.Fatalf("el rechazo no dice de quién era (empresa %d, conexión %d): el registro quedaría sin empresa", recibido.Empresa, recibido.Conexion)
+	}
+	var eventos, pedidos int
+	if err := st.Pool.QueryRow(ctx, `select (select count(*) from platform_webhook_events),
+		(select count(*) from platform_incoming_orders)`).Scan(&eventos, &pedidos); err != nil {
+		t.Fatal(err)
+	}
+	if eventos != 0 || pedidos != 0 {
+		t.Fatalf("el aviso de sandbox dejó %d eventos y %d pedidos en producción", eventos, pedidos)
+	}
+
+	cuerpo, firma = firmar("evt-raro")
+	recibido, err = prod.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: cuerpo, Firma: firma, Ambiente: "staging-x"})
+	if err != nil || !recibido.PedidoNuevo || !recibido.EnvironmentUnknown {
+		t.Fatalf("un aviso firmado con ambiente desconocido no entró a producción: err=%v nuevo=%v desconocido=%v", err, recibido.PedidoNuevo, recibido.EnvironmentUnknown)
+	}
+
+	// Sin firma válida, el encabezado no cambia nada: el mismo rechazo para todos.
+	for _, amb := range []string{"", "sandbox", "production", "zzz"} {
+		cuerpo, _ := firmar("evt-falso")
+		if _, err := prod.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: cuerpo, Firma: "00ff", Ambiente: amb}); !errors.Is(err, domain.ErrFirmaInvalida) {
+			t.Fatalf("un aviso sin firma válida con ambiente %q no se rechazó como no autenticado: %v", amb, err)
+		}
 	}
 }
 
@@ -377,7 +436,7 @@ func TestLaPuertaPublicaDelWebhook(t *testing.T) {
 
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
 	h := httpapi.NewHandlers(httpapi.Deps{
-		Cfg: config.Config{}, JWT: jm, Broker: realtime.NewBroker(),
+		Cfg: uberSandboxConfig, JWT: jm, Broker: realtime.NewBroker(),
 		PedidosPlataforma: servicioDePedidos(st),
 	})
 	r := httpapi.Router(config.Config{}, jm, h, st)
@@ -439,6 +498,35 @@ func TestLaPuertaPublicaDelWebhook(t *testing.T) {
 		}
 	})
 
+	// FIRMA ANTES QUE AMBIENTE (spec 106): sin firma válida, el encabezado no cambia ni un byte de la
+	// respuesta. Antes, «otro ambiente» salía con 400 antes de mirar la firma: un oráculo gratis.
+	t.Run("sin firma valida la respuesta es la misma diga lo que diga el ambiente", func(t *testing.T) {
+		var primera string
+		for _, amb := range []string{"", "sandbox", "production", "zzz"} {
+			w := pegar(bueno, "00ff", amb)
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("ambiente %q: code = %d, se esperaba 401", amb, w.Code)
+			}
+			if primera == "" {
+				primera = w.Body.String()
+			} else if w.Body.String() != primera {
+				t.Fatalf("ambiente %q cambió la respuesta: %q vs %q", amb, w.Body.String(), primera)
+			}
+		}
+	})
+
+	t.Run("con la integración de Uber apagada la puerta no existe", func(t *testing.T) {
+		hOff := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{}, JWT: jm, PedidosPlataforma: servicioDePedidos(st)})
+		rOff := httpapi.Router(config.Config{}, jm, hOff, st)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/uber-eats", bytes.NewReader(bueno))
+		req.Header.Set("X-Uber-Signature", domain.FirmarParaPrueba(bueno, llave))
+		w := httptest.NewRecorder()
+		rOff.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("code = %d, se esperaba 404 con UBER_EATS_ENV vacío", w.Code)
+		}
+	})
+
 	t.Run("una plataforma que no conocemos no existe como ruta", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/rappi", bytes.NewReader(bueno))
 		w := httptest.NewRecorder()
@@ -452,7 +540,7 @@ func TestLaPuertaPublicaDelWebhook(t *testing.T) {
 	// pedido se pierda en silencio.
 	t.Run("un detalle que no se pudo traer contesta 5xx para que reintenten", func(t *testing.T) {
 		hRoto := httpapi.NewHandlers(httpapi.Deps{
-			Cfg: config.Config{}, JWT: jm,
+			Cfg: uberSandboxConfig, JWT: jm,
 			PedidosPlataforma: app.NewPedidosDePlataformaService(st,
 				fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{falla: errors.New("caída")}}}, signingKeyCipher,
 				"sandbox", clock),
@@ -1032,7 +1120,7 @@ func TestUnPedidoRecibidoAvisaASuEmpresa(t *testing.T) {
 
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
 	h := httpapi.NewHandlers(httpapi.Deps{
-		Cfg: config.Config{}, JWT: jm, Broker: broker,
+		Cfg: uberSandboxConfig, JWT: jm, Broker: broker,
 		PedidosPlataforma: servicioDePedidos(st),
 	})
 	r := httpapi.Router(config.Config{}, jm, h, st)

@@ -1878,6 +1878,31 @@ type PlatformSettlement struct {
 	CompanyID        int64            `json:"company_id"`
 }
 
+type PlatformWebhookDelivery struct {
+	ID                 int64     `json:"id"`
+	ReceivedAt         time.Time `json:"received_at"`
+	Platform           string    `json:"platform"`
+	EventType          *string   `json:"event_type"`
+	ExternalStoreID    *string   `json:"external_store_id"`
+	CompanyID          *int64    `json:"company_id"`
+	BranchID           *int64    `json:"branch_id"`
+	BranchName         *string   `json:"branch_name"`
+	ConnectionID       *int64    `json:"connection_id"`
+	Outcome            string    `json:"outcome"`
+	Reason             *string   `json:"reason"`
+	FailureKind        *string   `json:"failure_kind"`
+	StatusCode         int16     `json:"status_code"`
+	EnvironmentHeader  *string   `json:"environment_header"`
+	EnvironmentUnknown bool      `json:"environment_unknown"`
+	ContentType        *string   `json:"content_type"`
+	UserAgent          *string   `json:"user_agent"`
+	HasSignature       bool      `json:"has_signature"`
+	BodyBytes          int32     `json:"body_bytes"`
+	BodyTruncated      bool      `json:"body_truncated"`
+	BodyOmitted        bool      `json:"body_omitted"`
+	Body               []byte    `json:"body"`
+}
+
 type PlatformWebhookEvent struct {
 	ID           int64              `json:"id"`
 	EventID      string             `json:"event_id"`

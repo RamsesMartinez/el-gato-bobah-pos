@@ -65,3 +65,13 @@ func TestCORSAllowsTheDeviceHeaders(t *testing.T) {
 		}
 	}
 }
+
+// LA BITÁCORA GUARDA LA IPv6 COMPLETA (revisión de código de la 106): el /64 es la llave del
+// limitador, no la evidencia. Con la llave del limitador aquí, `NormalizeOrigin` no podía leer
+// "2001:db8::/64" y cada fila de un cliente IPv6 quedaba sin IP, sin un solo error.
+func TestTheStoredIPv6IsTheFullAddress(t *testing.T) {
+	o := originOf(t, true, func(r *http.Request) { r.Header.Set("X-Forwarded-For", "2001:db8:1:2::abcd") })
+	if o.IP == nil || o.IP.String() != "2001:db8:1:2::abcd" {
+		t.Fatalf("guardó %v; debía ser la dirección IPv6 completa", o.IP)
+	}
+}

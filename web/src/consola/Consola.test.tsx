@@ -62,7 +62,7 @@ describe('la consola de plataforma', () => {
     // —en la lista y como filtro del mapa de uso— y buscarlo suelto es ambiguo.
     expect(await screen.findByRole('cell', { name: 'El Gato Bobah' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Otra Empresa (inactiva)' })).toBeInTheDocument();
-    expect(screen.getByText(/versión de instalación 68/)).toBeInTheDocument();
+    expect(screen.getByText(/versión de instalación 68/i)).toBeInTheDocument();
   });
 
   it('con cero empresas lo dice, en vez de una tabla vacía', async () => {

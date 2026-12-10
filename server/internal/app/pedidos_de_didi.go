@@ -40,6 +40,15 @@ type DiDiWebhookResult struct {
 	Changed bool
 	// CancelledOrderID: el id del pedido del POS que se canceló, si había.
 	CancelledOrderID int64
+
+	// Para el registro de avisos (spec 106); vienen llenos también cuando hay error.
+	ConnectionID  int64
+	EventType     string
+	StoreID       string
+	KnownStore    bool
+	Authenticated bool
+	Duplicate     bool
+	FailureKind   string
 }
 
 // WithOrderCanceller conecta la cancelación de pedidos del POS (OrdersService.CancelarConDevolucion).
@@ -55,16 +64,21 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	if err != nil {
 		return DiDiWebhookResult{}, err
 	}
-	connID, company, err := s.resolverTienda(ctx, domain.DiDiPlatformName, notice.AppShopID, func(l domain.LlavesDeFirma) bool {
+	out := DiDiWebhookResult{EventType: notice.Type, StoreID: notice.AppShopID}
+	if !domain.ValidExternalStoreID(notice.AppShopID) {
+		return out, fmt.Errorf("%w: el aviso no trae una tienda válida", domain.ErrValidation)
+	}
+	connID, company, known, err := s.resolverTienda(ctx, domain.DiDiPlatformName, notice.AppShopID, func(l domain.LlavesDeFirma) bool {
 		return l.VerifyDiDi(in.Raw, in.Signature)
 	})
+	out.KnownStore = known
 	if err != nil {
-		return DiDiWebhookResult{}, err
+		return out, err
 	}
 
 	ctx, release, err := s.store.AcquireTenant(ctx, company)
 	if err != nil {
-		return DiDiWebhookResult{}, fmt.Errorf("tomar la conexión de la empresa: %w", err)
+		return out, fmt.Errorf("tomar la conexión de la empresa: %w", err)
 	}
 	defer release()
 
@@ -73,22 +87,24 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	cred, err := s.store.QC(ctx).GetPlatformCredentialByName(ctx, domain.DiDiPlatformName)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		// La base, no un ataque: se reintenta.
-		return DiDiWebhookResult{}, fmt.Errorf("leer las credenciales de DiDi: %w", err)
+		return out, fmt.Errorf("leer las credenciales de DiDi: %w", err)
 	}
 	if err != nil || cred.ClientID != notice.AppID {
 		logging.SecurityEvent(ctx, "webhook_app_ajena", "platform", domain.DiDiPlatformName)
-		return DiDiWebhookResult{}, domain.ErrFirmaInvalida
+		return out, domain.ErrFirmaInvalida
 	}
+	// La empresa se anota hasta aquí: un aviso con la app de otra empresa no es de ésta.
+	out.CompanyID, out.ConnectionID, out.Authenticated = company, connID, true
 
 	eventID, duplicate, err := s.recordWebhookEvent(ctx, notice.EventKey(), notice.Type, connID, in.Raw)
 	if err != nil {
-		return DiDiWebhookResult{}, err
+		return out, err
 	}
 	if duplicate {
-		return DiDiWebhookResult{CompanyID: company}, nil
+		out.Duplicate = true
+		return out, nil
 	}
 
-	out := DiDiWebhookResult{CompanyID: company}
 	outcome := "procesado"
 	var failKind domain.ClaseDeFallo
 	switch notice.Type {
@@ -105,14 +121,15 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	var failure *string
 	if err != nil {
 		outcome, failure = "fallido", ptr(string(failKind))
+		out.FailureKind = string(failKind)
 	}
 	if e := s.store.QC(ctx).MarkWebhookEventDone(ctx, db.MarkWebhookEventDoneParams{
 		ID: eventID, Outcome: &outcome, FailureKind: failure,
 	}); e != nil {
-		return DiDiWebhookResult{}, fmt.Errorf("cerrar el aviso: %w", e)
+		return out, fmt.Errorf("cerrar el aviso: %w", e)
 	}
 	if err != nil {
-		return DiDiWebhookResult{}, err
+		return out, err
 	}
 	return out, nil
 }

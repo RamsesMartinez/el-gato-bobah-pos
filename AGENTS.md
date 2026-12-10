@@ -28,7 +28,7 @@ POS propio para un solo local (reemplaza a FUDO). Monorepo:
   con el POS**, y `eslint.config.js` lo impone en las dos direcciones: su peso no viaja a la tableta
   y un error suyo no bloquea un deploy del mostrador. En el backend cuelga de `/api/v1/platform`,
   firma con `PLATFORM_JWT_SECRET` y se conecta con el rol `gatobobah_platform`, que solo puede leer
-  `companies` y `platform_operators` — las barreras y sus pruebas están en
+  `companies`, `platform_operators`, los agregados de medición y el registro de avisos de plataformas — las barreras y sus pruebas están en
   [docs/security-owasp.md](docs/security-owasp.md).
 - **`web/menu/`** — el **menú público** (spec 097): tercer producto de `web/`, HTML sin JavaScript que
   arma una Function en el borde de Cloudflare (`bun run build:menu` → `dist-menu/`, otro proyecto de
@@ -141,12 +141,12 @@ en [server/queries/expenses.sql](server/queries/expenses.sql) y las cinco de
   [cerrar-worktree-test.sh](scripts/tests/cerrar-worktree-test.sh). La skill `/nuevo-spec` los usa.
 
   Lo que hace por dentro, si hay que hacerlo a mano: antes del primer `make start`, **`make worktree-env n=NN`**, con NN el número
-  de la feature (035 → 35). Escribe `.env.worktree.local` (ignorado por git), que leen el Makefile,
+  de la feature (035 → 35; de 1 a 999). Escribe `.env.worktree.local` (ignorado por git), que leen el Makefile,
   `start.sh`, `stop.sh`, `dev-api.sh` y `ci-local.sh`:
 
   | Pieza | Puerto | Nota |
   | --- | --- | --- |
-  | Proyecto de compose | `egbNN` | Contenedores y volúmenes propios |
+  | Proyecto de compose | `egbNN` | Contenedores y volúmenes propios; con el número completo (`egb106`) |
   | Postgres de la API | 5500+NN | |
   | Postgres de pruebas | 5600+NN | Servicio `postgres-test` (perfil `test`, en memoria); lo usa `make test-integration` |
   | Postgres de `make ci-local` | 5700+NN | Antes fijo en 5510: dos `ci-local` a la vez chocaban |
@@ -154,6 +154,10 @@ en [server/queries/expenses.sql](server/queries/expenses.sql) y las cinco de
   | API · web | 8000+NN · 3000+NN | |
   | Menú público (`bun run dev:menu`) | 8700+NN | `MENU_PORT`; la API arma el enlace y el QR con él (spec 097) |
   | mailpit (web · SMTP) | 8200+NN · 1100+NN | |
+
+  En los puertos, NN son los **dos últimos dígitos** del número (106 → 06: la 106 usa los puertos que
+  usaría la 6; 100 y 200 usan el renglón 100). Con el número entero, 5500+106 caería en el Postgres de
+  pruebas de la 6. Si dos worktrees vivos chocan, `worktree-env` lo dice antes de escribir nada.
 
   Reglas:
   - **Las credenciales son las del `deploy/.env` de ese worktree**; si no existe, `make check-env`

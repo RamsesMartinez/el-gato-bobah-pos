@@ -1,36 +1,65 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   empresas as pedirEmpresas,
   entrar,
   olvidarAcceso,
   type Empresa,
   type Empresas,
+  type FiltroDeAvisos,
   type Operador,
 } from './api';
+import { Avisos } from './Avisos';
+import { filtroInicial } from './avisos-filtro';
 import { soloFecha } from './fecha';
 import { MapaDeUso } from './MapaDeUso';
 import { RejillaDeToques } from './RejillaDeToques';
 
 // LA CONSOLA DE PLATAFORMA (spec 016).
 //
-// Dos pantallas: entrar, y ver qué empresas hay. Sin router y sin librería de estado — con dos
-// estados posibles, un `useState` dice la verdad y cualquier cosa más grande es infraestructura
-// para una pantalla que todavía no existe.
+// Entrar, y después dos vistas bajo una barra común: las empresas (con el mapa de uso) y los avisos
+// de plataformas (spec 106). Sin router y sin librería de estado: con dos vistas, un `useState` dice
+// la verdad.
 //
 // Quien lee esto: esta pantalla NO es del negocio. No lleva nada de lo que un cliente ve, y no
 // puede: la conexión que la atiende no tiene permiso para leer pedidos, ventas ni empleados.
 
+type Vista = 'empresas' | 'avisos';
+
 export function Consola() {
   const [operador, setOperador] = useState<Operador | null>(null);
+  const [vista, setVista] = useState<Vista>('empresas');
+  // El filtro de los avisos vive aquí y no en su pantalla: sobrevive a ir a Empresas y volver.
+  const [filtro, setFiltro] = useState<FiltroDeAvisos>(filtroInicial);
+  const salir = useCallback(() => {
+    olvidarAcceso();
+    setOperador(null);
+    setVista('empresas');
+    setFiltro(filtroInicial());
+  }, []);
   if (!operador) return <Entrar alEntrar={setOperador} />;
   return (
-    <Empresas_
-      operador={operador}
-      alSalir={() => {
-        olvidarAcceso();
-        setOperador(null);
-      }}
-    />
+    <div className="shell">
+      <nav className="barra-consola" aria-label="Consola">
+        <span className="marca">Consola</span>
+        <div className="nav-consola">
+          <button aria-current={vista === 'empresas' ? 'page' : undefined} onClick={() => setVista('empresas')}>
+            Empresas
+          </button>
+          <button aria-current={vista === 'avisos' ? 'page' : undefined} onClick={() => setVista('avisos')}>
+            Avisos
+          </button>
+        </div>
+        <span className="tenue operador">{operador.name}</span>
+        <button className="salir" onClick={salir}>
+          Salir
+        </button>
+      </nav>
+      {vista === 'empresas' ? (
+        <Empresas_ alSalir={salir} />
+      ) : (
+        <Avisos filtro={filtro} alCambiarFiltro={setFiltro} alSalir={salir} />
+      )}
+    </div>
   );
 }
 
@@ -87,7 +116,7 @@ function Entrar({ alEntrar }: { alEntrar: (o: Operador) => void }) {
   );
 }
 
-function Empresas_({ operador, alSalir }: { operador: Operador; alSalir: () => void }) {
+function Empresas_({ alSalir }: { alSalir: () => void }) {
   const [datos, setDatos] = useState<Empresas | null>(null);
   const [error, setError] = useState('');
 
@@ -120,15 +149,11 @@ function Empresas_({ operador, alSalir }: { operador: Operador; alSalir: () => v
         <div>
           <h1>Empresas</h1>
           <p className="tenue">
-            {operador.name}
             {/* Dice QUÉ es el número: "68" a secas solo lo entiende quien haya abierto
                 server/migrations/. Es el dato de la instalación, no de ningún cliente. */}
-            {datos ? ` · versión de instalación ${datos.schema.version}` : ''}
+            {datos ? `Versión de instalación ${datos.schema.version}` : ''}
           </p>
         </div>
-        <button className="salir" onClick={alSalir}>
-          Salir
-        </button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="panel">

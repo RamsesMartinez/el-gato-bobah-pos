@@ -62,6 +62,9 @@ func requestIDFrom(ctx context.Context) string {
 	return ""
 }
 
+// webhookPathPrefix es la puerta pública de las plataformas de reparto.
+const webhookPathPrefix = "/api/v1/webhooks/"
+
 // RequestLogger registra cada request y su respuesta (método, ruta, estado, duración,
 // request_id, y cuerpos redactados). Sirve en todos los ambientes.
 func RequestLogger(next http.Handler) http.Handler {
@@ -99,7 +102,12 @@ func RequestLogger(next http.Handler) http.Handler {
 		// A09: los cuerpos traen PII (customerName, notas). En operación normal no se
 		// registran; solo cuando el operador pidió verbosidad (debug) o hubo un 5xx que
 		// hay que triagear. Los secretos siguen redactados por si aparecen aquí.
-		if cw.status >= 500 || slog.Default().Enabled(r.Context(), slog.LevelDebug) {
+		//
+		// Los avisos de plataformas NUNCA (spec 106): su cuerpo trae nombre y dirección del cliente, ya
+		// queda completo en platform_webhook_deliveries, y un aviso que falla responde 5xx a propósito
+		// para que la plataforma reintente — cada reintento lo habría escrito otra vez en el journal.
+		if !strings.HasPrefix(r.URL.Path, webhookPathPrefix) &&
+			(cw.status >= 500 || slog.Default().Enabled(r.Context(), slog.LevelDebug)) {
 			attrs = append(attrs,
 				"req_body", redactBody(r.Header.Get("Content-Type"), reqBody),
 				"resp_body", redactBody(cw.Header().Get("Content-Type"), cw.body.Bytes()),
