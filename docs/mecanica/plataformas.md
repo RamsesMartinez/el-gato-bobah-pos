@@ -115,6 +115,11 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
     `TestPairedPlatformOptionsReachTheLineWithoutChargingOrDepletingTwice`.
   La opción sin pareja no va a `order_line_modifiers` porque su `modifier_option_id` es not null; el
   árbol completo sigue en `platform_incoming_order_lines`, y pasarla después cuesta lo mismo.
+- **El ticket y la comanda de un pedido que entró por API** llevan el número que el cliente ve en la
+  app («Uber Eats · Pedido CBDAF»; el detalle del pedido trae `platformName` y `platformDisplayId`),
+  y el ticket imprime la nota del renglón (opciones sin pareja e instrucción del cliente). En un
+  pedido del POS la nota sigue sin ir al ticket del cliente: es para cocina. El folio largo
+  (`platformOrderRef`) sigue fuera del papel.
   Hasta el 2026-12-10 el árbol guardaba punteros dentro de un slice que se realojaba: el primer
   platillo de cada pedido salía sin opciones y la anidada no llegaba a cocina.
 - **Lo que pasa después de decidir** (pruebas reales contra el sandbox de Uber, 2026-12-10):

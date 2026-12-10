@@ -2414,6 +2414,7 @@ select olm.order_line_id, olm.group_title, olm.option_name, olm.quantity, olm.pr
 from order_line_modifiers olm
 join order_lines ol on ol.id = olm.order_line_id
 where ol.order_id = $1
+order by olm.id
 `
 
 type ListOrderLineModifiersRow struct {

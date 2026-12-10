@@ -173,7 +173,8 @@ from order_lines where order_id = $1 order by id;
 select olm.order_line_id, olm.group_title, olm.option_name, olm.quantity, olm.price_delta
 from order_line_modifiers olm
 join order_lines ol on ol.id = olm.order_line_id
-where ol.order_id = $1;
+where ol.order_id = $1
+order by olm.id;
 
 -- name: ListOrderPayments :many
 select id, payment_method_id, amount, tip_amount, created_at from order_payments where order_id = $1 and bounced_at is null;

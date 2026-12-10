@@ -922,21 +922,27 @@ func (q *Queries) MarkWebhookEventDone(ctx context.Context, arg MarkWebhookEvent
 }
 
 const platformThatCollectedOrder = `-- name: PlatformThatCollectedOrder :one
-select coalesce((select p.name::text
-                   from platform_incoming_orders i
-                   join platform_connections c on c.id = i.connection_id
-                   join delivery_platforms p on p.id = c.delivery_platform_id
-                  where i.order_id = $1::bigint
-                  order by i.id
-                  limit 1), '')::text as platform_name
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+  from platform_incoming_orders i
+  join platform_connections c on c.id = i.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where i.order_id = $1::bigint
+ order by i.id
+ limit 1
 `
 
-// La plataforma que cobró el pedido, si entró por su API; ” si se capturó en el POS.
-func (q *Queries) PlatformThatCollectedOrder(ctx context.Context, orderID int64) (string, error) {
+type PlatformThatCollectedOrderRow struct {
+	PlatformName string `json:"platform_name"`
+	DisplayID    string `json:"display_id"`
+}
+
+// La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
+// sin fila si se capturó en el POS.
+func (q *Queries) PlatformThatCollectedOrder(ctx context.Context, orderID int64) (PlatformThatCollectedOrderRow, error) {
 	row := q.db.QueryRow(ctx, platformThatCollectedOrder, orderID)
-	var platform_name string
-	err := row.Scan(&platform_name)
-	return platform_name, err
+	var i PlatformThatCollectedOrderRow
+	err := row.Scan(&i.PlatformName, &i.DisplayID)
+	return i, err
 }
 
 const reclaimWebhookEvent = `-- name: ReclaimWebhookEvent :one

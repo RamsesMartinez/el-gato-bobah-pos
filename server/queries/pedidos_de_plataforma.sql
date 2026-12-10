@@ -340,11 +340,12 @@ select mo.id, mo.name::text as name, mg.name::text as group_title, mo.current_co
 select id, current_cost from products where id = any(sqlc.arg(ids)::bigint[]);
 
 -- name: PlatformThatCollectedOrder :one
--- La plataforma que cobró el pedido, si entró por su API; '' si se capturó en el POS.
-select coalesce((select p.name::text
-                   from platform_incoming_orders i
-                   join platform_connections c on c.id = i.connection_id
-                   join delivery_platforms p on p.id = c.delivery_platform_id
-                  where i.order_id = sqlc.arg(order_id)::bigint
-                  order by i.id
-                  limit 1), '')::text as platform_name;
+-- La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
+-- sin fila si se capturó en el POS.
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+  from platform_incoming_orders i
+  join platform_connections c on c.id = i.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where i.order_id = sqlc.arg(order_id)::bigint
+ order by i.id
+ limit 1;

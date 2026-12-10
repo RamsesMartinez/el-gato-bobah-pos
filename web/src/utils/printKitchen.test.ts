@@ -178,3 +178,11 @@ describe('comanda con renglones cancelados', () => {
     expect(buildKitchenHtml(conCancelado, [1, 2]).match(/Boneless J/g)).toHaveLength(1);
   });
 });
+
+// La comanda de un pedido de Uber lleva el número que ve el repartidor en la app: es con lo que se
+// junta la bolsa con su pedido.
+it('la comanda de un pedido de plataforma lleva su número de la app', () => {
+  const html = buildKitchenHtml({ ...pedido, platformName: 'Uber Eats', platformDisplayId: 'CBDAF' });
+  expect(html).toContain('Uber Eats · CBDAF');
+  expect(buildKitchenHtml(pedido)).not.toContain('Uber Eats');
+});

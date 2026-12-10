@@ -643,11 +643,11 @@ type paymentGuard struct {
 // mensaje de «devolver un pago» mandaba a quien opera a devolver un pago que nunca registró.
 func loadPaymentGuard(ctx context.Context, q *db.Queries, orderID int64) (paymentGuard, error) {
 	platform, err := q.PlatformThatCollectedOrder(ctx, orderID)
-	if err != nil {
+	switch {
+	case err == nil:
+		return paymentGuard{}, domain.PlatformCollectedOrderLocked(platform.PlatformName)
+	case !errors.Is(err, pgx.ErrNoRows):
 		return paymentGuard{}, err
-	}
-	if platform != "" {
-		return paymentGuard{}, domain.PlatformCollectedOrderLocked(platform)
 	}
 	rows, err := q.ListLinesForSelection(ctx, orderID)
 	if err != nil {

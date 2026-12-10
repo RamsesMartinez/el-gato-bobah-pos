@@ -4,10 +4,12 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
@@ -136,6 +138,21 @@ func TestPairedPlatformOptionsReachTheLineWithoutChargingOrDepletingTwice(t *tes
 			"lo que no tiene pareja («Sin hielo») sí va", nota)
 	}
 
+	// EL TICKET Y LA COMANDA SE ARMAN CON EL DETALLE DEL PEDIDO: tiene que traer la opción, la nota con
+	// lo que no tiene pareja y el número que el cliente ve en Uber. La reimpresión salía con
+	// «1x Combo @$333» y nada más.
+	detalle, err := e.orders.Detail(ctx, aceptado.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detalle.PlatformName != "Uber Eats" || detalle.PlatformDisplayID != "OP-1" {
+		t.Fatalf("el detalle dice plataforma %q, número %q; el ticket no puede decir qué pedido de Uber es",
+			detalle.PlatformName, detalle.PlatformDisplayID)
+	}
+	if l := detalle.Lines[0]; len(l.Modifiers) != 1 || l.Modifiers[0].Name != "Perla" || l.Notes != "Sin hielo" {
+		t.Fatalf("el renglón del detalle trae opciones %+v y nota %q; quería Perla y «Sin hielo»", l.Modifiers, l.Notes)
+	}
+
 	var perlaSalio decimal.Decimal
 	if err := e.owner.Pool.QueryRow(bg, `
 		select coalesce(sum(quantity), 0) from stock_movements where order_id = $1 and ingredient_id = $2`,
@@ -223,8 +240,8 @@ func TestPlatformOrderSnapshotsAndCollectorAreIsolatedInTheThreeCases(t *testing
 		t.Fatalf("aceptar: %v", err)
 	}
 	q := e.app.QC(ctx)
-	if p, err := q.PlatformThatCollectedOrder(ctx, aceptado.ID); err != nil || p != "Uber Eats" {
-		t.Fatalf("la dueña ve que lo cobró %q (%v); quería Uber Eats", p, err)
+	if p, err := q.PlatformThatCollectedOrder(ctx, aceptado.ID); err != nil || p.PlatformName != "Uber Eats" || p.DisplayID != "AIS-1" {
+		t.Fatalf("la dueña ve que lo cobró %+v (%v); quería Uber Eats, AIS-1", p, err)
 	}
 	if o, err := q.ListOptionSnapshotsForPlatformLines(ctx, []int64{opcion}); err != nil || len(o) != 1 {
 		t.Fatalf("la dueña ve %d opciones (%v); quería 1", len(o), err)
@@ -232,8 +249,8 @@ func TestPlatformOrderSnapshotsAndCollectorAreIsolatedInTheThreeCases(t *testing
 
 	inTheThreeCases(t, e.empresa, otra, func(t *testing.T, st *store.Store, ctx context.Context) {
 		q := st.QC(ctx)
-		if p, err := q.PlatformThatCollectedOrder(ctx, aceptado.ID); err != nil || p != "" {
-			t.Fatalf("vio que el pedido de otra empresa lo cobró %q (err %v)", p, err)
+		if p, err := q.PlatformThatCollectedOrder(ctx, aceptado.ID); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("vio que el pedido de otra empresa lo cobró %+v (err %v)", p, err)
 		}
 		if o, err := q.ListOptionSnapshotsForPlatformLines(ctx, []int64{opcion}); err != nil || len(o) != 0 {
 			t.Fatalf("vio %d opciones de otra empresa (err %v)", len(o), err)

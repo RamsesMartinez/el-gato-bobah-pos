@@ -610,3 +610,37 @@ describe('buildReceiptHtml — renglones cancelados', () => {
     expect(html.match(/Boneless J/g)).toHaveLength(1);
   });
 });
+
+// LA REIMPRESIÓN DE UN PEDIDO DE UBER SALÍA CON «1x Combo alitas + bubble tea @$333» y nada más (pruebas
+// con pedidos reales, 2026-12-10): sin las opciones, sin la instrucción del cliente y sin el número que
+// el cliente y el repartidor ven en la app. Las opciones emparejadas llegan como opciones del renglón;
+// las que no tienen pareja y la instrucción, en la nota.
+describe('ticket de un pedido que entró por la API de una plataforma', () => {
+  const uber: ReceiptOrder = {
+    ...baseOrder,
+    serviceType: 'domicilio',
+    total: '333',
+    paid: true,
+    platformName: 'Uber Eats',
+    platformDisplayId: 'CBDAF',
+    lines: [{
+      productName: 'Combo alitas + bubble tea', quantity: '1', unitPrice: '333', lineTotal: '333',
+      modifiers: [{ name: 'Búfalo', quantity: 2, priceDelta: '0' }],
+      notes: 'Bubble tea chico (25%) · Nota: sin popote',
+    }],
+  };
+
+  it('lleva las opciones, la nota y el número de la plataforma', () => {
+    const html = buildReceiptHtml(uber, baseBusiness, { reprint: true });
+    expect(html).toContain('+ Búfalo x2');
+    expect(html).toContain('Bubble tea chico (25%) · Nota: sin popote');
+    expect(html).toContain('Uber Eats · Pedido CBDAF');
+  });
+
+  it('la nota del renglón de un pedido del POS sigue sin ir al ticket del cliente', () => {
+    const mostrador: ReceiptOrder = { ...uber, platformName: '', platformDisplayId: '' };
+    const html = buildReceiptHtml(mostrador, baseBusiness);
+    expect(html).not.toContain('Nota: sin popote');
+    expect(html).not.toContain('CBDAF');
+  });
+});
