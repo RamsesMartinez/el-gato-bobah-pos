@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -235,6 +237,9 @@ type sobreDelAviso struct {
 		Status          string `json:"status"`
 	} `json:"meta"`
 	ResourceHref string `json:"resource_href"`
+	// StoreID en la raíz: así llegan los avisos de tienda (`store.*`), sin `meta` ni `event_id`
+	// (medido el 2026-12-10 con store.provisioned).
+	StoreID string `json:"store_id"`
 }
 
 // tienda es el id de la tienda del sobre: los avisos de pedido lo traen en `user_id` y los de
@@ -243,7 +248,26 @@ func (s sobreDelAviso) tienda() string {
 	if s.Meta.StoreID != "" {
 		return s.Meta.StoreID
 	}
-	return s.Meta.DeliveryStoreID
+	if s.Meta.DeliveryStoreID != "" {
+		return s.Meta.DeliveryStoreID
+	}
+	return s.StoreID
+}
+
+// llave es la llave de idempotencia del aviso. Los avisos de tienda de Uber no traen `event_id`:
+// ahí vale el SHA-256 del cuerpo crudo, de modo que el mismo aviso reintentado se confirma una sola
+// vez y uno distinto (otro tipo, otra tienda) es otro. Cualquier otro tipo sin `event_id` sigue
+// rechazado: un pedido sin identificador no se puede deduplicar con seguridad.
+func (s sobreDelAviso) llave(crudo []byte) string {
+	if s.EventID != "" {
+		return s.EventID
+	}
+	switch domain.ClasificarAviso(s.EventType) {
+	case domain.AvisoTiendaConectada, domain.AvisoTiendaDesconectada, domain.AvisoEstadoDeTienda:
+		h := sha256.Sum256(crudo)
+		return "sha256:" + hex.EncodeToString(h[:])
+	}
+	return ""
 }
 
 // AvisoRecibido dice qué dejó un aviso, para que quien lo recibió avise a las tabletas.
@@ -301,7 +325,7 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	var conexion, empresa int64
 	var err error
 	switch {
-	case sobre.EventID == "":
+	case sobre.llave(in.Crudo) == "":
 		return r, fmt.Errorf("%w: el aviso no trae identificador", domain.ErrValidation)
 	case domain.ValidExternalStoreID(sobre.tienda()):
 		var known bool
@@ -338,7 +362,7 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 
 	// El aviso crudo se guarda ANTES de llamar a la plataforma, en su propia transacción: si el
 	// proceso se muere a media llamada, el aviso ya está en disco y el reintento lo encuentra.
-	eventoID, repetido, err := s.recordWebhookEvent(ctx, sobre.EventID, sobre.EventType, conexion, in.Crudo)
+	eventoID, repetido, err := s.recordWebhookEvent(ctx, sobre.llave(in.Crudo), sobre.EventType, conexion, in.Crudo)
 	if err != nil {
 		return r, err
 	}

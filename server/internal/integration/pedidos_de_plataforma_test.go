@@ -1385,3 +1385,57 @@ func TestPlatformOrderInstructionAndCustomerNumberReachTheBoard(t *testing.T) {
 		t.Fatal("el pedido aceptado no está en el tablero")
 	}
 }
+
+// EL AVISO DE TIENDA REAL DE UBER NO TRAE event_id NI meta: la tienda viene en la raíz. Se rechazaba
+// con 400 «sin tienda»; ahora autentica con la misma firma, queda registrado una sola vez (la llave
+// de idempotencia es el hash del cuerpo) y no hace nada más.
+func TestStoreNoticeWithRootStoreAndNoEventIDAuthenticatesAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	const llave = "llave-del-aviso-de-tienda"
+	const tienda = "7f3c1e52-9a4b-4d1e-8c2a-0b6d5e4f3a21"
+	empresa := makeCompany(t, st, "empresa-aviso-tienda")
+	tiendaConLlave(t, st, empresa, tienda, llave)
+	svc := servicioDePedidos(st)
+	cuerpo := func(tipo string) []byte {
+		b, _ := json.Marshal(map[string]any{
+			"store_id": tienda, "event_type": tipo, "partner_store_id": "",
+			"resource_href": "https://api.uber.com/v1/eats/stores/" + tienda + "/pos_data", "perform_refresh_menu": false,
+		})
+		return b
+	}
+	recibir := func(b []byte, firma string) (app.AvisoRecibido, error) {
+		return svc.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: b, Firma: firma, Ambiente: "sandbox"})
+	}
+
+	for _, tipo := range []string{"store.provisioned", "store.deprovisioned", "store.status.changed"} {
+		b := cuerpo(tipo)
+		r, err := recibir(b, domain.FirmarParaPrueba(b, llave))
+		if err != nil || !r.Authenticated || r.Duplicate || r.PedidoNuevo {
+			t.Fatalf("%s: err=%v recibido=%+v; debía autenticar, registrarse y no hacer nada más", tipo, err, r)
+		}
+		if r, err = recibir(b, domain.FirmarParaPrueba(b, llave)); err != nil || !r.Duplicate {
+			t.Fatalf("%s: el mismo aviso otra vez: err=%v duplicado=%v", tipo, err, r.Duplicate)
+		}
+	}
+	var n int
+	if err := st.Pool.QueryRow(ctx, `select count(*) from platform_webhook_events where company_id = $1`, empresa).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("hay %d avisos registrados; se esperaban 3 (uno por tipo, sin duplicar el reintento)", n)
+	}
+
+	// Sin firma válida no entra, aunque traiga la tienda en la raíz.
+	b := cuerpo("store.provisioned")
+	if _, err := recibir(b, domain.FirmarParaPrueba(b, "otra-llave-cualquiera")); !errors.Is(err, domain.ErrFirmaInvalida) {
+		t.Fatalf("firma ajena: %v; debía ser ErrFirmaInvalida", err)
+	}
+
+	// La excepción es SOLO de los avisos de tienda: un pedido sin event_id sigue rechazado.
+	p, _ := json.Marshal(map[string]any{"store_id": tienda, "event_type": "orders.notification", "meta": map[string]any{"resource_id": "ped-1"}})
+	if _, err := recibir(p, domain.FirmarParaPrueba(p, llave)); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("pedido sin event_id: %v; debía seguir siendo ErrValidation", err)
+	}
+}

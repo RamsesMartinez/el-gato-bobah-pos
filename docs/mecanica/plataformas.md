@@ -396,6 +396,8 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   para que la consulta de cada minuto no se cuele). Un `event_time` en el futuro vale la hora de
   recepción, igual que uno ausente o que no sea número. Un estado desconocido se confirma sin tocar nada. El aviso no trae repartidor ni hora
   estimada: eso lo sigue llenando la consulta, que no se apaga.
-- **Pendiente**: `store.provisioned` también llegó rechazado como 400 «sin tienda» tras el PATCH. No
-  se revisó su cuerpo (vive en la base de app-dev); hoy el POS no hace nada con ese tipo aunque
-  autentique, así que solo cambiaría el 400 por un 200.
+- **Avisos de tienda** (`store.provisioned`, `store.deprovisioned`, `store.status.changed`; medido el
+  2026-12-10): la tienda viene en la RAÍZ (`store_id`), no en `meta`, y **no trae `event_id`**. Se
+  resuelven con esa tienda y la misma firma; la llave de idempotencia es `sha256:` + el SHA-256 del
+  cuerpo crudo (el mismo aviso reintentado es uno solo). Solo estos tipos: un pedido sin `event_id`
+  sigue rechazado. El POS no hace nada más con ellos: autentican, quedan registrados y se confirman 200.
