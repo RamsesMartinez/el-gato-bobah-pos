@@ -86,8 +86,8 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 ## Phase 7: Polish & Cross-Cutting
 
 - [X] T032 [P] Sección «Seguimiento y aviso de listo (spec 109)» en `docs/mecanica/plataformas.md`: disparador, barrido de 15 min, reclamo con cerco, reintentos y correo, consulta cada minuto hasta 3 h, cancelación vía `orders.status`, nombre del repartidor en el respaldo de producción, y lo no verificado en sandbox
-- [ ] T033 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
-- [ ] T034 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con base restaurada (quickstart.md), capturas solo en `test-results/`; entregar y cobrar los pedidos de prueba creados
+- [X] T033 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
+- [X] T034 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con base restaurada (quickstart.md), capturas solo en `test-results/`; entregar y cobrar los pedidos de prueba creados
 
 ## Dependencies
 
