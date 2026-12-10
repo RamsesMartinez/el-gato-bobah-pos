@@ -77,7 +77,7 @@ export function useEnviarCuenta({ onComanda, onMenuChanged }: Opciones) {
         qc.invalidateQueries({ queryKey: ['pos', 'draft', draftId] });
         return;
       }
-      const texto = e instanceof ApiError && e.code === 'NO_OPEN_REGISTER' ? 'No hay caja abierta' : mensajeDeError(e);
+      const texto = mensajeDeError(e);
       setMotivo(texto);
       // Se agotó mientras la pantalla decía que había (spec 092): el mensaje del servidor dice
       // cuántas quedan, y la lista de agotados se vuelve a pedir para marcar el mosaico ya.

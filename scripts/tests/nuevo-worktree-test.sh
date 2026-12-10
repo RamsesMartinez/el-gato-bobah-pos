@@ -47,3 +47,12 @@ if grep -qE 'API_PORT=\$\(\(8000' "$SRC/scripts/nuevo-worktree.sh"; then
   exit 1
 fi
 echo "ok: n=106 → puertos de 06 y proyecto egb106; nuevo-worktree espera la API en el BACKEND_PORT escrito"
+
+# TERCERA PRUEBA: el resumen final. La 108 (2026-12-10) imprimió «Web http://localhost:3108» con la
+# web escuchando en 3008: el mensaje sumaba 3000 + n y worktree-env usa n % 100. Se lee el
+# FRONTEND_PORT escrito, igual que la API.
+if grep -qE '\$\(\(3000 \+' "$SRC/scripts/nuevo-worktree.sh"; then
+  echo "FALLA: nuevo-worktree.sh calcula el puerto de la web en vez de leer el FRONTEND_PORT de worktree-env" >&2
+  exit 1
+fi
+echo "ok: nuevo-worktree imprime la web en el FRONTEND_PORT escrito"

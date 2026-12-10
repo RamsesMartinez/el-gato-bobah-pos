@@ -4,7 +4,7 @@ import {
 } from '@chakra-ui/react';
 import {
   LuShoppingCart, LuChevronUp, LuCircleCheck, LuCircleAlert, LuPrinter, LuEye, LuEyeOff, LuPencil,
-  LuPanelRightOpen, LuGripVertical, LuTriangleAlert, LuWallet, LuSearch, LuX,
+  LuPanelRightOpen, LuGripVertical, LuSearch, LuX,
 } from 'react-icons/lu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
@@ -56,6 +56,8 @@ import { ModifierSheet } from './ModifierSheet';
 import { productToReselect } from './reselect';
 import { Ticket } from './Ticket';
 import { CobrarSheet } from '../../shared/CobrarSheet';
+import { AvisoDeCajaCerrada, useCobrarConCaja, useEstadoDeCaja } from '../../shared/cajaCerrada';
+import { FranjaDeAviso } from '../../components/FranjaDeAviso';
 import { FolioPlataformaSheet } from './FolioPlataformaSheet';
 import { hayQuePedirElFolio } from '../../domain/folioPlataforma';
 import { toaster } from '../../components/ui/toaster';
@@ -113,10 +115,10 @@ export function POSPage() {
   const topCount = useUiStore((s) => s.topCount);
   const user = useSessionStore((s) => s.user);
   const canEdit = can('menu.configure', user);
-  const navigate = useNavigate();
   const horaNegocio = useHoraDelNegocio();
-  const cashStatus = useQuery({ queryKey: ['cash', 'status'], queryFn: posApi.cashStatus, refetchInterval: 30000 });
-  const canOpenCash = can('cash.operate', user);
+  const cashStatus = useEstadoDeCaja();
+  // Con la caja cerrada se vende pero no se cobra (spec 108): todo «Cobrar» pasa por aquí.
+  const cobroConCaja = useCobrarConCaja();
 
   // El pedido que se está cobrando. La hoja se abre SIEMPRE sobre un pedido que ya existe.
   const [cobrando, setCobrando] = useState<PedidoParaCobrar | null>(null);
@@ -233,10 +235,14 @@ export function POSPage() {
         if (!pedido) return;
       }
       if (!pedido) return;
+      const enviado = pedido;
       cobroPedido.current++; // un «Cobrar» de la columna que siga en camino ya no cuenta
-      ticketDrawer.onClose();
-      setSesionDeCobro((n) => n + 1);
-      setCobrando(aPedidoParaCobrar(pedido));
+      // Después del envío: el aviso de caja cerrada dice que el pedido ya está en cocina.
+      await cobroConCaja.intentar(() => {
+        ticketDrawer.onClose();
+        setSesionDeCobro((n) => n + 1);
+        setCobrando(aPedidoParaCobrar(enviado));
+      });
     })();
   });
 
@@ -249,7 +255,8 @@ export function POSPage() {
   const cobroPedido = useRef(0);
   const hojaAbierta = useRef(false);
   useEffect(() => { hojaAbierta.current = cobrando !== null; }, [cobrando]);
-  const chargeAccount = (c: AccountItem) => {
+  const chargeAccount = (c: AccountItem) => void cobroConCaja.intentar(() => chargeAccountNow(c));
+  const chargeAccountNow = (c: AccountItem) => {
     if (c.kind !== 'order' || !c.orderId) return;
     const turno = ++cobroPedido.current;
     posApi.order(c.orderId)
@@ -542,28 +549,6 @@ export function POSPage() {
   // el menú anterior, y con él se sigue vendiendo.
   if (error && !menu) return <Center h="80vh"><Text color="fg.error">Error cargando el menú</Text></Center>;
 
-  // Sin turno abierto la pantalla de venta no se muestra.
-  if (cashStatus.data && !cashStatus.data.open) {
-    return (
-      <>
-        <Center h="80vh" px={6}>
-        <VStack gap={4} maxW="420px" textAlign="center">
-          <Box color="orange.500"><LuTriangleAlert size={44} /></Box>
-          <Text fontSize="xl" fontWeight="700">No hay caja abierta</Text>
-          <Text color="fg.muted">Abre el turno para empezar a vender.</Text>
-          {canOpenCash ? (
-            <Button size="lg" minH="52px" w="100%" onClick={() => navigate('/caja')}>
-              <LuWallet /> Abrir caja
-            </Button>
-          ) : (
-            <Text color="fg.muted" fontSize="sm">Pídele a alguien que pueda abrir la caja.</Text>
-          )}
-          </VStack>
-        </Center>
-      </>
-    );
-  }
-
   // Con el panel abierto la fila tiene ~612 px: el buscador se pliega a un botón y despliega el
   // campo en el lugar de la fila mientras se busca.
   const buscadorPlegado = wide && !panelHidden;
@@ -734,10 +719,13 @@ export function POSPage() {
   );
 
   return (
-    <Box ref={ref} h="100%" bg="bg.subtle" position="relative">
+    // En columna: las franjas de arriba no se encogen y el resto se reparte el alto. Con `h="100%"`
+    // debajo de una franja, la pantalla medía 600 px + la franja y se desbordaba.
+    <Flex ref={ref} direction="column" h="100%" bg="bg.subtle" position="relative">
+      <AvisoDeCajaCerrada />
       <AvisoDeTurnoViejo estado={cashStatus.data} />
       {wide ? (
-        <Flex h="100%">
+        <Flex flex="1" minH={0}>
           <Box flex="1" minW={0}>{catalog}</Box>
           {!panelHidden && (
             <Box w="clamp(300px, 32%, 380px)" borderLeftWidth="1px" borderColor="border">
@@ -746,7 +734,7 @@ export function POSPage() {
           )}
         </Flex>
       ) : (
-        <Flex direction="column" h="100%">
+        <Flex direction="column" flex="1" minH={0}>
           <Box flex="1" minH={0}>{catalog}</Box>
           {hayAlgo && (
           <HStack h="64px" px={3} bg="colorPalette.600" color="white" gap={2}>
@@ -926,35 +914,31 @@ export function POSPage() {
       <AutoPrintTicket order={printOrder} />
       {/* La comanda sale en cuanto el servidor confirma el envío, solo con los renglones que dijo. */}
       <KitchenTicket order={comanda?.order ?? null} soloLineas={comanda?.ids} />
-    </Box>
+      {cobroConCaja.aviso}
+    </Flex>
   );
 }
 
 // Aviso de que la caja abierta ya no es de hoy. No bloquea el cobro, a propósito: un negocio en
 // operación prefiere una fecha corrida a una caja parada. `deOtroDia` lo decide el servidor.
-function AvisoDeTurnoViejo({ estado }: { estado?: { deOtroDia?: boolean; openedAt?: string } }) {
+function AvisoDeTurnoViejo({ estado }: { estado?: { open?: boolean; deOtroDia?: boolean; openedAt?: string } }) {
   const [oculto, setOculto] = useState(false);
   const horaNegocio = useHoraDelNegocio();
   const navigate = useNavigate();
-  if (!estado?.deOtroDia || oculto) return null;
+  if (!estado?.open || !estado.deOtroDia || oculto) return null;
   return (
-    <HStack bg="orange.subtle" borderBottomWidth="1px" borderColor="orange.emphasized"
-      px={3} py={1} gap={3} justify="space-between">
-      <HStack gap={2} minW={0}>
-        <Box color="orange.fg" flexShrink={0}><LuTriangleAlert size={18} /></Box>
-        <Text fontSize="sm" truncate>
-          La caja lleva abierta desde el {horaNegocio.fechaYHora(estado.openedAt)}.
-          Ciérrala para que el corte cuadre por día.
-        </Text>
-      </HStack>
-      <HStack gap={1} flexShrink={0}>
+    <FranjaDeAviso acciones={(
+      <>
         <Button size="xs" variant="outline" minH="44px" px={3} onClick={() => navigate('/caja')}>
           Ir a caja
         </Button>
         <Button size="xs" variant="ghost" minH="44px" px={3} onClick={() => setOculto(true)}>
           Ahora no
         </Button>
-      </HStack>
-    </HStack>
+      </>
+    )}>
+      La caja lleva abierta desde el {horaNegocio.fechaYHora(estado.openedAt)}.
+      Ciérrala para que el corte cuadre por día.
+    </FranjaDeAviso>
   );
 }

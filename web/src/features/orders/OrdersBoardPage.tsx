@@ -35,6 +35,7 @@ import { ColumnaPorAceptar } from '../../shared/entrantes/ColumnaPorAceptar';
 import { useEntrantes } from '../../shared/entrantes/useEntrantes';
 import { usePestanaDePedidos, type PestanaDePedidos } from '../../shared/entrantes/estado';
 import { orderRef, orderRefShort } from '../../utils/orderRef';
+import { AvisoDeCajaCerrada, useCobrarConCaja } from '../../shared/cajaCerrada';
 
 // para_llevar ya no se ofrece al cobrar, pero hay pedidos históricos con ese tipo y sin su etiqueta
 // la tarjeta los mostraría como "para_llevar", con guion bajo.
@@ -72,6 +73,7 @@ export function OrdersBoardPage() {
   const setPestana = (p: PestanaDePedidos) => usePestanaDePedidos.setState({ pestana: p });
   const { pedidos: porAceptar } = useEntrantes();
   const [cobrando, setCobrando] = useState<BoardOrder | null>(null);
+  const cobroConCaja = useCobrarConCaja();
   const [devolviendo, setDevolviendo] = useState<{ pedido: BoardOrder; cancelando: boolean } | null>(null);
   // En qué terminal se devuelve lo cobrado con tarjeta, y si pedirá su folio (spec 032).
   const { data: infoDevolucion } = useQuery({
@@ -241,7 +243,8 @@ export function OrdersBoardPage() {
     cerrarEntregado: (o) => entregarTodo.mutate(o.id, {
       onSuccess: () => medirAccion('pedidos', 'close-order'),
     }),
-    cobrar: setCobrando,
+    // Con la caja cerrada, el aviso en vez de la hoja de cobro (spec 108).
+    cobrar: (o) => void cobroConCaja.intentar(() => setCobrando(o)),
     ticket: (o) => setTicketOrderID(o.id),
     comanda: reimprimirComanda,
     cancelar: cancel,
@@ -260,7 +263,11 @@ export function OrdersBoardPage() {
   return (
     // p={3} y no p={4}: cada píxel de margen es un píxel menos de comida a la vista, y esta
     // pantalla vive en 600 px de alto.
-    <Box p={3} h="100%" overflowY="auto">
+    // La franja de caja cerrada va FUERA del área que se desplaza: dentro se iba con el tablero al bajar.
+    // Solo en «En curso», que es donde se cobra (spec 108).
+    <Flex direction="column" h="100%">
+    {pestana === 'curso' && <AvisoDeCajaCerrada />}
+    <Box p={3} flex="1" minH={0} overflowY="auto">
       {/* Encabezado de un solo renglón. Antes ocupaba dos con el título en xl. */}
       <HStack mb={3} gap={2} flexWrap="wrap">
         <Text fontSize="lg" fontWeight="800">Pedidos</Text>
@@ -369,7 +376,9 @@ export function OrdersBoardPage() {
 
       <CobrarSheet key={cobrando?.id} order={cobrando} pantalla="pedidos"
         onClose={() => setCobrando(null)} onCobrado={() => invalidateAll()} />
+      {cobroConCaja.aviso}
     </Box>
+    </Flex>
   );
 }
 

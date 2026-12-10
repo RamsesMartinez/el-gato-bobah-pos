@@ -14,9 +14,10 @@ import (
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 )
 
-// Sin caja abierta no se vende. Antes sí se podía: la orden se creaba con register_session_id en
-// NULL y el corte la recogía después por ventana de tiempo, así que el dinero entraba a un arqueo
-// que nadie abrió — o se perdía si nunca se abría uno.
+// Sin caja abierta no se COBRA (spec 108: «tomar pedidos sí, cobrar no»). Antes de la 0061 la orden
+// se creaba con register_session_id en NULL y el corte la recogía por ventana de tiempo, así que el
+// dinero entraba a un arqueo que nadie abrió. Hoy el pedido se toma y va a cocina sin turno, y el
+// cobro sigue exigiendo la caja: ese pago no caería en ningún corte.
 func TestVentaSinCajaAbiertaSeRechaza(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
@@ -35,15 +36,22 @@ func TestVentaSinCajaAbiertaSeRechaza(t *testing.T) {
 		Payments:    []app.PaymentInput{{MethodID: efectivo, Amount: decimal.RequireFromString("80")}},
 	})
 	if !errors.Is(err, domain.ErrNoOpenRegister) {
-		t.Fatalf("debe rechazarse con ErrNoOpenRegister, fue %v", err)
+		t.Fatalf("el cobro debe rechazarse con ErrNoOpenRegister, fue %v", err)
 	}
 
-	var n int
-	if err := st.Pool.QueryRow(ctx, `select count(*) from orders`).Scan(&n); err != nil {
+	var pagos int
+	if err := st.Pool.QueryRow(ctx, `select count(*) from order_payments`).Scan(&pagos); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("no debe quedar ninguna orden a medias, hay %d", n)
+	if pagos != 0 {
+		t.Fatalf("no debe quedar ningún pago con la caja cerrada, hay %d", pagos)
+	}
+	var sinTurno int
+	if err := st.Pool.QueryRow(ctx, `select count(*) from orders where register_session_id is null`).Scan(&sinTurno); err != nil {
+		t.Fatal(err)
+	}
+	if sinTurno != 1 {
+		t.Fatalf("el pedido se toma sin turno aunque no se cobre: hay %d", sinTurno)
 	}
 }
 

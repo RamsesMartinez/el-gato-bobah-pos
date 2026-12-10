@@ -148,12 +148,25 @@ describe('cobrar desde el ticket', () => {
   test('si el envío falla la hoja no se abre y el motivo queda en el pie', async () => {
     usePosStore.getState().seleccionar({ kind: 'draft', id: 'd-1' });
     api.getDraft.mockResolvedValue(draft());
-    api.sendDraft.mockRejectedValue(new ApiError(409, 'NO_OPEN_REGISTER', 'x', 'r'));
+    api.sendDraft.mockRejectedValue(new ApiError(409, 'DRAFT_DISCARDED', 'x', 'r'));
     montar();
     await userEvent.click(await screen.findByRole('button', { name: /Enviar y cobrar/ }));
-    expect(await screen.findByText('No hay caja abierta')).toBeInTheDocument();
+    expect(await screen.findByText('Esa cuenta se descartó en otra tableta.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Efectivo' })).toBeNull();
-    expect(usePosStore.getState().selected).toEqual({ kind: 'draft', id: 'd-1' });
+  });
+
+  // Spec 108: con la caja cerrada «Enviar y cobrar» manda a cocina y avisa que hay que abrir la caja,
+  // en vez de abrir la hoja de cobro (el servidor rechazaría el pago).
+  test('con la caja cerrada se envía y sale el aviso, no la hoja de cobro', async () => {
+    cashStatus.current = { open: false };
+    usePosStore.getState().seleccionar({ kind: 'draft', id: 'd-1' });
+    api.getDraft.mockResolvedValue(draft());
+    api.sendDraft.mockResolvedValue({ order: PEDIDO, printLineIds: [], created: true });
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Enviar y cobrar/ }));
+    expect(await screen.findByText('Para cobrar este pedido hay que abrir la caja. El pedido ya está en cocina y se queda guardado.')).toBeInTheDocument();
+    expect(api.sendDraft).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Efectivo' })).toBeNull();
   });
 
   test('sin conexión cobrar está apagado', async () => {

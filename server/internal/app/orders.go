@@ -273,24 +273,15 @@ func (s *OrdersService) Create(ctx context.Context, cmd CreateOrderCmd) (*OrderV
 		return nil, err
 	}
 
-	// Sin turno abierto no se cobra. Va ANTES de armar el pedido para no gastar consultas en algo
-	// que se va a rechazar, y después de la idempotencia para que un reintento de una venta que ya
-	// entró siga devolviéndola aunque entretanto se haya cerrado la caja.
-	sess, err := s.store.QC(ctx).GetOpenPrimarySession(ctx)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrNoOpenRegister
-		}
-		return nil, err
-	}
-
+	// Sin caja abierta el pedido se toma igual y nace sin turno (spec 108: «tomar pedidos sí, cobrar
+	// no»); el turno se decide dentro de la transacción (saleSessionInTx).
 	plan, err := s.prepareCreate(ctx, cmd)
 	if err != nil {
 		return nil, err
 	}
 	var orderID int64
 	err = s.store.WithTx(ctx, func(q *db.Queries) error {
-		orderID, err = s.createInTx(ctx, q, plan, sess.ID)
+		orderID, err = s.createInTx(ctx, q, plan)
 		return err
 	})
 	if err != nil {
@@ -413,8 +404,12 @@ func (s *OrdersService) prepareCreate(ctx context.Context, cmd CreateOrderCmd) (
 
 // createInTx escribe el pedido dentro de la transacción de quien llama: folio del turno, nombre,
 // renglones, inventario por renglón y todo marcado como enviado a cocina.
-func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *createPlan, sessionID int64) (int64, error) {
+func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *createPlan) (int64, error) {
 	cmd, built, folio := p.cmd, p.built, p.folio
+	sessionID, err := saleSessionInTx(ctx, q)
+	if err != nil {
+		return 0, err
+	}
 	folioNombre, err := resolverFolio(ctx, q, cmd, sessionID)
 	if err != nil {
 		return 0, err
@@ -427,7 +422,7 @@ func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *create
 		DeliveryPlatformID:  cmd.DeliveryPlatformID,
 		CustomerName:        cmd.CustomerName,
 		Notes:               cmd.Notes,
-		RegisterSessionID:   &sessionID,
+		RegisterSessionID:   sessionID,
 		OpenedBy:            cmd.OpenedBy,
 		Subtotal:            built.Subtotal,
 		Total:               built.Total,
@@ -782,7 +777,7 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 	if err != nil {
 		return nil, err
 	}
-	view.CanSplit = o.DeliveryPlatformID == nil && shift.SessionStatus == string(db.SessionStatusAbierta)
+	view.CanSplit = o.DeliveryPlatformID == nil && domain.OrderShiftLive(shift.RegisterSessionID != nil, shift.SessionStatus, string(shift.Status))
 	switch plat, err := s.store.QC(ctx).PlatformThatCollectedOrder(ctx, id); {
 	case err == nil:
 		view.PlatformName, view.PlatformDisplayID = plat.PlatformName, plat.DisplayID
@@ -1754,15 +1749,19 @@ func insertOrderWithReference(ctx context.Context, q *db.Queries, p db.CreateOrd
 // un día tumbaba la venta con un 500 por un choque del índice único de nombres, y el operador se
 // quedaba sin poder cobrar hasta el día siguiente — un choque de NOMBRE impidiendo una venta,
 // cuando el nombre existe para cantar el pedido, no para autorizarlo.
-func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessionID int64) (string, error) {
+func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessionID *int64) (string, error) {
 	// Dos ventas del mismo turno no eligen nombre a la vez (spec 104: antes lo serializaba el contador
 	// del número por turno). Lo llaman crear (con el turno ya tomado `for share`) y pasar renglones
 	// (con el pedido de origen bloqueado); en los dos va al final, sin otro candado después que pueda
-	// cruzarse.
-	if err := q.LockSessionFolioNames(ctx, sessionID); err != nil {
+	// cruzarse. Sin turno (spec 108) el candado es el de los pedidos sin turno de la sucursal.
+	if sessionID != nil {
+		if err := q.LockSessionFolioNames(ctx, *sessionID); err != nil {
+			return "", err
+		}
+	} else if err := q.LockShiftlessFolioNames(ctx); err != nil {
 		return "", err
 	}
-	usados, err := folioNamesUsedInSession(ctx, q, sessionID)
+	usados, err := usedFolioNames(ctx, q, sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -1847,16 +1846,16 @@ func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessi
 // con dos listas, la pantalla propondría nombres que el servidor descarta y el operador vería
 // cambiar el que ya le dijo al cliente. Consultarla no consume nada.
 //
-// El alcance es el TURNO, el mismo del que sale el nombre al crear el pedido. Sin turno abierto no
-// hay nada que descontar: tampoco hay forma de crear un pedido, así que la lista sale completa.
+// El alcance es el TURNO, el mismo del que sale el nombre al crear el pedido. Sin turno abierto, los
+// pedidos sin turno que la siguiente apertura reclamará (spec 108).
 func (s *OrdersService) NombresDisponibles(ctx context.Context) ([]string, error) {
 	q := s.store.QC(ctx)
-	var usados []string
-	if sess, err := q.GetOpenPrimarySession(ctx); err == nil {
-		if usados, err = folioNamesUsedInSession(ctx, q, sess.ID); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	sessionID, err := openPrimarySessionID(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	usados, err := usedFolioNames(ctx, q, sessionID)
+	if err != nil {
 		return nil, err
 	}
 	esquema, err := esquemaDeFolio(ctx, q)
@@ -1893,6 +1892,61 @@ func esquemaDeFolio(ctx context.Context, q *db.Queries) (domain.EsquemaDeFolio, 
 		return domain.EsquemaPorDefecto, nil
 	}
 	return domain.EsquemaDeFolio(e), nil
+}
+
+// usedFolioNames devuelve los nombres ya cantados en el turno o, sin turno (spec 108), los de los
+// pedidos sin turno de la sucursal que la siguiente apertura va a reclamar.
+func usedFolioNames(ctx context.Context, q *db.Queries, sessionID *int64) ([]string, error) {
+	if sessionID != nil {
+		return folioNamesUsedInSession(ctx, q, *sessionID)
+	}
+	return q.FolioNamesUsedWithoutShift(ctx)
+}
+
+// openPrimarySessionID devuelve el turno abierto de la caja principal, o nil con la caja cerrada.
+func openPrimarySessionID(ctx context.Context, q *db.Queries) (*int64, error) {
+	sess, err := q.GetOpenPrimarySession(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sess.ID, nil
+}
+
+// saleSessionInTx decide en qué turno nace un pedido, DENTRO de su transacción (spec 108).
+//
+// Con turno abierto, lo toma `for share` como el cobro: un cierre que corre a la vez espera, y el
+// pedido nunca cae en un turno ya cerrado. Sin turno, toma la caja principal `for share` y vuelve a
+// leer: la apertura toma esa fila `for update`, así que o confirmó primero y el pedido ve su turno, o
+// espera y reclama el pedido al abrir. Devuelve nil si la caja sigue cerrada.
+//
+// Si la caja principal cambia mientras se espera (spec 049), la fila deja de cumplir el `where` y no
+// vuelve: se reintenta una vez y, si sigue sin caja principal activa, se rechaza en vez de crear sin
+// candado (lo mismo que antes respondía crear sin caja principal: no hay caja).
+func saleSessionInTx(ctx context.Context, q *db.Queries) (*int64, error) {
+	for range 2 {
+		if sess, err := q.LockOpenPrimarySession(ctx); err == nil {
+			return &sess.ID, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if _, err := q.LockPrimaryRegisterForShare(ctx); errors.Is(err, pgx.ErrNoRows) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		sess, err := q.LockOpenPrimarySession(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &sess.ID, nil
+	}
+	return nil, domain.ErrNoOpenRegister
 }
 
 // folioNamesUsedInSession devuelve los nombres ya cantados en el turno, sin los nulos de antes de 0046.
@@ -2067,7 +2121,7 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 			return domain.ErrWrittenOffNoCharge
 		}
 		o := chargeOrderFrom(row.ID, string(row.Status), row.DeliveryPlatformID, row.Subtotal, row.DiscountTotal,
-			row.DeliveryFee, row.Total, row.SessionStatus)
+			row.DeliveryFee, row.Total, row.RegisterSessionID != nil, row.SessionStatus)
 		sumas, err := q.SumOrderPayments(ctx, cmd.OrderID)
 		if err != nil {
 			return err
@@ -2131,6 +2185,14 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 				return domain.ErrNoOpenRegister
 			}
 			return err
+		}
+		// Un pedido de mostrador tomado sin caja que la apertura no alcanzó (más viejo que el último
+		// cierre, la caja principal cambió) entra al turno de su pago (spec 108): si no, el dinero caería
+		// en este corte y la venta en ninguno. Con el turno ya tomado, un cierre no se cruza.
+		if row.RegisterSessionID == nil {
+			if _, err := q.ClaimCounterOrder(ctx, db.ClaimCounterOrderParams{SessionID: &sess.ID, ID: row.ID}); err != nil {
+				return err
+			}
 		}
 		amount, covered, err := chargeAmount(ctx, q, o, pagado, shape, cmd.Amount, cmd.Lines, cmd.Split)
 		if err != nil {
@@ -2304,7 +2366,7 @@ func (s *OrdersService) Quote(ctx context.Context, cmd QuoteCmd) (*QuoteResult, 
 		return nil, err
 	}
 	o := chargeOrderFrom(row.ID, string(row.Status), row.DeliveryPlatformID, row.Subtotal, row.DiscountTotal,
-		row.DeliveryFee, row.Total, row.SessionStatus)
+		row.DeliveryFee, row.Total, row.RegisterSessionID != nil, row.SessionStatus)
 	sumas, err := q.SumOrderPayments(ctx, cmd.OrderID)
 	if err != nil {
 		return nil, err
@@ -2342,14 +2404,15 @@ type chargeOrder struct {
 	Discount   decimal.Decimal
 	Shipping   decimal.Decimal
 	Total      decimal.Decimal
-	// ShiftOpen dice si el turno del pedido sigue abierto. Un pedido sin turno (de antes) cuenta
-	// como cerrado.
+	// ShiftOpen dice si el pedido se cobra en el turno abierto: su turno sigue vivo
+	// (domain.OrderShiftLive), o es de mostrador sin turno, que el cobro reclama (spec 108). La misma
+	// regla en /quote y en /pay: si no, la cotización rechazaría lo que el cobro sí cobra.
 	ShiftOpen bool
 }
 
-func chargeOrderFrom(id int64, status string, platform *int16, subtotal, discount, shipping, total decimal.Decimal, session string) chargeOrder {
+func chargeOrderFrom(id int64, status string, platform *int16, subtotal, discount, shipping, total decimal.Decimal, hasSession bool, session string) chargeOrder {
 	return chargeOrder{ID: id, Status: status, PlatformID: platform, Subtotal: subtotal, Discount: discount,
-		Shipping: shipping, Total: total, ShiftOpen: session == string(db.SessionStatusAbierta)}
+		Shipping: shipping, Total: total, ShiftOpen: domain.OrderShiftLive(hasSession, session, status) || (!hasSession && platform == nil)}
 }
 
 // chargeAmount decide cuánto se cobra y qué cubre, para Charge y para Quote: una sola regla.
