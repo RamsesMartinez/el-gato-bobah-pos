@@ -79,6 +79,11 @@ export function IncomingAlertSection() {
             );
           })}
         </HStack>
+        {plataformas.length === 0 && (
+          <Text fontSize="sm" color="fg.muted" mb={3}>
+            Cuando conectes una tienda de una plataforma (Plataformas → Conexión), aquí podrás darle su propio sonido.
+          </Text>
+        )}
         <SimpleGrid columns={2} gap={2}>
           {plataforma && (
             <Button gridColumn="span 2" minH="52px" aria-pressed={actual === BASE} justifyContent="space-between"
@@ -119,7 +124,7 @@ export function IncomingAlertSection() {
           <Picker title="Volumen" value={String(data.volume)} options={VOLUMEN} focusSearch={false}
             disabled={guardar.isPending} onChange={(v) => cambiar({ volume: Number(v) })} />
           {data.volume < 100 && (
-            <Text fontSize="sm" color="fg.warning" mt={1}>El aviso suena al {data.volume} % del volumen de la tableta.</Text>
+            <Text fontSize="sm" color="fg.muted" mt={1}>El aviso suena al {data.volume} % del volumen de la tableta.</Text>
           )}
         </Box>
       </HStack>

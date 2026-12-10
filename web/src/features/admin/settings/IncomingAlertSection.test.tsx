@@ -133,6 +133,20 @@ describe('Ajustes › Aviso de pedidos (maqueta C)', () => {
     expect(await screen.findByText('El aviso suena al 50 % del volumen de la tableta.')).toBeInTheDocument();
   });
 
+  // Prueba con usuario nuevo: sin tienda conectada no hay pestañas de plataforma, y sin decirlo la
+  // persona busca a Uber Eats sin encontrarlo.
+  it('sin tiendas conectadas dice cuándo aparecen las plataformas', async () => {
+    guardado.platforms = [];
+    pinta();
+    expect(await screen.findByText(/Cuando conectes una tienda/)).toBeInTheDocument();
+  });
+
+  it('con tiendas conectadas no lo dice', async () => {
+    pinta();
+    await screen.findByRole('button', { name: 'Campana' });
+    expect(screen.queryByText(/Cuando conectes una tienda/)).not.toBeInTheDocument();
+  });
+
   it('sin control nativo: ni select ni barra deslizante', async () => {
     const { container } = pinta();
     await screen.findByRole('button', { name: 'Campana' });
