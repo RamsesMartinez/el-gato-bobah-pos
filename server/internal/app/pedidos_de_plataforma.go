@@ -226,6 +226,20 @@ type AvisoRecibido struct {
 	// Cambio: lo que la tableta pinta cambió —llegó un pedido o la plataforma canceló uno pendiente—.
 	// Una cancelación tardía de un pedido ya aceptado no cambia nada.
 	Cambio bool
+
+	// Lo que sigue lo usa el registro de avisos (spec 106), y viene lleno TAMBIÉN cuando hay error:
+	// un aviso rechazado por ambiente ya sabe de qué empresa era.
+	Conexion  int64
+	EventType string
+	StoreID   string
+	// KnownStore: el sobre nombra una tienda conectada aquí (hubo candidata activa), autentique o no.
+	KnownStore bool
+	// EnvironmentUnknown: se procesó con un X-Environment que no es el de este sistema.
+	EnvironmentUnknown bool
+	// Duplicate: ya se había procesado; se confirma sin volver a hacer nada.
+	Duplicate bool
+	// FailureKind: la clase del fallo cuando no se pudo procesar.
+	FailureKind string
 }
 
 // RecibirAviso es el camino completo de un aviso: autenticar, resolver de quién es, traer el
@@ -239,29 +253,41 @@ type AvisoRecibido struct {
 // DEVUELVE ERROR CUANDO NO SE PUDO PROCESAR, y eso es lo que hace que la plataforma reintente. Un
 // aviso confirmado que en realidad falló es un pedido perdido en silencio: el cliente espera comida
 // que nadie está haciendo.
+//
+// LA FIRMA VA ANTES QUE EL AMBIENTE (spec 106). Al revés, un aviso auténtico se rechazaba por un
+// encabezado que no va firmado —así se perdió el primer pedido de prueba el 2026-12-09— y un aviso
+// falso recibía una respuesta distinta según el encabezado que trajera.
 func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataforma string, in AvisoEntrante) (AvisoRecibido, error) {
-	if in.Ambiente != "" && !equalFold(in.Ambiente, s.ambiente) {
-		return AvisoRecibido{}, fmt.Errorf("%w: llegó de %q y aquí es %q", domain.ErrAmbienteEquivocado, in.Ambiente, s.ambiente)
-	}
 	var sobre sobreDelAviso
 	if err := json.Unmarshal(in.Crudo, &sobre); err != nil {
 		return AvisoRecibido{}, fmt.Errorf("%w: el cuerpo no es JSON", domain.ErrValidation)
 	}
+	r := AvisoRecibido{EventType: sobre.EventType, StoreID: sobre.Meta.StoreID}
 	if sobre.EventID == "" || sobre.Meta.StoreID == "" {
-		return AvisoRecibido{}, fmt.Errorf("%w: el aviso no trae identificador ni tienda", domain.ErrValidation)
+		return r, fmt.Errorf("%w: el aviso no trae identificador ni tienda", domain.ErrValidation)
 	}
 
-	conexion, empresa, err := s.resolverTienda(ctx, plataforma, sobre.Meta.StoreID, func(l domain.LlavesDeFirma) bool {
+	conexion, empresa, known, err := s.resolverTienda(ctx, plataforma, sobre.Meta.StoreID, func(l domain.LlavesDeFirma) bool {
 		return l.Verifican(in.Crudo, in.Firma)
 	})
+	r.KnownStore = known
 	if err != nil {
-		return AvisoRecibido{}, err
+		return r, err
+	}
+	r.Empresa, r.Conexion = empresa, conexion
+
+	// Antes de guardar nada: un aviso de sandbox no deja ni el evento en producción.
+	switch domain.ClassifyEnvironment(s.ambiente, in.Ambiente) {
+	case domain.EnvRejected:
+		return r, fmt.Errorf("%w: llegó de %q y aquí es %q", domain.ErrAmbienteEquivocado, in.Ambiente, s.ambiente)
+	case domain.EnvUnknown:
+		r.EnvironmentUnknown = true
 	}
 
 	// A partir de aquí TODO corre con el tenant fijado en la empresa que la firma identificó.
 	ctx, soltar, err := s.store.AcquireTenant(ctx, empresa)
 	if err != nil {
-		return AvisoRecibido{}, fmt.Errorf("tomar la conexión de la empresa: %w", err)
+		return r, fmt.Errorf("tomar la conexión de la empresa: %w", err)
 	}
 	defer soltar()
 
@@ -269,12 +295,13 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	// proceso se muere a media llamada, el aviso ya está en disco y el reintento lo encuentra.
 	eventoID, repetido, err := s.recordWebhookEvent(ctx, sobre.EventID, sobre.EventType, conexion, in.Crudo)
 	if err != nil {
-		return AvisoRecibido{}, err
+		return r, err
 	}
 	if repetido {
 		// Ya procesado (o otra petición lo procesa ahora). Se CONFIRMA igual: no confirmarlo haría
 		// que la plataforma lo reintente para siempre.
-		return AvisoRecibido{Empresa: empresa}, nil
+		r.Duplicate = true
+		return r, nil
 	}
 
 	efecto, claseDeFallo, err := s.procesar(ctx, plataforma, conexion, sobre)
@@ -282,16 +309,18 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	var fallo *string
 	if err != nil {
 		desenlace, fallo = "fallido", ptr(string(claseDeFallo))
+		r.FailureKind = string(claseDeFallo)
 	}
 	if e := s.store.QC(ctx).MarkWebhookEventDone(ctx, db.MarkWebhookEventDoneParams{
 		ID: eventoID, Outcome: &desenlace, FailureKind: fallo,
 	}); e != nil {
-		return AvisoRecibido{}, fmt.Errorf("cerrar el aviso: %w", e)
+		return r, fmt.Errorf("cerrar el aviso: %w", e)
 	}
 	if err != nil {
-		return AvisoRecibido{}, err
+		return r, err
 	}
-	return AvisoRecibido{Empresa: empresa, PedidoNuevo: efecto.nuevo, Cambio: efecto.nuevo || efecto.cancelado}, nil
+	r.PedidoNuevo, r.Cambio = efecto.nuevo, efecto.nuevo || efecto.cancelado
+	return r, nil
 }
 
 // recordWebhookEvent guarda el aviso crudo ANTES de llamar a la plataforma, en su propia transacción: si
@@ -345,12 +374,16 @@ func (s *PedidosDePlataformaService) recordWebhookEvent(ctx context.Context, eve
 // capturan la MISMA del mismo tablero. Ahí quien se lleva el pedido lo decidiría el orden físico de
 // las filas, que cambia con un VACUUM, y el pedido y su dinero entrarían a la empresa equivocada sin
 // que nada falle. Una ambigüedad no se arregla reintentando: elegir a ciegas es peor que no elegir.
-func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, plataforma, tienda string, verifica func(domain.LlavesDeFirma) bool) (int64, int64, error) {
+//
+// `known` dice si la tienda es una conectada aquí (hubo candidata activa), autentique o no: el
+// registro de avisos le da su propio presupuesto, para que un barrido no desplace el aviso real de
+// una tienda con la llave rotada. No sale en la respuesta: el 401 sigue siendo el mismo.
+func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, plataforma, tienda string, verifica func(domain.LlavesDeFirma) bool) (conexion, empresa int64, known bool, _ error) {
 	candidatas, err := s.store.Q.CandidatasDelAviso(ctx, db.CandidatasDelAvisoParams{
 		ExternalStoreID: tienda, PlatformName: plataforma,
 	})
 	if err != nil {
-		return 0, 0, fmt.Errorf("buscar la tienda del aviso: %w", err)
+		return 0, 0, false, fmt.Errorf("buscar la tienda del aviso: %w", err)
 	}
 
 	var duenias []db.CandidatasDelAvisoRow
@@ -358,12 +391,13 @@ func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, platafo
 		if !c.IsActive {
 			continue
 		}
+		known = true
 		llaves, err := s.llavesDe(ctx, c.CompanyID, c.ConnectionID)
 		if err != nil {
 			// Una candidata cuya llave no se puede leer NO se salta en silencio: podría ser la
 			// dueña, y saltarla convertiría un problema de permisos en un «firma inválida» que
 			// manda a quien depure a buscar en el lugar equivocado.
-			return 0, 0, fmt.Errorf("leer la llave de la conexión %d: %w", c.ConnectionID, err)
+			return 0, 0, known, fmt.Errorf("leer la llave de la conexión %d: %w", c.ConnectionID, err)
 		}
 		if verifica(llaves) {
 			duenias = append(duenias, c)
@@ -372,18 +406,18 @@ func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, platafo
 
 	switch len(duenias) {
 	case 1:
-		return duenias[0].ConnectionID, duenias[0].CompanyID, nil
+		return duenias[0].ConnectionID, duenias[0].CompanyID, known, nil
 	case 0:
 		// MISMO ERROR para «no conocemos esa tienda» y «la firma no cuadra», a propósito:
 		// distinguirlos le diría a quien prueba a ciegas cuándo va acertando el identificador de
 		// una tienda real.
-		return 0, 0, domain.ErrFirmaInvalida
+		return 0, 0, known, domain.ErrFirmaInvalida
 	default:
 		// Se responde lo MISMO que a una firma inválida —no se delata que la tienda existe ni que
 		// hay dos— pero queda el evento de seguridad, que es lo único que permite notarlo.
 		logging.SecurityEvent(ctx, "webhook_tienda_ambigua",
 			"platform", plataforma, "candidatas", len(duenias))
-		return 0, 0, fmt.Errorf("%w: %d empresas validan ese aviso", domain.ErrFirmaInvalida, len(duenias))
+		return 0, 0, known, fmt.Errorf("%w: %d empresas validan ese aviso", domain.ErrFirmaInvalida, len(duenias))
 	}
 }
 
@@ -597,20 +631,6 @@ func textoDe(p *string) string {
 		return ""
 	}
 	return *p
-}
-
-func equalFold(a, b string) bool {
-	return len(a) == len(b) && (a == b || lower(a) == lower(b))
-}
-
-func lower(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'A' && b[i] <= 'Z' {
-			b[i] += 32
-		}
-	}
-	return string(b)
 }
 
 // PedidoPendiente es lo que la tableta pinta para decidir.

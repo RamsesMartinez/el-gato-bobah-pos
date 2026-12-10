@@ -19,6 +19,8 @@ import (
 // que este proceso lea un cuerpo arbitrariamente grande en una ruta que no pide sesión.
 const maxBytesDeAviso = 64 << 10
 
+const uberEatsPlatformName = "Uber Eats"
+
 // WebhookDePlataforma recibe los avisos de una plataforma de reparto.
 //
 // **ES LA PRIMERA RUTA DEL NEGOCIO SIN SESIÓN DE USUARIO.** Quien llama es la plataforma, no una
@@ -33,8 +35,10 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	plataforma := plataformaDeRuta(chi.URLParam(r, "plataforma"))
 	// DiDi apagado (DIDI_ENV vacío) es como si la ruta no existiera: un aviso firmado con
 	// credenciales que quedaron de cuando estaba prendido entraría y sonaría hasta vencer, sin cliente
-	// con qué confirmarlo.
-	if plataforma == "" || (plataforma == domain.DiDiPlatformName && !h.cfg.DiDiEnabled()) {
+	// con qué confirmarlo. Uber igual (spec 106): sin UBER_EATS_ENV no hay contra qué comparar el
+	// ambiente del aviso.
+	if plataforma == "" || (plataforma == domain.DiDiPlatformName && !h.cfg.DiDiEnabled()) ||
+		(plataforma == uberEatsPlatformName && !h.cfg.UberEatsEnabled()) {
 		Error(w, domain.ErrNotFound)
 		return
 	}
@@ -110,7 +114,7 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 func plataformaDeRuta(s string) string {
 	switch s {
 	case "uber-eats":
-		return "Uber Eats"
+		return uberEatsPlatformName
 	case "didi":
 		return domain.DiDiPlatformName
 	default:
