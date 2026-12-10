@@ -22,7 +22,11 @@ import { StockPage } from './features/backoffice/StockPage';
 import { ReportsPage } from './features/backoffice/ReportsPage';
 import { EmployeesPage } from './features/admin/EmployeesPage';
 import { CatalogPage } from './features/admin/CatalogPage';
-import { PlataformasPage } from './features/admin/PlataformasPage';
+import { ResumenPage } from './features/plataformas/ResumenPage';
+import { MenuYPreciosPage } from './features/plataformas/MenuYPreciosPage';
+import { LiquidacionesPage } from './features/plataformas/LiquidacionesPage';
+import { ConexionPage } from './features/plataformas/ConexionPage';
+import { PlatformsIndex } from './app/PlatformsIndex';
 import { EmparejarConexionPage } from './features/admin/EmparejarConexionPage';
 import { ProductsAdminPage } from './features/admin/ProductsAdminPage';
 import { RecipesPage } from './features/admin/RecipesPage';
@@ -81,10 +85,15 @@ export const App = () => {
           <Route path="opciones" element={<ModifierOptionsPage />} />
           <Route path="recetas" element={<RecipesPage />} />
         </Route>
-        {/* Menús de plataforma (spec 020). `RequirePermission` es UX/espejo: la barrera real la pone
-            `RequirePermission` en el router del backend. */}
-        <Route path="/plataformas" element={<RequirePermission path="/plataformas"><PlataformasPage /></RequirePermission>} />
-        <Route path="/plataformas/:id/emparejar" element={<RequirePermission path="/plataformas"><EmparejarConexionPage /></RequirePermission>} />
+        {/* Plataformas (spec 107): un módulo con cuatro secciones, cada una con el permiso con que el
+            servidor la sirve. `RequirePermission` es UX/espejo: la barrera real la pone el router
+            del backend. */}
+        <Route path="/plataformas" element={<PlatformsIndex />} />
+        <Route path="/plataformas/resumen" element={<RequirePermission path="/plataformas/resumen"><ResumenPage /></RequirePermission>} />
+        <Route path="/plataformas/menu" element={<RequirePermission path="/plataformas/menu"><MenuYPreciosPage /></RequirePermission>} />
+        <Route path="/plataformas/liquidaciones" element={<RequirePermission path="/plataformas/liquidaciones"><LiquidacionesPage /></RequirePermission>} />
+        <Route path="/plataformas/conexion" element={<RequirePermission path="/plataformas/conexion"><ConexionPage /></RequirePermission>} />
+        <Route path="/plataformas/:id/emparejar" element={<RequirePermission path="/plataformas/emparejar"><EmparejarConexionPage /></RequirePermission>} />
         {/* rutas viejas → redirigen al hub (compatibilidad con enlaces existentes) */}
         <Route path="/productos" element={<Navigate to="/catalogo/productos" replace />} />
         <Route path="/opciones" element={<Navigate to="/catalogo/opciones" replace />} />

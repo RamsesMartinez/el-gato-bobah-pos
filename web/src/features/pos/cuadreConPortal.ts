@@ -1,7 +1,7 @@
 import type { Menu } from '../../types/pos';
 import { round2 } from '../../domain/cobro';
 import { montoTecleado } from '../../domain/numeros';
-import { deltaDeLista, precioDeLista } from './precioPlataforma';
+import { deltaDeLista, precioDeLista } from '../../domain/precioPlataforma';
 
 // Un precio de la plataforma que aparece en la cuenta: un producto o el cargo de una opción. Es lo que
 // la hoja «¿Por qué no cuadra?» ofrece corregir (spec 100, opción A de las maquetas).

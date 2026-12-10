@@ -56,7 +56,7 @@ func TestPreciosDePlataformaSonUsablesPorElRolDeApp(t *testing.T) {
 	// La otra tabla del par: el grant se otorga tabla por tabla, así que una puede tenerlo y la
 	// otra no.
 	if err := appSt.WithTenant(ctx, defaultCompanyID, func(q *db.Queries) error {
-		_, e := q.GetOptionPlatformPrices(ctx, plataforma)
+		_, e := q.ListManualOptionPlatformPrices(ctx, plataforma)
 		return e
 	}); err != nil {
 		t.Fatalf("select sobre modifier_option_platform_prices: %v (¿falta el grant?)", err)

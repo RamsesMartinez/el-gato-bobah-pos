@@ -1,6 +1,8 @@
 import { Button, HStack, Text } from '@chakra-ui/react';
 import { LuArrowLeft } from 'react-icons/lu';
 import { useNavigate, useParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import { listarConexiones } from '../../api/plataformas';
 import { Page } from '../../components/Page';
 import { EmparejarPage } from './EmparejarPage';
 
@@ -14,6 +16,11 @@ export function EmparejarConexionPage() {
   const { id } = useParams();
   const navegar = useNavigate();
   const conexionId = Number(id);
+  // Para volver a «Menú y precios» con la pestaña y el chip de esta tienda. Es la misma consulta
+  // (y la misma llave) que usan las secciones del módulo, así que casi siempre ya está en caché.
+  const { data: conexiones } = useQuery({ queryKey: ['platform-connections'], queryFn: listarConexiones });
+  const platformId = conexiones?.find((c) => c.id === conexionId)?.platformId;
+  const volver = `/plataformas/menu?${platformId ? `p=${platformId}&` : ''}t=${conexionId}`;
 
   if (!Number.isFinite(conexionId) || conexionId <= 0) {
     return (
@@ -28,8 +35,8 @@ export function EmparejarConexionPage() {
   return (
     <Page fill py={3}>
       <HStack>
-        <Button variant="ghost" minH="44px" onClick={() => navegar('/plataformas')}>
-          <LuArrowLeft /> Tiendas
+        <Button variant="ghost" minH="44px" onClick={() => navegar(volver)}>
+          <LuArrowLeft /> Menú y precios
         </Button>
       </HStack>
       <EmparejarPage conexionId={conexionId} />

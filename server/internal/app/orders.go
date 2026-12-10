@@ -1268,21 +1268,17 @@ func listaDePreciosQ(ctx context.Context, q *db.Queries, platformID *int16) (lis
 	}
 	lista.margen = plat.PriceMarkupPct
 
-	precios, err := q.GetProductPlatformPrices(ctx, *platformID)
+	prods, opts, err := effectivePlatformPrices(ctx, q, *platformID)
 	if err != nil {
 		return lista, err
 	}
-	for _, p := range precios {
+	for id, p := range prods {
 		precio := p.Price
-		lista.producto[p.ProductID] = &precio
+		lista.producto[id] = &precio
 	}
-	deltas, err := q.GetOptionPlatformPrices(ctx, *platformID)
-	if err != nil {
-		return lista, err
-	}
-	for _, d := range deltas {
-		delta := d.PriceDelta
-		lista.opcion[d.OptionID] = &delta
+	for id, d := range opts {
+		delta := d.Price
+		lista.opcion[id] = &delta
 	}
 	return lista, nil
 }

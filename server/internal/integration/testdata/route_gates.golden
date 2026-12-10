@@ -6,6 +6,8 @@ DELETE /api/v1/admin/platform-menus/connections/{id}/local-exclusions admin,gere
 DELETE /api/v1/admin/products/{id}/groups/{groupId} admin,gerente
 DELETE /api/v1/admin/products/{id}/image admin,gerente
 DELETE /api/v1/business-settings/ticket-logo admin,gerente
+DELETE /api/v1/platform-prices/modifier-option admin,gerente,cajero
+DELETE /api/v1/platform-prices/product admin,gerente,cajero
 DELETE /api/v1/roles/{id} admin
 DELETE /api/v1/stock/articles/{id}/density admin,gerente
 DELETE /api/v1/stock/counts/{id}/lines/{ingredientId} admin,gerente
@@ -26,6 +28,7 @@ GET /api/v1/admin/platform-menus/connections/{id}/candidates admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/differences admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/links/count admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/pairing admin,gerente
+GET /api/v1/admin/platform-menus/connections/{id}/prices admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/reads admin,gerente
 GET /api/v1/admin/products/ admin,gerente
 GET /api/v1/admin/products/{id}/alt-names/similar admin,gerente
@@ -72,6 +75,8 @@ GET /api/v1/orders/{id}/settlement admin,gerente
 GET /api/v1/payment-methods admin,gerente,cajero,mesero
 GET /api/v1/payment-methods/all admin,gerente
 GET /api/v1/permissions admin
+GET /api/v1/platform-settlements admin,gerente
+GET /api/v1/platform-settlements/summary admin,gerente
 GET /api/v1/pos/folio-names admin,gerente,cajero,mesero
 GET /api/v1/pos/menu admin,gerente,cajero,mesero
 GET /api/v1/pos/menu/sold-out admin,gerente,cajero,mesero
@@ -288,6 +293,8 @@ PUT /api/v1/me/preferences/{key} admin,gerente,cajero,mesero
 PUT /api/v1/orders/{id}/discount admin,gerente,cajero,mesero
 PUT /api/v1/orders/{id}/lines/{lineId}/modifiers admin,gerente,cajero,mesero
 PUT /api/v1/orders/{id}/settlement admin,gerente
+PUT /api/v1/platform-prices/modifier-option admin,gerente,cajero
+PUT /api/v1/platform-prices/product admin,gerente,cajero
 PUT /api/v1/settings/cash-close admin,gerente
 PUT /api/v1/settings/cash-close/opener-clock-out admin,gerente
 PUT /api/v1/settings/count-limits admin,gerente

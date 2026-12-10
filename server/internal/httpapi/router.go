@@ -477,6 +477,9 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// mezclarlas ahí pondría la comisión al lado del total de ventas, que es
 					// exactamente la invitación a restarlas que esta feature evita.
 					r.Get("/platform-settlements/summary", h.PlatformSettlementSummary)
+					// La lista de Liquidaciones del módulo de Plataformas (spec 107): mismo gate que las
+					// cifras, porque es el mismo dinero visto renglón por renglón.
+					r.Get("/platform-settlements", h.ListPlatformSettlements)
 				})
 				// Gestión del catálogo de cajas (alta/renombrar/activar) = configuración → admin/gerente.
 				r.With(RequirePermission(h.permissions, domain.PermCashConfigure)).Group(func(r chi.Router) {
@@ -781,6 +784,7 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					r.Route("/connections/{id}", func(r chi.Router) {
 						r.Delete("/", h.DeletePlatformConnection)
 						r.Get("/links/count", h.CountPlatformLinks)
+						r.Get("/prices", h.PlatformStorePrices)
 						// Limitado por usuario con su PROPIO contador: cada lectura baja 211 KB de
 						// un tercero y escribe 222 filas, y el menú de un restaurante cambia en
 						// semanas. Una ráfaga solo puede ser un bucle en la pantalla.

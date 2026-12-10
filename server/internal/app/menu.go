@@ -155,17 +155,19 @@ func (s *MenuService) Build(ctx context.Context) (*MenuDoc, error) {
 	}
 	for _, pl := range platRows {
 		doc.Platforms = append(doc.Platforms, MenuPlatform{ID: pl.ID, Name: pl.Name, MarkupPct: pl.PriceMarkupPct})
-		precios, err := s.store.QC(ctx).GetProductPlatformPrices(ctx, pl.ID)
+		// La regla de la captura manual (spec 107): el precio de la tienda de la sucursal, si no el
+		// capturado a mano. Es la MISMA función que usa el cobro.
+		prods, opts, err := effectivePlatformPrices(ctx, s.store.QC(ctx), pl.ID)
 		if err != nil {
 			return nil, err
 		}
-		if len(precios) > 0 {
+		if len(prods) > 0 {
 			m := map[int64]decimal.Decimal{}
 			sync := map[int64]time.Time{}
-			for _, x := range precios {
-				m[x.ProductID] = x.Price
-				if x.SyncedAt.Valid {
-					sync[x.ProductID] = x.SyncedAt.Time
+			for id, x := range prods {
+				m[id] = x.Price
+				if x.SyncedAt != nil {
+					sync[id] = *x.SyncedAt
 				}
 			}
 			doc.PlatformPrices[pl.ID] = m
@@ -173,17 +175,13 @@ func (s *MenuService) Build(ctx context.Context) (*MenuDoc, error) {
 				doc.PlatformSynced[pl.ID] = sync
 			}
 		}
-		deltas, err := s.store.QC(ctx).GetOptionPlatformPrices(ctx, pl.ID)
-		if err != nil {
-			return nil, err
-		}
-		if len(deltas) > 0 {
+		if len(opts) > 0 {
 			m := map[int64]decimal.Decimal{}
 			sync := map[int64]time.Time{}
-			for _, x := range deltas {
-				m[x.OptionID] = x.PriceDelta
-				if x.SyncedAt.Valid {
-					sync[x.OptionID] = x.SyncedAt.Time
+			for id, x := range opts {
+				m[id] = x.Price
+				if x.SyncedAt != nil {
+					sync[id] = *x.SyncedAt
 				}
 			}
 			doc.PlatformModPrices[pl.ID] = m

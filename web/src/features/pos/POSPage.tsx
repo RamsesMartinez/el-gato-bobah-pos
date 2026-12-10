@@ -42,7 +42,7 @@ import { CategoryRail, type Selection } from './CategoryRail';
 import { PlatformPicker } from './PlatformPicker';
 import { AvisoSinConexion } from './AvisoSinConexion';
 import { PlatformPriceDialog } from './PlatformPriceDialog';
-import { desglosePrecio, nombreDeLista, precioDeLista } from './precioPlataforma';
+import { desglosePrecio, nombreDeLista, precioDeLista } from '../../domain/precioPlataforma';
 import { SearchBar } from './SearchBar';
 import { FilaDeCuentas } from './FilaDeCuentas';
 import { AccountsColumn } from './AccountsColumn';

@@ -24,6 +24,11 @@ export interface ContextoDeAudio {
 /** Genera el sonido que se repite. Cambiar el tono es cambiar esta función (FR-013). */
 export type Tono = (ctx: ContextoDeAudio) => AudioBuffer;
 
+// AMPLITUD_MAXIMA: el timbre suena siempre al máximo (spec 107). No hay control de volumen: el
+// volumen ES la amplitud de las muestras, y el destino de audio recorta todo lo que pase de ±1, que
+// es la distorsión. 0.97 deja margen al redondeo del remuestreo del navegador.
+export const AMPLITUD_MAXIMA = 0.97;
+
 // Dos pitidos agudos y una pausa, en un ciclo de 2 s: se oye sobre el ruido de una cocina sin ser
 // un timbre continuo que nadie aguanta.
 export const tonoPorOmision: Tono = (ctx) => {
@@ -36,7 +41,7 @@ export const tonoPorOmision: Tono = (ctx) => {
     for (let i = 0; i < n && a + i < largo; i++) {
       // Rampa de 5 ms al entrar y al salir: sin ella cada pitido suena con un chasquido.
       const rampa = Math.min(1, i / (0.005 * ctx.sampleRate), (n - i) / (0.005 * ctx.sampleRate));
-      datos[a + i] = 0.6 * rampa * Math.sin((2 * Math.PI * 880 * i) / ctx.sampleRate);
+      datos[a + i] = AMPLITUD_MAXIMA * rampa * Math.sin((2 * Math.PI * 880 * i) / ctx.sampleRate);
     }
   };
   pitido(0, 0.18);

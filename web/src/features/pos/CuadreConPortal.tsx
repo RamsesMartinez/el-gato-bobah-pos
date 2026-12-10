@@ -18,7 +18,7 @@ import { moneyExact as money } from '../../utils/format';
 import { TAP_LG } from '../../theme/ui';
 import type { VistaCuenta } from './cuentaEnPantalla';
 import { diferenciaConPortal, leerPortal, preciosDeLaCuenta, type PrecioEnCuenta } from './cuadreConPortal';
-import { nombreDeLista } from './precioPlataforma';
+import { nombreDeLista } from '../../domain/precioPlataforma';
 
 // CUADRAR LA CUENTA DE PLATAFORMA CON EL PORTAL (spec 100, opción A de las maquetas).
 //

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { Provider } from '../../components/ui/provider';
 import { PlatformPriceDialog } from './PlatformPriceDialog';
-import { desglosePrecio, type DesglosePrecio } from './precioPlataforma';
+import { desglosePrecio, type DesglosePrecio } from '../../domain/precioPlataforma';
 import type { Menu } from '../../types/pos';
 
 const api = vi.hoisted(() => ({

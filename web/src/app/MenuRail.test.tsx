@@ -1,9 +1,9 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Provider } from '../components/ui/provider';
-import { MenuRail } from './MenuRail';
-import { visibleModules } from './nav';
+import { MenuRail, RAIL_BUTTON_H } from './MenuRail';
+import { MENU_MODULES, visibleModules } from './nav';
 import type { Permission } from './permissions';
 import type { SessionUser } from '../stores/session';
 
@@ -49,11 +49,12 @@ describe('el riel en dos niveles (maqueta C)', () => {
     expect(divisoria.compareDocumentPosition(screen.getByRole('button', { name: 'Caja' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test('cada botón del primer nivel mide al menos 72 px', () => {
+  // 64 px desde la spec 107 (nueve módulos a 1280×854); muy por encima de los 44 px de un toque.
+  test('cada botón del primer nivel mide al menos 64 px', () => {
     renderRail(ADMIN);
     const botones = [...screen.getAllByRole('link'), ...screen.getAllByRole('button')].filter((b) => !['fuera del riel', 'atrás', 'adelante'].includes(b.textContent ?? ''));
-    expect(botones.length).toBe(8);
-    for (const b of botones) expect(parseInt(getComputedStyle(b).minHeight, 10), b.textContent ?? '').toBeGreaterThanOrEqual(72);
+    expect(botones.length).toBe(9);
+    for (const b of botones) expect(parseInt(getComputedStyle(b).minHeight, 10), b.textContent ?? '').toBeGreaterThanOrEqual(64);
   });
 
   // El cajero solo tiene Caja dentro de Caja: tocarlo no le pide un segundo toque.
@@ -103,7 +104,7 @@ describe('el riel en dos niveles (maqueta C)', () => {
 
   test('tocar el velo cierra sin navegar', () => {
     renderRail(ADMIN, '/pos');
-    fireEvent.click(screen.getByRole('button', { name: 'Menú' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Caja' }));
     fireEvent.click(document.querySelector('[data-rail-veil]')!);
     expect(panel()).toBeNull();
     expect(donde()).toBe('/pos');
@@ -124,19 +125,20 @@ describe('el riel en dos niveles (maqueta C)', () => {
     expect(panel()).toBeNull();
   });
 
-  // Emparejar es una pantalla de Plataformas: el módulo Menú se ve abierto y, en su panel, Plataformas.
+  // Emparejar es parte de «Menú y precios» (spec 107): el módulo Plataformas se ve abierto y, en su
+  // panel, esa sección.
   test('la pantalla abierta marca su módulo y su destino', () => {
     renderRail(ADMIN, '/plataformas/3/emparejar');
-    const menu = screen.getByRole('button', { name: 'Menú' });
-    expect(menu).toHaveAttribute('data-active', 'true');
+    const plataformas = screen.getByRole('button', { name: 'Plataformas' });
+    expect(plataformas).toHaveAttribute('data-active', 'true');
     expect(screen.getByRole('button', { name: 'Caja' })).toHaveAttribute('data-active', 'false');
-    fireEvent.click(menu);
-    expect(within(panel()!).getByRole('link', { name: 'Plataformas' })).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(plataformas);
+    expect(within(panel()!).getByRole('link', { name: 'Menú y precios' })).toHaveAttribute('aria-current', 'page');
   });
 
   test('en pantalla ancha se ven todos los destinos sin panel', () => {
     renderRail(ADMIN, '/pos', { wide: true, pending: 2 });
-    for (const l of ['Ventas', 'Gastos', 'Almacén', 'Plataformas', 'Asistencia', 'Empleados', 'Negocio', 'Integraciones', 'Mi cuenta']) {
+    for (const l of ['Ventas', 'Gastos', 'Almacén', 'Liquidaciones', 'Conexión', 'Asistencia', 'Empleados', 'Negocio', 'Integraciones', 'Mi cuenta']) {
       expect(screen.getByRole('link', { name: l }), l).toBeInTheDocument();
     }
     expect(screen.queryByRole('button', { expanded: false })).toBeNull();
@@ -202,7 +204,7 @@ describe('el riel en dos niveles (maqueta C)', () => {
   test('el módulo de la pantalla abierta lo dice al lector', () => {
     renderRail(ADMIN, '/gastos');
     expect(screen.getByRole('button', { name: 'Caja' })).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('button', { name: 'Menú' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'Plataformas' })).not.toHaveAttribute('aria-current');
   });
 
   // Revisión de código: el panel se escondía al cambiar de ruta pero seguía guardado; al volver con
@@ -241,5 +243,18 @@ describe('el riel en dos niveles (maqueta C)', () => {
     expect(rotulo).not.toBeNull();
     expect(rotulo.closest('a, button')).toBeNull();
     expect(getComputedStyle(rotulo).textTransform).toBe('uppercase');
+  });
+});
+
+// A 1280×854 los nueve módulos caben sin desplazar (spec 107). La cuenta usa lo que fija el riel:
+// 854 de alto menos el relleno (24), el logo con su margen (52), la flecha (16) y el pie con Tema,
+// Avisos, quien entró, Salir y versión (~130, estimado del componente) deja ~630 px para la lista.
+describe('el riel a 1280×854', () => {
+  it('los nueve módulos caben sin desplazar', () => {
+    const lista = 854 - 24 - 52 - 16 - 130;
+    const modulos = MENU_MODULES.length;
+    const ocupa = modulos * RAIL_BUTTON_H + (modulos - 1) * 4 + 9; // gap de 4 px y la línea divisoria
+    expect(modulos).toBe(9);
+    expect(ocupa).toBeLessThanOrEqual(lista);
   });
 });

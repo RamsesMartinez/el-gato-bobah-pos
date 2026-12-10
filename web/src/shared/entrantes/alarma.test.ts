@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { crearAlarma, type ContextoDeAudio } from './alarma';
+import { crearAlarma, tonoPorOmision, type ContextoDeAudio } from './alarma';
 
 // Un AudioContext falso: el navegador real no deja sonar sin un toque, y eso es justo lo que se
 // prueba. `permitido` decide si `resume()` lo deja corriendo.
@@ -144,5 +144,22 @@ describe('alarma con un contexto que ya no revive', () => {
     await espera();
     await espera();
     expect(a.estado()).toBe('sonando');
+  });
+});
+
+// El timbre suena SIEMPRE al máximo que permite el sonido sin distorsionar (spec 107): el pico llega
+// casi a 1 y ninguna muestra lo rebasa, porque el destino de audio recorta todo lo que pase de ±1 y
+// eso es la distorsión. En una cocina ruidosa un timbre bajo es un pedido que se atrasa.
+describe('el timbre por omisión', () => {
+  it('suena al máximo sin rebasar el límite', () => {
+    const datos = new Float32Array(8000 * 2);
+    const ctx = {
+      sampleRate: 8000,
+      createBuffer: (_c: number, n: number) => ({ getChannelData: () => datos.subarray(0, n), length: n }),
+    } as unknown as ContextoDeAudio;
+    tonoPorOmision(ctx);
+    const pico = datos.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(pico).toBeGreaterThanOrEqual(0.95);
+    expect(pico).toBeLessThanOrEqual(1);
   });
 });

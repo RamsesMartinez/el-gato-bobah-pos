@@ -1,7 +1,7 @@
 import { Grid, Center, Text } from '@chakra-ui/react';
 import type { Menu, MenuProduct } from '../../types/pos';
 import { ProductTile } from './ProductTile';
-import { desglosePrecio, precioDeLista, type ListaActiva } from './precioPlataforma';
+import { desglosePrecio, precioDeLista, type ListaActiva } from '../../domain/precioPlataforma';
 
 interface Props {
   products: MenuProduct[];

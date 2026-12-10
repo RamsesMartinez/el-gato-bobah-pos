@@ -1,11 +1,12 @@
+import { CONNECTIONS_KEY } from './usePlatformTabs';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
 import { LuRefreshCw } from 'react-icons/lu';
+import { useQueryClient } from '@tanstack/react-query';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import {
   diferencias,
   leerMenu,
-  listarConexiones,
   TEXTO_DE_FALLO,
   type ClaseDeDiferencia,
   type Comparacion,
@@ -76,31 +77,22 @@ function RenglonDeDiferencia({ d }: { d: Diferencia }) {
   );
 }
 
-export function MenuDePlataformaPage() {
+export function MenuDePlataformaPage({ conexion }: { conexion: ConexionDePlataforma }) {
   // El formateador único: fechas pintadas aquí saldrían en la zona del navegador, y la tableta del
   // mostrador no tiene por qué estar en la del negocio.
   const horaNegocio = useHoraDelNegocio();
-  const [conexiones, setConexiones] = useState<ConexionDePlataforma[]>([]);
-  const [activa, setActiva] = useState<number | null>(null);
+  const qc = useQueryClient();
+  // La tienda la elige la pestaña de la sección (spec 107): aquí ya no hay selector propio.
+  const activa = conexion.id;
   const [pestana, setPestana] = useState<'accionable' | 'unLado'>('accionable');
   const [cmp, setCmp] = useState<Comparacion | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
 
-  useEffect(() => {
-    listarConexiones().then((cs) => {
-      setConexiones(cs);
-      if (cs.length > 0) setActiva(cs[0].id);
-    });
-  }, []);
-
-  const conexion = conexiones.find((c) => c.id === activa) ?? null;
-
   // Todo el estado se fija en la continuación de la promesa, no en el cuerpo del efecto: hacerlo
   // síncrono encadena renders y la regla `react-hooks/set-state-in-effect` lo bloquea. `vivo` evita
   // pintar una respuesta que llegó después de cambiar de pestaña.
   const cargar = useCallback(() => {
-    if (activa == null) return () => {};
     let vivo = true;
     diferencias(activa, pestana === 'accionable' ? ACCIONABLES : DE_UN_LADO)
       .then((c) => {
@@ -122,7 +114,6 @@ export function MenuDePlataformaPage() {
   useEffect(cargar, [cargar]);
 
   const pedirLectura = async () => {
-    if (activa == null) return;
     setLeyendo(true);
     try {
       await leerMenu(activa);
@@ -130,7 +121,8 @@ export function MenuDePlataformaPage() {
       // segundos en vez de bloquear la pantalla esperándola.
       setAviso('Leyendo el menú de la app…');
       setTimeout(() => {
-        listarConexiones().then(setConexiones);
+        // La fecha de la última lectura viene con la lista de tiendas que comparten las secciones.
+        void qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
         cargar();
       }, 4000);
     } catch {
@@ -140,44 +132,20 @@ export function MenuDePlataformaPage() {
     }
   };
 
-  if (conexiones.length === 0) {
-    return <Text>Todavía no hay ninguna tienda dada de alta.</Text>;
-  }
+  const ultima = conexion.lastRead;
 
-  const ultima = conexion?.lastRead;
-
-  // NO lleva `Page`. Esta comparación se pinta DENTRO de la pantalla de plataformas, que ya está
-  // en un `Page`: envolverla en otro duplicaba 48 px de relleno que no separa nada de nada — el 8%
-  // del alto de una tableta de 600 px, gastado en márgenes, y encima recortaba el ancho una
-  // segunda vez. Si algún día se rutea sola, el `Page` lo pone la ruta, no el componente.
+  // NO lleva `Page`. Esta comparación se pinta DENTRO de «Menú y precios», que ya está en un
+  // `Page`: envolverla en otro duplicaba 48 px de relleno que no separa nada de nada — el 8% del
+  // alto de una tableta de 600 px, gastado en márgenes, y encima recortaba el ancho una segunda vez.
   return (
     <VStack align="stretch" gap={3}>
-      {/* Sin este selector, la segunda sucursal es invisible: `activa` se fijaba a la primera y
-          nunca cambiaba. El modelo soporta varias tiendas por plataforma desde el día uno. */}
-      {conexiones.length > 1 && (
-        <HStack gap={2} wrap="wrap">
-          {conexiones.map((c) => (
-            <Button
-              key={c.id}
-              minH="44px"
-              variant={c.id === activa ? 'solid' : 'outline'}
-              onClick={() => setActiva(c.id)}
-            >
-              {c.platformName} · {c.label}
-            </Button>
-          ))}
-        </HStack>
-      )}
-
       <HStack justify="space-between" wrap="wrap" gap={2}>
         <VStack align="start" gap={0}>
-          <Text fontWeight="bold">
-            {conexion?.platformName} · {conexion?.label}
-          </Text>
+          <Text fontWeight="bold">Menú de {conexion.label}</Text>
           {/* De cuándo es el dato, SIEMPRE. Sin esto la pantalla empieza a mentir el segundo día. */}
           <Text fontSize="sm" color="fg.muted">
-            {!conexion?.credentialsConfigured
-              ? 'No se puede leer el menú hasta conectar con la plataforma (en «Conexión con las plataformas»).'
+            {!conexion.credentialsConfigured
+              ? 'No se puede leer el menú hasta conectar con la plataforma (en «Conexión»).'
               : !ultima
                 ? 'Nunca se ha leído el menú de esta tienda.'
                 : ultima.status === 'en_curso'
@@ -187,15 +155,17 @@ export function MenuDePlataformaPage() {
                     : `Leído el ${horaNegocio.fechaYHora(ultima.startedAt)}`}
           </Text>
         </VStack>
-        <Button
-          minH="44px"
-          onClick={pedirLectura}
-          loading={leyendo}
-          disabled={!conexion?.credentialsConfigured}
-        >
-          <LuRefreshCw /> Leer ahora
-        </Button>
+        {conexion.credentialsConfigured && (
+          <Button minH="44px" onClick={pedirLectura} loading={leyendo}>
+            <LuRefreshCw /> Leer ahora
+          </Button>
+        )}
       </HStack>
+
+      {/* Sin acceso a la app no hay lectura posible: solo el mensaje de arriba, sin pestañas sobre
+          una lista que no puede existir. */}
+      {conexion.credentialsConfigured && (
+      <>
 
       {ultima?.stale && (
         <Badge colorPalette="orange" alignSelf="flex-start">
@@ -248,6 +218,8 @@ export function MenuDePlataformaPage() {
             <RenglonDeDiferencia key={`${d.kind}-${d.externalId ?? d.localId}`} d={d} />
           ))}
         </Box>
+      )}
+      </>
       )}
     </VStack>
   );

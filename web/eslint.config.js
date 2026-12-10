@@ -79,10 +79,10 @@ const FRONTERAS = [
             // La lista explícita además se lee como lo que es — el mapa de pantallas del producto.
             group: [
               '../admin/*', '../attendance/*', '../auth/*', '../backoffice/*', '../caja/*', '../orders/*', '../pos/*',
-              '../pwa/*', '../sales/*', '../tickets/*', '../waste/*', '../se-acabo/*', '../notificaciones/*',
+              '../pwa/*', '../sales/*', '../tickets/*', '../waste/*', '../se-acabo/*', '../notificaciones/*', '../plataformas/*',
               '**/features/admin/*', '**/features/attendance/*', '**/features/auth/*', '**/features/backoffice/*', '**/features/caja/*',
               '**/features/orders/*', '**/features/pos/*', '**/features/pwa/*',
-              '**/features/sales/*', '**/features/tickets/*', '**/features/waste/*', '**/features/se-acabo/*', '**/features/notificaciones/*',
+              '**/features/sales/*', '**/features/tickets/*', '**/features/waste/*', '**/features/se-acabo/*', '**/features/notificaciones/*', '**/features/plataformas/*',
             ],
             message:
               'Una pantalla no importa de otra pantalla. Si las dos necesitan lo mismo, bájalo a ' +
