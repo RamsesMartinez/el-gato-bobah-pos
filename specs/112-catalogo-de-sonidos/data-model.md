@@ -1,4 +1,4 @@
-# Data model: Catálogo de sonidos (migración 0145)
+# Data model: Catálogo de sonidos (migración 0146)
 
 ## business_settings (existente, una fila por empresa) — columnas nuevas
 

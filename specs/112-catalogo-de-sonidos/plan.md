@@ -9,7 +9,7 @@
 La alarma de la spec 093 deja de tener un solo timbre fijo: cada empresa elige un sonido base, uno
 por plataforma («Igual que el base» por omisión), cada cuánto se repite (2–15 s) y el volumen
 (25–100 %). Los sonidos se generan en el código (cero archivos de audio). Se guarda en columnas
-nuevas de `business_settings` y `delivery_platforms` (migración 0145), se lee y se escribe por
+nuevas de `business_settings` y `delivery_platforms` (migración 0146), se lee y se escribe por
 `/orders/incoming/sound`, y la pantalla es una sección nueva de Ajustes → Negocio. Sin configurar,
 suena exactamente como hoy.
 
@@ -19,7 +19,7 @@ suena exactamente como hoy.
 
 **Primary Dependencies**: chi, pgx + sqlc, goose; Chakra UI v3, TanStack Query, Web Audio API
 
-**Storage**: PostgreSQL — 3 columnas en `business_settings`, 1 en `delivery_platforms` (0145)
+**Storage**: PostgreSQL — 3 columnas en `business_settings`, 1 en `delivery_platforms` (0146)
 
 **Testing**: `go test` (domain, httpapi), integración contra Postgres (`make test-integration`), vitest
 
@@ -61,12 +61,17 @@ secciones (`SettingsLayout`), con permiso `business.configure` (el de la página
 - Se repite cada: 2, 3, 5, 10 o 15 s.
 - Volumen: Máximo, 75 %, 50 %, 25 %; con aviso a la vista si no está al máximo.
 
-Lo que decide la maqueta es la disposición: dónde vive «Escuchar» (dentro de la hoja del `Picker`
-o junto al valor) y si intervalo y volumen son `Picker` o botones segmentados.
+**Opción elegida (C, el dueño, 2026-12-10)**: arriba, pestañas «Base», y una por plataforma con
+tienda conectada, cada una con el nombre de lo que tiene elegido en un renglón chico. Abajo, los
+sonidos como tarjetas de 52 px en dos columnas, cada una con su botón ▷ «Escuchar» al lado (52×52);
+la elegida lleva ✓. En una pestaña de plataforma, la primera tarjeta, a todo el ancho, es «Igual que
+el base». Debajo, dos `Picker`: «Se repite» (Cada 2/3/5/10/15 s) y «Volumen» (Máximo, 75 %, 50 %,
+25 %), y bajo el volumen, si no es el máximo, «El aviso suena al N % del volumen de la tableta.»
+Cada toque guarda al instante (como Asistencia), sin botón «Guardar».
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Ajustes → Negocio → Aviso de pedidos | [A, B, C](https://claude.ai/artifact/5F8Ryo3uMoWaJfKdhw9zCc) | (pendiente del dueño; se recomienda C) | (pendiente) |
+| Ajustes → Negocio → Aviso de pedidos | [A, B, C](https://claude.ai/artifact/5F8Ryo3uMoWaJfKdhw9zCc) | C | Se escucha y se elige en la misma tarjeta, sin abrir una lista por prueba; es la única que cabe completa a 1024×600 (21 de 21 controles) |
 
 ## Project Structure
 
@@ -86,7 +91,7 @@ specs/112-catalogo-de-sonidos/
 
 ```text
 server/
-├── migrations/0145_incoming_sound.sql
+├── migrations/0146_incoming_sound.sql
 ├── queries/incoming_sound.sql                  # Get/Set ajustes, plataformas con tienda, set por plataforma
 ├── queries/pedidos_de_plataforma.sql           # ListPendingIncomingOrders + p.incoming_sound
 ├── internal/domain/incoming_sound.go(+_test)   # catálogo, listas, Validate
