@@ -5,10 +5,13 @@
 -- Las tiendas conectadas de la empresa, con el nombre de su plataforma. Una empresa puede tener
 -- VARIAS de la misma plataforma: una por sucursal.
 select c.id, c.delivery_platform_id, p.name as platform_name,
-       c.external_store_id, c.label, c.is_active, c.created_at
+       c.external_store_id, c.label, c.is_active, c.created_at, b.name as branch_name
 from platform_connections c
 join delivery_platforms p on p.id = c.delivery_platform_id
-order by p.name, c.label;
+join branches b on b.id = c.branch_id and b.company_id = c.company_id
+-- Por alta: «la dada de alta primero» es la que pone el precio cuando dos tiendas tienen el mismo
+-- producto (spec 107), y los chips de la pantalla siguen ese mismo orden.
+order by p.name, c.id;
 
 -- name: GetPlatformConnection :one
 select c.id, c.delivery_platform_id, p.name as platform_name,
@@ -220,10 +223,6 @@ where connection_id = @connection_id
 -- Para el aviso antes de borrar la tienda: las decisiones también se pierden.
 select (select count(*) from platform_item_exclusions e where e.connection_id = $1)
      + (select count(*) from local_item_exclusions l where l.connection_id = $1);
-
--- name: CountConnectionsOfPlatform :one
--- Más de una tienda de la misma plataforma impide copiar precios (ver domain.PriceSync).
-select count(*) from platform_connections where delivery_platform_id = $1;
 
 -- name: InsertPlatformPriceChange :exec
 insert into platform_price_changes (read_id, external_id, name, product_id, modifier_option_id, old_price, new_price)

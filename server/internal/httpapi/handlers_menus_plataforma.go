@@ -145,6 +145,22 @@ func (h *Handlers) CountPlatformLinks(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, map[string]any{"links": n})
 }
 
+// GET /admin/platform-menus/connections/{id}/prices — lo que esa tienda tiene copiado de su menú
+// (spec 107), para «Menú y precios».
+func (h *Handlers) PlatformStorePrices(w http.ResponseWriter, r *http.Request) {
+	id, err := conexionDeRuta(r)
+	if err != nil {
+		Error(w, domain.ErrValidation)
+		return
+	}
+	v, err := h.menusPlataforma.StorePrices(r.Context(), id)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, v)
+}
+
 // POST /admin/platform-menus/connections/{id}/read
 //
 // Responde 202 DE INMEDIATO: la lectura corre aparte, con su propio contexto. El menú real pesa

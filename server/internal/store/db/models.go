@@ -1878,6 +1878,24 @@ type PlatformSettlement struct {
 	CompanyID        int64            `json:"company_id"`
 }
 
+type PlatformStoreOptionPrice struct {
+	ConnectionID     int64           `json:"connection_id"`
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	SyncedAt         time.Time       `json:"synced_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	CompanyID        int64           `json:"company_id"`
+}
+
+type PlatformStoreProductPrice struct {
+	ConnectionID int64           `json:"connection_id"`
+	ProductID    int64           `json:"product_id"`
+	Price        decimal.Decimal `json:"price"`
+	SyncedAt     time.Time       `json:"synced_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+	CompanyID    int64           `json:"company_id"`
+}
+
 type PlatformWebhookEvent struct {
 	ID           int64              `json:"id"`
 	EventID      string             `json:"event_id"`

@@ -13,10 +13,6 @@ import (
 // los candidatos al buscar, y qué precios escribe una lectura del menú.
 
 var (
-	// ErrSeveralStoresSamePlatform: la empresa tiene más de una tienda de la misma plataforma y el
-	// precio por plataforma del POS es UNO por producto. Sincronizar haría que la última tienda leída
-	// pisara a la otra; se rechaza hasta que el precio sea por sucursal (principio VIII).
-	ErrSeveralStoresSamePlatform = errors.New("hay más de una tienda de esta plataforma: los precios no se pueden copiar todavía")
 	// ErrPlatformPriceManaged: se quiso capturar a mano un precio que pone la plataforma conectada.
 	// Lo rechaza el servidor y no solo la pantalla: una tableta con la pantalla vieja lo intentaría
 	// igual, y el siguiente pedido se cobraría con un precio que la plataforma no publica.
@@ -153,11 +149,11 @@ type PriceWrite struct {
 // Solo las parejas confirmadas que dan el precio de captura, solo si el platillo sigue en la lectura,
 // y nunca un precio de cero o fuera de rango: la columna exige mayor que cero, y un platillo de
 // regalo no dice cuánto cuesta el producto. Lo que no se escribe conserva el precio que tenía.
+//
+// `current` son los precios de ESA tienda (spec 107): el precio es por tienda, así que una segunda
+// tienda de la misma plataforma ya no frena la copia ni la pisa.
 func PriceSync(items []ItemDePlataforma, links []PairingLink, current map[PriceTarget]CurrentPrice,
-	storesOfPlatform int, now time.Time) ([]PriceWrite, error) {
-	if storesOfPlatform > 1 {
-		return nil, ErrSeveralStoresSamePlatform
-	}
+	now time.Time) ([]PriceWrite, error) {
 	byID := make(map[string]ItemDePlataforma, len(items))
 	for _, it := range items {
 		byID[it.ID] = it

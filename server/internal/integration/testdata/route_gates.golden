@@ -26,6 +26,7 @@ GET /api/v1/admin/platform-menus/connections/{id}/candidates admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/differences admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/links/count admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/pairing admin,gerente
+GET /api/v1/admin/platform-menus/connections/{id}/prices admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/reads admin,gerente
 GET /api/v1/admin/products/ admin,gerente
 GET /api/v1/admin/products/{id}/alt-names/similar admin,gerente

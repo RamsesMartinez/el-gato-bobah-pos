@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -93,7 +92,7 @@ func TestPriceSync(t *testing.T) {
 		{Kind: LocalProducto, ID: 70}: {Price: price("60.00"), FromPlatform: true},
 	}
 
-	writes, err := PriceSync(items, links, current, 1, now)
+	writes, err := PriceSync(items, links, current, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +121,6 @@ func TestPriceSync(t *testing.T) {
 	}
 	if _, ok := byTarget[PriceTarget{Kind: LocalProducto, ID: 90}]; ok {
 		t.Fatalf("una propuesta sin confirmar no sincroniza precio")
-	}
-
-	if _, err := PriceSync(items, links, current, 2, now); !errors.Is(err, ErrSeveralStoresSamePlatform) {
-		t.Fatalf("con dos tiendas de la misma plataforma no se sincroniza: el precio es por plataforma y una pisaría a la otra; fue %v", err)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/logging"
@@ -474,10 +473,6 @@ func (s *MenusDePlataformaService) syncPrices(ctx context.Context, companyID, co
 		if err != nil {
 			return err
 		}
-		tiendas, err := q.CountConnectionsOfPlatform(ctx, con.DeliveryPlatformID)
-		if err != nil {
-			return err
-		}
 		filas, err := q.ListItemLinks(ctx, conexionID)
 		if err != nil {
 			return err
@@ -490,35 +485,36 @@ func (s *MenusDePlataformaService) syncPrices(ctx context.Context, companyID, co
 			})
 		}
 		actuales := map[domain.PriceTarget]domain.CurrentPrice{}
-		prod, err := q.ListProductPlatformPricesOfPlatform(ctx, con.DeliveryPlatformID)
+		// Los precios de ESTA tienda (spec 107): la de al lado no se compara ni se pisa.
+		prod, err := q.ListStoreProductPrices(ctx, conexionID)
 		if err != nil {
 			return err
 		}
 		for _, p := range prod {
-			actuales[domain.PriceTarget{Kind: domain.LocalProducto, ID: p.ProductID}] = domain.CurrentPrice{Price: p.Price, FromPlatform: p.Source == "platform"}
+			actuales[domain.PriceTarget{Kind: domain.LocalProducto, ID: p.ProductID}] = domain.CurrentPrice{Price: p.Price, FromPlatform: true}
 		}
-		opts, err := q.ListOptionPlatformPricesOfPlatform(ctx, con.DeliveryPlatformID)
+		opts, err := q.ListStoreOptionPrices(ctx, conexionID)
 		if err != nil {
 			return err
 		}
 		for _, o := range opts {
-			actuales[domain.PriceTarget{Kind: domain.LocalOpcion, ID: o.OptionID}] = domain.CurrentPrice{Price: o.PriceDelta, FromPlatform: o.Source == "platform"}
+			actuales[domain.PriceTarget{Kind: domain.LocalOpcion, ID: o.ModifierOptionID}] = domain.CurrentPrice{Price: o.PriceDelta, FromPlatform: true}
 		}
 
-		writes, err := domain.PriceSync(items, links, actuales, int(tiendas), s.ahora())
+		writes, err := domain.PriceSync(items, links, actuales, s.ahora())
 		if err != nil {
 			return err
 		}
-		synced := pgtype.Timestamptz{Time: s.ahora(), Valid: true}
+		synced := s.ahora()
 		for _, w := range writes {
 			switch w.Target.Kind {
 			case domain.LocalProducto:
-				err = q.SyncProductPlatformPrice(ctx, db.SyncProductPlatformPriceParams{
-					ProductID: w.Target.ID, PlatformID: con.DeliveryPlatformID, Price: w.Price, UpdatedBy: usuarioID, SyncedAt: synced,
+				err = q.SyncStoreProductPrice(ctx, db.SyncStoreProductPriceParams{
+					ConnectionID: conexionID, ProductID: w.Target.ID, Price: w.Price, SyncedAt: synced,
 				})
 			case domain.LocalOpcion:
-				err = q.SyncOptionPlatformPrice(ctx, db.SyncOptionPlatformPriceParams{
-					OptionID: w.Target.ID, PlatformID: con.DeliveryPlatformID, PriceDelta: w.Price, UpdatedBy: usuarioID, SyncedAt: synced,
+				err = q.SyncStoreOptionPrice(ctx, db.SyncStoreOptionPriceParams{
+					ConnectionID: conexionID, ModifierOptionID: w.Target.ID, PriceDelta: w.Price, SyncedAt: synced,
 				})
 			}
 			if err != nil {
@@ -541,8 +537,8 @@ func (s *MenusDePlataformaService) syncPrices(ctx context.Context, companyID, co
 			}
 			if err := recordAudit(ctx, q, domain.AuditEvent{Action: "price.synced", ActorKind: domain.ActorSystem,
 				EntityType: entity, EntityID: w.Target.ID,
-				Before: map[string]any{"price": w.Old, "platformId": con.DeliveryPlatformID},
-				After:  map[string]any{"price": w.Price, "platformId": con.DeliveryPlatformID, "name": w.Name}}); err != nil {
+				Before: map[string]any{"price": w.Old, "platformId": con.DeliveryPlatformID, "connectionId": conexionID},
+				After:  map[string]any{"price": w.Price, "platformId": con.DeliveryPlatformID, "connectionId": conexionID, "name": w.Name}}); err != nil {
 				return err
 			}
 		}
@@ -553,10 +549,6 @@ func (s *MenusDePlataformaService) syncPrices(ctx context.Context, companyID, co
 	}
 	if err != nil {
 		// Clave estable y sin el mensaje: puede traer datos del catálogo.
-		clase := "error"
-		if errors.Is(err, domain.ErrSeveralStoresSamePlatform) {
-			clase = "several_stores_same_platform"
-		}
-		logging.SecurityEvent(ctx, "platform_price_sync_failed", "connection_id", conexionID, "reason", clase)
+		logging.SecurityEvent(ctx, "platform_price_sync_failed", "connection_id", conexionID, "reason", "error")
 	}
 }

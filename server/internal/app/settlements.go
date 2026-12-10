@@ -127,9 +127,12 @@ type PlatformMoneyView struct {
 
 // Summary responde cuánto se vendió por plataformas, cuánto se quedó la plataforma y cuánto llegó al
 // banco. Tres cifras que hoy no existen, y que NO se derivan una de otra.
-func (s *SettlementsService) Summary(ctx context.Context, f domain.SalesFilter) (*PlatformMoneyView, error) {
+//
+// Con plataforma y tienda (spec 107) acota con el MISMO predicado que la lista de liquidaciones.
+func (s *SettlementsService) Summary(ctx context.Context, f domain.SettlementsFilter) (*PlatformMoneyView, error) {
 	r, err := s.store.QC(ctx).PlatformSettlementSummary(ctx, db.PlatformSettlementSummaryParams{
 		Desde: fecha(f.Range.From), Hasta: fecha(f.Range.To),
+		PlatformID: nonZero16(f.PlatformID), ConnectionID: nonZero64(f.ConnectionID),
 	})
 	if err != nil {
 		return nil, err
@@ -153,6 +156,78 @@ func (s *SettlementsService) Summary(ctx context.Context, f domain.SalesFilter) 
 // propósito: una referencia de depósito "" no es una referencia, es la ausencia de una.
 func textoONil(v string) *string {
 	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+// PlatformSettlementRow es un pedido de plataforma en la lista de Liquidaciones.
+type PlatformSettlementRow struct {
+	OrderID          int64            `json:"orderId"`
+	Reference        *string          `json:"reference"`
+	BusinessDate     string           `json:"businessDate"`
+	OpenedAt         time.Time        `json:"openedAt"`
+	Status           string           `json:"status"`
+	Total            decimal.Decimal  `json:"total"`
+	PlatformOrderRef *string          `json:"platformOrderRef"`
+	ConnectionID     *int64           `json:"connectionId"`
+	StoreLabel       *string          `json:"storeLabel"`
+	Settled          bool             `json:"settled"`
+	CommissionAmount *decimal.Decimal `json:"commissionAmount"`
+	NetAmount        *decimal.Decimal `json:"netAmount"`
+}
+
+// PlatformSettlementsPage es una página de la lista, con el total de renglones del periodo.
+type PlatformSettlementsPage struct {
+	Range SalesRange              `json:"range"`
+	Total int                     `json:"total"`
+	Items []PlatformSettlementRow `json:"items"`
+}
+
+// List devuelve los pedidos de una plataforma del periodo con su liquidación. Mismo predicado que
+// Summary: `Total` es igual a los pedidos que cuenta lo vendido con los mismos parámetros.
+func (s *SettlementsService) List(ctx context.Context, f domain.SettlementsFilter) (*PlatformSettlementsPage, error) {
+	q := s.store.QC(ctx)
+	rows, err := q.ListPlatformSettlements(ctx, db.ListPlatformSettlementsParams{
+		Desde: fecha(f.Range.From), Hasta: fecha(f.Range.To), PlatformID: f.PlatformID,
+		ConnectionID: nonZero64(f.ConnectionID), Lim: f.Limit, Off: f.Offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	n, err := q.CountPlatformSettlements(ctx, db.CountPlatformSettlementsParams{
+		Desde: fecha(f.Range.From), Hasta: fecha(f.Range.To), PlatformID: f.PlatformID,
+		ConnectionID: nonZero64(f.ConnectionID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	page := &PlatformSettlementsPage{Range: rango(f.Range), Total: int(n), Items: make([]PlatformSettlementRow, 0, len(rows))}
+	for _, r := range rows {
+		row := PlatformSettlementRow{
+			OrderID: r.ID, Reference: r.Reference, BusinessDate: r.BusinessDate.Time.Format(time.DateOnly),
+			OpenedAt: r.OpenedAt, Status: string(r.Status), Total: r.Total, PlatformOrderRef: r.PlatformOrderRef,
+			Settled: r.Settled, CommissionAmount: r.CommissionAmount, NetAmount: r.NetAmount,
+		}
+		// 0 / '' = capturado a mano: sin tienda.
+		if r.ConnectionID != 0 {
+			id, label := r.ConnectionID, r.StoreLabel
+			row.ConnectionID, row.StoreLabel = &id, &label
+		}
+		page.Items = append(page.Items, row)
+	}
+	return page, nil
+}
+
+func nonZero16(v int16) *int16 {
+	if v == 0 {
+		return nil
+	}
+	return &v
+}
+
+func nonZero64(v int64) *int64 {
+	if v == 0 {
 		return nil
 	}
 	return &v

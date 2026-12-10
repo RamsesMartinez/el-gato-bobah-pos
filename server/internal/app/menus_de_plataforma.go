@@ -84,6 +84,7 @@ type Conexion struct {
 	PlatformName    string            `json:"platformName"`
 	ExternalStoreID string            `json:"externalStoreId"`
 	Label           string            `json:"label"`
+	BranchName      string            `json:"branchName"`
 	Activa          bool              `json:"active"`
 	Configurada     bool              `json:"credentialsConfigured"`
 	UltimaLectura   *ResumenDeLectura `json:"lastRead"`
@@ -113,7 +114,7 @@ func (s *MenusDePlataformaService) ListarConexiones(ctx context.Context) ([]Cone
 	for _, f := range filas {
 		c := Conexion{
 			ID: f.ID, PlatformID: f.DeliveryPlatformID, PlatformName: f.PlatformName,
-			ExternalStoreID: f.ExternalStoreID, Label: f.Label, Activa: f.IsActive,
+			ExternalStoreID: f.ExternalStoreID, Label: f.Label, BranchName: f.BranchName, Activa: f.IsActive,
 		}
 		if _, err := s.menuReaderFor(ctx, f.PlatformName); err == nil {
 			c.Configurada = true
@@ -750,8 +751,9 @@ func (s *MenusDePlataformaService) itemsDeLectura(ctx context.Context, lecturaID
 	return out, nil
 }
 
-// catalogoLocal arma el lado del POS **con el precio de ESA plataforma** (FR-017): la excepción
-// capturada si existe, y si no `base × (1 + markup)`.
+// catalogoLocal arma el lado del POS **con el precio de ESA tienda** (FR-017, spec 107): el que la
+// tienda tiene copiado, si no el capturado a mano para la plataforma, y si no `base × (1 + markup)`.
+// Con dos tiendas de la misma plataforma, cada una se compara contra lo suyo.
 //
 // Reusa domain.PlatformPrice y no recalcula la regla: duplicarla haría que la comparación y el
 // ticket se separaran, y entonces uno de los dos miente sin que nadie sepa cuál.
@@ -770,13 +772,9 @@ func (s *MenusDePlataformaService) catalogoLocal(ctx context.Context, conexionID
 		if err != nil {
 			return nil, fmt.Errorf("opciones del catálogo: %w", err)
 		}
-		deltas, err := s.store.QC(ctx).GetOptionPlatformPrices(ctx, plat.ID)
+		manual, err := storeEffectiveOptions(ctx, s.store.QC(ctx), plat.ID, conexionID)
 		if err != nil {
-			return nil, fmt.Errorf("deltas por plataforma: %w", err)
-		}
-		manual := map[int64]decimal.Decimal{}
-		for _, d := range deltas {
-			manual[d.OptionID] = d.PriceDelta
+			return nil, fmt.Errorf("deltas de la tienda: %w", err)
 		}
 		out := make([]domain.ProductoLocal, 0, len(filas))
 		for _, f := range filas {
@@ -796,13 +794,9 @@ func (s *MenusDePlataformaService) catalogoLocal(ctx context.Context, conexionID
 	if err != nil {
 		return nil, fmt.Errorf("productos del catálogo: %w", err)
 	}
-	precios, err := s.store.QC(ctx).GetProductPlatformPrices(ctx, plat.ID)
+	manual, err := storeEffectiveProducts(ctx, s.store.QC(ctx), plat.ID, conexionID)
 	if err != nil {
-		return nil, fmt.Errorf("precios por plataforma: %w", err)
-	}
-	manual := map[int64]decimal.Decimal{}
-	for _, p := range precios {
-		manual[p.ProductID] = p.Price
+		return nil, fmt.Errorf("precios de la tienda: %w", err)
 	}
 	out := make([]domain.ProductoLocal, 0, len(filas))
 	for _, f := range filas {

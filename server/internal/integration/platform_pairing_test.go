@@ -280,7 +280,7 @@ func TestAGoodReadCopiesThePlatformPriceAndLocksIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	esperarLectura(t, f.svc, f.ctx, f.conn, f.lector)
-	esperarPrecio(t, f.st, f.mango, plat, "99.00")
+	esperarPrecioDeTienda(t, f.st, f.conn, f.mango, "99.00")
 	select {
 	case c := <-avisos:
 		if c != defaultCompanyID {
@@ -290,13 +290,10 @@ func TestAGoodReadCopiesThePlatformPriceAndLocksIt(t *testing.T) {
 		t.Fatalf("copiar precios no avisó al POS: el menú cacheado seguiría con el precio viejo")
 	}
 
-	var source string
-	if err := f.st.Pool.QueryRow(context.Background(),
-		`select source from product_platform_prices where product_id = $1 and platform_id = $2`, f.mango, plat).Scan(&source); err != nil || source != "platform" {
-		t.Fatalf("el precio copiado queda como de la plataforma: %q %v", source, err)
-	}
 	v, _ := f.svc.Pairing(f.ctx, f.conn)
-	if len(v.Changes) != 1 || v.Changes[0].New != "99.00" || v.Changes[0].Old == nil || *v.Changes[0].Old != "80.00" {
+	// Spec 107: la primera copia de ESTA tienda no tenía precio anterior en la tienda; el 80 era el
+	// capturado a mano para la plataforma, que sigue en su tabla.
+	if len(v.Changes) != 1 || v.Changes[0].New != "99.00" || v.Changes[0].Old != nil {
 		t.Fatalf("el aviso dice qué cambió: %+v", v.Changes)
 	}
 	if err := prices.SetProductPrice(f.ctx, f.mango, plat, decimal.RequireFromString("70.00"), f.user); !errors.Is(err, domain.ErrPlatformPriceManaged) {
@@ -317,52 +314,13 @@ func TestAGoodReadCopiesThePlatformPriceAndLocksIt(t *testing.T) {
 	var manual, synced string
 	if err := f.st.Pool.QueryRow(context.Background(), `
 		select (select actor_kind from audit_events where action = 'price.set' and entity_id = $1),
-		       (select actor_kind || ' ' || (before->>'price') || '→' || (after->>'price')
+		       (select actor_kind || ' →' || (after->>'price')
 		          from audit_events where action = 'price.synced' and entity_id = $1)`, f.mango).Scan(&manual, &synced); err != nil {
 		t.Fatalf("eventos de precio: %v", err)
 	}
-	if manual != "user" || synced != "system 80→99" {
+	if manual != "user" || synced != "system →99" {
 		t.Fatalf("bitácora de precios: a mano=%q copiado=%q", manual, synced)
 	}
-}
-
-func TestTwoStoresOfTheSamePlatformDoNotCopyPrices(t *testing.T) {
-	t.Parallel()
-	f := newPairingFixture(t)
-	yes := true
-	if err := f.link(t, "Chamoyada_de_Mango", domain.ItemPlatillo, domain.LocalProducto, f.mango, &yes); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.CrearConexion(f.ctx, app.AltaDeConexion{
-		PlatformID: plataformaUber(t, f.st, defaultCompanyID), ExternalStoreID: "segunda-tienda", Label: "Segunda",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.svc.DispararLecturaPor(f.ctx, defaultCompanyID, f.conn, f.user); err != nil {
-		t.Fatal(err)
-	}
-	esperarLectura(t, f.svc, f.ctx, f.conn, f.lector)
-	var n int
-	if err := f.st.Pool.QueryRow(context.Background(), `select count(*) from product_platform_prices where product_id = $1`, f.mango).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	if n != 0 {
-		t.Fatalf("con dos tiendas de la misma plataforma, una pisaría el precio de la otra: no se copia nada")
-	}
-}
-
-func esperarPrecio(t *testing.T, st *store.Store, product int64, plat int16, want string) {
-	t.Helper()
-	for range 100 {
-		var got string
-		err := st.Pool.QueryRow(context.Background(),
-			`select price::text from product_platform_prices where product_id = $1 and platform_id = $2`, product, plat).Scan(&got)
-		if err == nil && got == want {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("el precio no llegó a %s", want)
 }
 
 func TestPairingIsIsolatedInTheThreeCases(t *testing.T) {

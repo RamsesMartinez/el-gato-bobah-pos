@@ -7,8 +7,8 @@ package db
 
 import (
 	"context"
+	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -61,52 +61,6 @@ func (q *Queries) DeleteProductPlatformPrice(ctx context.Context, arg DeleteProd
 	return result.RowsAffected(), nil
 }
 
-const getOptionPlatformPriceSource = `-- name: GetOptionPlatformPriceSource :one
-select source from modifier_option_platform_prices where option_id = $1 and platform_id = $2
-`
-
-type GetOptionPlatformPriceSourceParams struct {
-	OptionID   int64 `json:"option_id"`
-	PlatformID int16 `json:"platform_id"`
-}
-
-func (q *Queries) GetOptionPlatformPriceSource(ctx context.Context, arg GetOptionPlatformPriceSourceParams) (string, error) {
-	row := q.db.QueryRow(ctx, getOptionPlatformPriceSource, arg.OptionID, arg.PlatformID)
-	var source string
-	err := row.Scan(&source)
-	return source, err
-}
-
-const getOptionPlatformPrices = `-- name: GetOptionPlatformPrices :many
-select option_id, price_delta, synced_at from modifier_option_platform_prices where platform_id = $1
-`
-
-type GetOptionPlatformPricesRow struct {
-	OptionID   int64              `json:"option_id"`
-	PriceDelta decimal.Decimal    `json:"price_delta"`
-	SyncedAt   pgtype.Timestamptz `json:"synced_at"`
-}
-
-func (q *Queries) GetOptionPlatformPrices(ctx context.Context, platformID int16) ([]GetOptionPlatformPricesRow, error) {
-	rows, err := q.db.Query(ctx, getOptionPlatformPrices, platformID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GetOptionPlatformPricesRow{}
-	for rows.Next() {
-		var i GetOptionPlatformPricesRow
-		if err := rows.Scan(&i.OptionID, &i.PriceDelta, &i.SyncedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getPlatformByID = `-- name: GetPlatformByID :one
 
 select id, name, price_markup_pct, is_active from delivery_platforms where id = $1
@@ -136,43 +90,71 @@ func (q *Queries) GetPlatformByID(ctx context.Context, id int16) (GetPlatformByI
 	return i, err
 }
 
-const getProductPlatformPriceSource = `-- name: GetProductPlatformPriceSource :one
-select source from product_platform_prices where product_id = $1 and platform_id = $2
+const listBranchStoreOptionPrices = `-- name: ListBranchStoreOptionPrices :many
+select distinct on (sp.modifier_option_id) sp.modifier_option_id, sp.price_delta, sp.synced_at
+  from platform_store_option_prices sp
+  join platform_connections c on c.id = sp.connection_id and c.company_id = sp.company_id
+ where c.delivery_platform_id = $1::smallint and c.is_active
+   and c.branch_id = pricing_branch_id(nullif(current_setting('app.company_id', true), '')::bigint)
+ order by sp.modifier_option_id, c.id
 `
 
-type GetProductPlatformPriceSourceParams struct {
-	ProductID  int64 `json:"product_id"`
-	PlatformID int16 `json:"platform_id"`
+type ListBranchStoreOptionPricesRow struct {
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	SyncedAt         time.Time       `json:"synced_at"`
 }
 
-// Quién puso el precio (0077). El de una plataforma conectada no se captura a mano.
-func (q *Queries) GetProductPlatformPriceSource(ctx context.Context, arg GetProductPlatformPriceSourceParams) (string, error) {
-	row := q.db.QueryRow(ctx, getProductPlatformPriceSource, arg.ProductID, arg.PlatformID)
-	var source string
-	err := row.Scan(&source)
-	return source, err
-}
-
-const getProductPlatformPrices = `-- name: GetProductPlatformPrices :many
-select product_id, price, synced_at from product_platform_prices where platform_id = $1
-`
-
-type GetProductPlatformPricesRow struct {
-	ProductID int64              `json:"product_id"`
-	Price     decimal.Decimal    `json:"price"`
-	SyncedAt  pgtype.Timestamptz `json:"synced_at"`
-}
-
-// Solo las EXCEPCIONES de una plataforma. Un producto ausente usa el precio calculado.
-func (q *Queries) GetProductPlatformPrices(ctx context.Context, platformID int16) ([]GetProductPlatformPricesRow, error) {
-	rows, err := q.db.Query(ctx, getProductPlatformPrices, platformID)
+func (q *Queries) ListBranchStoreOptionPrices(ctx context.Context, platformID int16) ([]ListBranchStoreOptionPricesRow, error) {
+	rows, err := q.db.Query(ctx, listBranchStoreOptionPrices, platformID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GetProductPlatformPricesRow{}
+	items := []ListBranchStoreOptionPricesRow{}
 	for rows.Next() {
-		var i GetProductPlatformPricesRow
+		var i ListBranchStoreOptionPricesRow
+		if err := rows.Scan(&i.ModifierOptionID, &i.PriceDelta, &i.SyncedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBranchStoreProductPrices = `-- name: ListBranchStoreProductPrices :many
+
+select distinct on (sp.product_id) sp.product_id, sp.price, sp.synced_at
+  from platform_store_product_prices sp
+  join platform_connections c on c.id = sp.connection_id and c.company_id = sp.company_id
+ where c.delivery_platform_id = $1::smallint and c.is_active
+   and c.branch_id = pricing_branch_id(nullif(current_setting('app.company_id', true), '')::bigint)
+ order by sp.product_id, c.id
+`
+
+type ListBranchStoreProductPricesRow struct {
+	ProductID int64           `json:"product_id"`
+	Price     decimal.Decimal `json:"price"`
+	SyncedAt  time.Time       `json:"synced_at"`
+}
+
+// PRECIO POR TIENDA (spec 107). La regla de la captura manual, en dos lecturas que une una sola
+// función de app (effectivePlatformPrices): precio de la tienda activa de esa plataforma en la
+// sucursal de precios —la dada de alta primero si varias tienen el producto—; si no, el capturado a
+// mano para la plataforma; si no, el margen. Las filas `source = 'platform'` de la tabla por
+// plataforma ya no cuentan: las escribió la sincronía anterior y se borran en una subida posterior.
+func (q *Queries) ListBranchStoreProductPrices(ctx context.Context, platformID int16) ([]ListBranchStoreProductPricesRow, error) {
+	rows, err := q.db.Query(ctx, listBranchStoreProductPrices, platformID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBranchStoreProductPricesRow{}
+	for rows.Next() {
+		var i ListBranchStoreProductPricesRow
 		if err := rows.Scan(&i.ProductID, &i.Price, &i.SyncedAt); err != nil {
 			return nil, err
 		}
@@ -184,26 +166,54 @@ func (q *Queries) GetProductPlatformPrices(ctx context.Context, platformID int16
 	return items, nil
 }
 
-const listOptionPlatformPricesOfPlatform = `-- name: ListOptionPlatformPricesOfPlatform :many
-select option_id, price_delta, source from modifier_option_platform_prices where platform_id = $1
+const listManualOptionPlatformPrices = `-- name: ListManualOptionPlatformPrices :many
+select option_id, price_delta from modifier_option_platform_prices where platform_id = $1 and source = 'manual'
 `
 
-type ListOptionPlatformPricesOfPlatformRow struct {
+type ListManualOptionPlatformPricesRow struct {
 	OptionID   int64           `json:"option_id"`
 	PriceDelta decimal.Decimal `json:"price_delta"`
-	Source     string          `json:"source"`
 }
 
-func (q *Queries) ListOptionPlatformPricesOfPlatform(ctx context.Context, platformID int16) ([]ListOptionPlatformPricesOfPlatformRow, error) {
-	rows, err := q.db.Query(ctx, listOptionPlatformPricesOfPlatform, platformID)
+func (q *Queries) ListManualOptionPlatformPrices(ctx context.Context, platformID int16) ([]ListManualOptionPlatformPricesRow, error) {
+	rows, err := q.db.Query(ctx, listManualOptionPlatformPrices, platformID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListOptionPlatformPricesOfPlatformRow{}
+	items := []ListManualOptionPlatformPricesRow{}
 	for rows.Next() {
-		var i ListOptionPlatformPricesOfPlatformRow
-		if err := rows.Scan(&i.OptionID, &i.PriceDelta, &i.Source); err != nil {
+		var i ListManualOptionPlatformPricesRow
+		if err := rows.Scan(&i.OptionID, &i.PriceDelta); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManualProductPlatformPrices = `-- name: ListManualProductPlatformPrices :many
+select product_id, price from product_platform_prices where platform_id = $1 and source = 'manual'
+`
+
+type ListManualProductPlatformPricesRow struct {
+	ProductID int64           `json:"product_id"`
+	Price     decimal.Decimal `json:"price"`
+}
+
+func (q *Queries) ListManualProductPlatformPrices(ctx context.Context, platformID int16) ([]ListManualProductPlatformPricesRow, error) {
+	rows, err := q.db.Query(ctx, listManualProductPlatformPrices, platformID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListManualProductPlatformPricesRow{}
+	for rows.Next() {
+		var i ListManualProductPlatformPricesRow
+		if err := rows.Scan(&i.ProductID, &i.Price); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -247,26 +257,139 @@ func (q *Queries) ListPlatformsWithMarkup(ctx context.Context) ([]ListPlatformsW
 	return items, nil
 }
 
-const listProductPlatformPricesOfPlatform = `-- name: ListProductPlatformPricesOfPlatform :many
-select product_id, price, source from product_platform_prices where platform_id = $1
+const listStoreOptionPrices = `-- name: ListStoreOptionPrices :many
+select modifier_option_id, price_delta from platform_store_option_prices where connection_id = $1
 `
 
-type ListProductPlatformPricesOfPlatformRow struct {
-	ProductID int64           `json:"product_id"`
-	Price     decimal.Decimal `json:"price"`
-	Source    string          `json:"source"`
+type ListStoreOptionPricesRow struct {
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
 }
 
-func (q *Queries) ListProductPlatformPricesOfPlatform(ctx context.Context, platformID int16) ([]ListProductPlatformPricesOfPlatformRow, error) {
-	rows, err := q.db.Query(ctx, listProductPlatformPricesOfPlatform, platformID)
+func (q *Queries) ListStoreOptionPrices(ctx context.Context, connectionID int64) ([]ListStoreOptionPricesRow, error) {
+	rows, err := q.db.Query(ctx, listStoreOptionPrices, connectionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListProductPlatformPricesOfPlatformRow{}
+	items := []ListStoreOptionPricesRow{}
 	for rows.Next() {
-		var i ListProductPlatformPricesOfPlatformRow
-		if err := rows.Scan(&i.ProductID, &i.Price, &i.Source); err != nil {
+		var i ListStoreOptionPricesRow
+		if err := rows.Scan(&i.ModifierOptionID, &i.PriceDelta); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoreOptionPricesWithNames = `-- name: ListStoreOptionPricesWithNames :many
+select sp.modifier_option_id, o.name, o.price_delta as base_price, sp.price_delta, sp.synced_at
+  from platform_store_option_prices sp
+  join modifier_options o on o.id = sp.modifier_option_id and o.company_id = sp.company_id
+ where sp.connection_id = $1
+ order by o.name, sp.modifier_option_id
+`
+
+type ListStoreOptionPricesWithNamesRow struct {
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	Name             string          `json:"name"`
+	BasePrice        decimal.Decimal `json:"base_price"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	SyncedAt         time.Time       `json:"synced_at"`
+}
+
+func (q *Queries) ListStoreOptionPricesWithNames(ctx context.Context, connectionID int64) ([]ListStoreOptionPricesWithNamesRow, error) {
+	rows, err := q.db.Query(ctx, listStoreOptionPricesWithNames, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoreOptionPricesWithNamesRow{}
+	for rows.Next() {
+		var i ListStoreOptionPricesWithNamesRow
+		if err := rows.Scan(
+			&i.ModifierOptionID,
+			&i.Name,
+			&i.BasePrice,
+			&i.PriceDelta,
+			&i.SyncedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoreProductPrices = `-- name: ListStoreProductPrices :many
+select product_id, price from platform_store_product_prices where connection_id = $1
+`
+
+type ListStoreProductPricesRow struct {
+	ProductID int64           `json:"product_id"`
+	Price     decimal.Decimal `json:"price"`
+}
+
+func (q *Queries) ListStoreProductPrices(ctx context.Context, connectionID int64) ([]ListStoreProductPricesRow, error) {
+	rows, err := q.db.Query(ctx, listStoreProductPrices, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoreProductPricesRow{}
+	for rows.Next() {
+		var i ListStoreProductPricesRow
+		if err := rows.Scan(&i.ProductID, &i.Price); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoreProductPricesWithNames = `-- name: ListStoreProductPricesWithNames :many
+select sp.product_id, p.name, p.price as base_price, sp.price, sp.synced_at
+  from platform_store_product_prices sp
+  join products p on p.id = sp.product_id and p.company_id = sp.company_id
+ where sp.connection_id = $1
+ order by p.name, sp.product_id
+`
+
+type ListStoreProductPricesWithNamesRow struct {
+	ProductID int64           `json:"product_id"`
+	Name      string          `json:"name"`
+	BasePrice decimal.Decimal `json:"base_price"`
+	Price     decimal.Decimal `json:"price"`
+	SyncedAt  time.Time       `json:"synced_at"`
+}
+
+// «Menú y precios»: lo que esa tienda tiene copiado, con el precio de mostrador al lado.
+func (q *Queries) ListStoreProductPricesWithNames(ctx context.Context, connectionID int64) ([]ListStoreProductPricesWithNamesRow, error) {
+	rows, err := q.db.Query(ctx, listStoreProductPricesWithNames, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoreProductPricesWithNamesRow{}
+	for rows.Next() {
+		var i ListStoreProductPricesWithNamesRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.Name,
+			&i.BasePrice,
+			&i.Price,
+			&i.SyncedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -288,6 +411,26 @@ func (q *Queries) OptionExists(ctx context.Context, id int64) (bool, error) {
 	return exists, err
 }
 
+const optionHasBranchStorePrice = `-- name: OptionHasBranchStorePrice :one
+select exists (
+  select 1 from platform_store_option_prices sp
+    join platform_connections c on c.id = sp.connection_id and c.company_id = sp.company_id
+   where sp.modifier_option_id = $1 and c.delivery_platform_id = $2::smallint and c.is_active
+     and c.branch_id = pricing_branch_id(nullif(current_setting('app.company_id', true), '')::bigint))
+`
+
+type OptionHasBranchStorePriceParams struct {
+	OptionID   int64 `json:"option_id"`
+	PlatformID int16 `json:"platform_id"`
+}
+
+func (q *Queries) OptionHasBranchStorePrice(ctx context.Context, arg OptionHasBranchStorePriceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, optionHasBranchStorePrice, arg.OptionID, arg.PlatformID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const productExists = `-- name: ProductExists :one
 select exists(select 1 from products where id = $1)
 `
@@ -302,56 +445,72 @@ func (q *Queries) ProductExists(ctx context.Context, id int64) (bool, error) {
 	return exists, err
 }
 
-const syncOptionPlatformPrice = `-- name: SyncOptionPlatformPrice :exec
-insert into modifier_option_platform_prices (option_id, platform_id, price_delta, updated_by, source, synced_at)
-values ($1, $2, $3, $4, 'platform', $5)
-on conflict (option_id, platform_id)
-do update set price_delta = excluded.price_delta, updated_by = excluded.updated_by,
-              source = 'platform', synced_at = excluded.synced_at, updated_at = now()
+const productHasBranchStorePrice = `-- name: ProductHasBranchStorePrice :one
+select exists (
+  select 1 from platform_store_product_prices sp
+    join platform_connections c on c.id = sp.connection_id and c.company_id = sp.company_id
+   where sp.product_id = $1 and c.delivery_platform_id = $2::smallint and c.is_active
+     and c.branch_id = pricing_branch_id(nullif(current_setting('app.company_id', true), '')::bigint))
 `
 
-type SyncOptionPlatformPriceParams struct {
-	OptionID   int64              `json:"option_id"`
-	PlatformID int16              `json:"platform_id"`
-	PriceDelta decimal.Decimal    `json:"price_delta"`
-	UpdatedBy  int64              `json:"updated_by"`
-	SyncedAt   pgtype.Timestamptz `json:"synced_at"`
+type ProductHasBranchStorePriceParams struct {
+	ProductID  int64 `json:"product_id"`
+	PlatformID int16 `json:"platform_id"`
 }
 
-func (q *Queries) SyncOptionPlatformPrice(ctx context.Context, arg SyncOptionPlatformPriceParams) error {
-	_, err := q.db.Exec(ctx, syncOptionPlatformPrice,
-		arg.OptionID,
-		arg.PlatformID,
+// El candado de la captura a mano: el precio efectivo viene de una tienda (mismo predicado que
+// ListBranchStoreProductPrices, que es el que pinta «Lo pone {plataforma}» en el POS).
+func (q *Queries) ProductHasBranchStorePrice(ctx context.Context, arg ProductHasBranchStorePriceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, productHasBranchStorePrice, arg.ProductID, arg.PlatformID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const syncStoreOptionPrice = `-- name: SyncStoreOptionPrice :exec
+insert into platform_store_option_prices (connection_id, modifier_option_id, price_delta, synced_at)
+values ($1, $2, $3, $4)
+on conflict (connection_id, modifier_option_id)
+do update set price_delta = excluded.price_delta, synced_at = excluded.synced_at
+`
+
+type SyncStoreOptionPriceParams struct {
+	ConnectionID     int64           `json:"connection_id"`
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	SyncedAt         time.Time       `json:"synced_at"`
+}
+
+func (q *Queries) SyncStoreOptionPrice(ctx context.Context, arg SyncStoreOptionPriceParams) error {
+	_, err := q.db.Exec(ctx, syncStoreOptionPrice,
+		arg.ConnectionID,
+		arg.ModifierOptionID,
 		arg.PriceDelta,
-		arg.UpdatedBy,
 		arg.SyncedAt,
 	)
 	return err
 }
 
-const syncProductPlatformPrice = `-- name: SyncProductPlatformPrice :exec
-insert into product_platform_prices (product_id, platform_id, price, updated_by, source, synced_at)
-values ($1, $2, $3, $4, 'platform', $5)
-on conflict (product_id, platform_id)
-do update set price = excluded.price, updated_by = excluded.updated_by,
-              source = 'platform', synced_at = excluded.synced_at, updated_at = now()
+const syncStoreProductPrice = `-- name: SyncStoreProductPrice :exec
+insert into platform_store_product_prices (connection_id, product_id, price, synced_at)
+values ($1, $2, $3, $4)
+on conflict (connection_id, product_id)
+do update set price = excluded.price, synced_at = excluded.synced_at
 `
 
-type SyncProductPlatformPriceParams struct {
-	ProductID  int64              `json:"product_id"`
-	PlatformID int16              `json:"platform_id"`
-	Price      decimal.Decimal    `json:"price"`
-	UpdatedBy  int64              `json:"updated_by"`
-	SyncedAt   pgtype.Timestamptz `json:"synced_at"`
+type SyncStoreProductPriceParams struct {
+	ConnectionID int64           `json:"connection_id"`
+	ProductID    int64           `json:"product_id"`
+	Price        decimal.Decimal `json:"price"`
+	SyncedAt     time.Time       `json:"synced_at"`
 }
 
-// Lo escribe la lectura del menú, no una persona: `source = platform` bloquea la captura a mano.
-func (q *Queries) SyncProductPlatformPrice(ctx context.Context, arg SyncProductPlatformPriceParams) error {
-	_, err := q.db.Exec(ctx, syncProductPlatformPrice,
+// Lo escribe la lectura del menú de ESA tienda; no toca las demás.
+func (q *Queries) SyncStoreProductPrice(ctx context.Context, arg SyncStoreProductPriceParams) error {
+	_, err := q.db.Exec(ctx, syncStoreProductPrice,
+		arg.ConnectionID,
 		arg.ProductID,
-		arg.PlatformID,
 		arg.Price,
-		arg.UpdatedBy,
 		arg.SyncedAt,
 	)
 	return err
@@ -361,7 +520,7 @@ const upsertOptionPlatformPrice = `-- name: UpsertOptionPlatformPrice :exec
 insert into modifier_option_platform_prices (option_id, platform_id, price_delta, updated_by)
 values ($1, $2, $3, $4)
 on conflict (option_id, platform_id)
-do update set price_delta = excluded.price_delta, updated_by = excluded.updated_by
+do update set price_delta = excluded.price_delta, updated_by = excluded.updated_by, source = 'manual', synced_at = null
 `
 
 type UpsertOptionPlatformPriceParams struct {
@@ -385,7 +544,7 @@ const upsertProductPlatformPrice = `-- name: UpsertProductPlatformPrice :exec
 insert into product_platform_prices (product_id, platform_id, price, updated_by)
 values ($1, $2, $3, $4)
 on conflict (product_id, platform_id)
-do update set price = excluded.price, updated_by = excluded.updated_by
+do update set price = excluded.price, updated_by = excluded.updated_by, source = 'manual', synced_at = null
 `
 
 type UpsertProductPlatformPriceParams struct {
@@ -395,6 +554,9 @@ type UpsertProductPlatformPriceParams struct {
 	UpdatedBy  int64           `json:"updated_by"`
 }
 
+// `source = 'manual'` también al actualizar: una fila vieja que copió la plataforma (antes de la 107)
+// y que alguien captura a mano pasa a ser suya; si no, la regla de precio la seguiría ignorando y el
+// POS cobraría con el margen creyendo que el precio quedó fijado.
 func (q *Queries) UpsertProductPlatformPrice(ctx context.Context, arg UpsertProductPlatformPriceParams) error {
 	_, err := q.db.Exec(ctx, upsertProductPlatformPrice,
 		arg.ProductID,
