@@ -259,3 +259,45 @@ Decisión del dueño del 2026-12-03. Lo que no se ve:
   fechas) y lee `?desde=AAAA-MM-DD&hasta=AAAA-MM-DD`, que es a donde lleva el botón del correo del
   cierre. El detalle del corte trae `businessDate`, y «Reenviar resumen del 3 dic» manda el resumen
   de ESE día de negocio: con dos cajas, el mismo correo sale desde cualquiera de sus cortes.
+
+## Pedidos tomados con la caja cerrada (spec 108)
+
+Decisión del dueño del 2026-12-10: «tomar pedidos sí, cobrar no». Con la caja principal cerrada se
+crea el pedido y se manda a cocina (también la captura manual de plataforma); el cobro sigue
+exigiendo la caja (`ErrNoOpenRegister` dentro de la transacción del cobro). Lo que no se ve:
+
+- **El pedido nace con `register_session_id` nulo** y lo reclama, en la misma transacción que abre
+  la caja principal de su sucursal, `ReclaimOrphanOrders`: primero los de plataforma por API con su
+  regla de siempre (mismo día), después los de mostrador (sin fila en `platform_incoming_orders`)
+  abiertos desde el último cierre de la caja principal de la sucursal (sin cierre: 24 h). Sin filtro
+  de día: un pedido de mostrador sin turno nunca se cobró.
+- **Red en el cobro**: si la apertura no lo alcanzó (más viejo que el último cierre, la caja
+  principal cambió, un turno que abrió y cerró la API anterior), el cobro lo reclama al turno de su
+  pago antes de insertar el pago (`ClaimCounterOrder`). Sin eso el dinero cae en un corte y la venta
+  en ninguno. Un pedido de plataforma por API nunca se reclama por aquí.
+- **El turno se decide DENTRO de la transacción del pedido** (`saleSessionInTx`): turno `for share`
+  como el cobro; sin turno, la caja principal `for share` y se vuelve a leer. La apertura toma esa
+  caja `for update`, así que un pedido que se escribe mientras otra tableta abre termina en ese turno
+  o lo reclama la apertura. Si la principal cambia a media espera, 409 en vez de crear sin candado.
+- **Nombres**: el índice único de nombres es por turno y no ve los nulos. Entre pedidos sin turno la
+  unicidad la da un candado de transacción por empresa y sucursal (`LockShiftlessFolioNames`) contra
+  los nombres del mismo periodo del reclamo (`FolioNamesUsedWithoutShift`, el MISMO `where` que
+  `ListOrphanCounterOrders`: se editan juntos). Al reclamar, un repetido (la API anterior, pasar
+  productos, plataforma) cambia de número; la apertura nunca truena por un 23505.
+- **Fecha**: el reclamado conserva su `business_date` (la venta es del día en que se tomó) y su
+  cobro cuenta en el día y el turno del pago, como el pedido de antes de medianoche en un turno que
+  cruza la medianoche.
+- **Mientras espera** se atiende como del turno abierto (`domain.OrderShiftLive`): quitar un renglón,
+  cambiar opciones, pasar productos entre dos pedidos sin turno (no hacia uno del turno abierto).
+  Un pedido sin turno ya entregado o cancelado sigue contando como de turno cerrado: es de antes de
+  la 0007.
+- **Pantalla**: franja «La caja está cerrada» (`AvisoDeCajaCerrada`, sobre `FranjaDeAviso`) en Vender
+  y en la pestaña «En curso» de Pedidos, con «Abrir caja» solo con `cash.operate`. Todo «Cobrar» pasa
+  por `useCobrarConCaja`, que pregunta al servidor al tocar y abre el aviso en vez de la hoja.
+- **Índice 0142** (`orders_shiftless_by_branch`, parcial sobre el turno nulo) sirve a las dos
+  consultas del periodo.
+- **Rollback**: la API anterior no reclama los de mostrador al abrir; al volver a subir la nueva los
+  reclama la apertura siguiente o el cobro. Lo que la anterior cobre de esos pedidos queda con el pago
+  en su turno y la venta sin turno: el rollback se hace con la caja abierta.
+- **Feature siguiente** (decisión del dueño): «cobrar sin arqueos» por empresa. Lo nuevo de aquí ya
+  tolera el turno nulo; que la caja principal deba llevar arqueo (0099) lo resuelve esa feature.
