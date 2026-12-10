@@ -73,7 +73,7 @@ Integración: `server/internal/integration/vender_sin_caja_test.go` (build tag `
 
 - [X] T028 [P] `docs/mecanica/caja-y-cobro.md`: sección «Pedidos sin turno (spec 108)» con lo que no se ve (periodo del reclamo, red del cobro, nombres, fecha, candados, rollback)
 - [X] T029 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
-- [ ] T030 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con datos restaurados (quickstart.md); capturas solo en `test-results/`; pedidos de prueba entregados y cobrados
+- [X] T030 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con datos restaurados (quickstart.md); capturas solo en `test-results/`; pedidos de prueba entregados y cobrados
 - [X] T031 `/revision-de-codigo` y corrección de lo que encuentre, con su test
 
 ## Dependencies
