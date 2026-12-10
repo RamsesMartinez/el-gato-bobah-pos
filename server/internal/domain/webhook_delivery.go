@@ -1,0 +1,107 @@
+package domain
+
+import (
+	"strings"
+	"unicode"
+)
+
+// EnvDecision es lo que se hace con un aviso YA AUTENTICADO según el ambiente que declara.
+type EnvDecision int
+
+const (
+	// EnvMatch: sin encabezado o el de este sistema. Se procesa como siempre.
+	EnvMatch EnvDecision = iota
+	// EnvUnknown: un valor que no es el de este sistema ni el que se rechaza. Se procesa y se avisa:
+	// la firma y la tienda ya lo atan a una tienda conectada en ESTA base (spec 106, R1).
+	EnvUnknown
+	// EnvRejected: producción recibió un aviso que se declara de sandbox.
+	EnvRejected
+)
+
+// ClassifyEnvironment decides what to do with an authenticated notice given this system's Uber
+// environment (`own`, from UBER_EATS_ENV) and the X-Environment it declared.
+//
+// NO ES UN CONTROL CONTRA ATACANTES: el encabezado no va firmado. Protege de un mal enrutamiento
+// (un aviso de sandbox en producción). Rechazar en pruebas todo lo que no dijera «sandbox» perdió el
+// primer pedido de prueba el 2026-12-09: Uber no reintenta un 4xx.
+func ClassifyEnvironment(own, received string) EnvDecision {
+	r := strings.ToLower(strings.TrimSpace(received))
+	switch {
+	case r == "" || r == own:
+		return EnvMatch
+	case own == "production" && r == "sandbox":
+		return EnvRejected
+	case own == "":
+		// La integración apagada responde 404 antes de llegar aquí; si llegara, cerrado.
+		return EnvRejected
+	default:
+		return EnvUnknown
+	}
+}
+
+// WebhookOutcome es el resultado de un aviso, tal como se guarda en platform_webhook_deliveries.
+type WebhookOutcome string
+
+const (
+	OutcomeAccepted  WebhookOutcome = "accepted"
+	OutcomeDuplicate WebhookOutcome = "duplicate"
+	OutcomeRejected  WebhookOutcome = "rejected"
+	OutcomeFailed    WebhookOutcome = "failed"
+)
+
+// AllWebhookOutcomes lists every outcome; the migration's check must accept each one.
+func AllWebhookOutcomes() []WebhookOutcome {
+	return []WebhookOutcome{OutcomeAccepted, OutcomeDuplicate, OutcomeRejected, OutcomeFailed}
+}
+
+// WebhookReason dice por qué se rechazó o falló un aviso.
+type WebhookReason string
+
+const (
+	ReasonUnauthenticated  WebhookReason = "unauthenticated"
+	ReasonWrongEnvironment WebhookReason = "wrong_environment"
+	ReasonInvalid          WebhookReason = "invalid"
+	ReasonTooLarge         WebhookReason = "too_large"
+	ReasonPlatformDisabled WebhookReason = "platform_disabled"
+	ReasonProcessing       WebhookReason = "processing"
+)
+
+// AllWebhookReasons lists every reason; the migration's check must accept each one.
+func AllWebhookReasons() []WebhookReason {
+	return []WebhookReason{ReasonUnauthenticated, ReasonWrongEnvironment, ReasonInvalid,
+		ReasonTooLarge, ReasonPlatformDisabled, ReasonProcessing}
+}
+
+// Authenticated reports whether a notice with this reason passed signature verification. Lo que
+// no la pasó lo fabrica cualquiera desde una puerta pública: se guarda con topes y no manda correo.
+func (r WebhookReason) Authenticated() bool {
+	return r == ReasonWrongEnvironment || r == ReasonProcessing
+}
+
+const (
+	// MaxAuthenticatedBody es el tope del handler: lo auténtico se guarda completo.
+	MaxAuthenticatedBody = 64 << 10
+	// MaxUnauthenticatedBody: de lo que cualquiera fabrica basta la cabeza para ver el formato.
+	MaxUnauthenticatedBody = 8 << 10
+)
+
+// CleanText leaves s as valid UTF-8 without NUL, control or format characters, cut to max runes.
+//
+// Un \0 hace fallar el insert (22021) y el aviso no deja renglón; un U+202E invierte lo que se ve
+// en la consola y en un correo. Se reemplazan por U+FFFD para que se note que había algo.
+func CleanText(s string, max int) string {
+	s = strings.ToValidUTF8(s, "�")
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n == max {
+			break
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			r = '�'
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return b.String()
+}

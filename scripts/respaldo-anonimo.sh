@@ -248,8 +248,9 @@ update platform_operators set
 -- texto— y no hay columna que anular: habría que reescribir JSON de otro. Nada fuera de estas tres
 -- tablas las referencia, así que van sin CASCADE: si un día alguien las referencia, el truncate
 -- falla aquí en vez de arrastrar en silencio una tabla que no se pidió. El pedido que ya entró al
--- POS se queda en `orders`, con el cliente anulado arriba.
-truncate platform_webhook_events, platform_incoming_order_lines, platform_incoming_orders;
+-- POS se queda en `orders`, con el cliente anulado arriba. El registro de avisos (spec 106) guarda los
+-- mismos cuerpos, aceptados y rechazados, y va igual.
+truncate platform_webhook_events, platform_incoming_order_lines, platform_incoming_orders, platform_webhook_deliveries;
 
 -- Sesiones vivas: no se anonimizan, se tiran. Un refresh token restaurado es una credencial
 -- funcional de producción viviendo en una base de pruebas.
@@ -368,7 +369,8 @@ FUGAS=$(psql_ "$TEST_RESTORED_DATABASE_URL" -tAc "
        + (select count(*) from expense_payments where reference is not null)
        + (select count(*) from platform_webhook_events)
        + (select count(*) from platform_incoming_orders)
-       + (select count(*) from platform_incoming_order_lines)")
+       + (select count(*) from platform_incoming_order_lines)
+       + (select count(*) from platform_webhook_deliveries)")
 
 echo
 echo "Base restaurada: $NOMBRE_BASE"
