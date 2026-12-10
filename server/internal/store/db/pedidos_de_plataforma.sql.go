@@ -771,7 +771,9 @@ func (q *Queries) ListOrphanPlatformOrders(ctx context.Context, arg ListOrphanPl
 
 const listPendingIncomingOrders = `-- name: ListPendingIncomingOrders :many
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
-       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total
+       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
+       -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
+       p.incoming_sound
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -795,6 +797,7 @@ type ListPendingIncomingOrdersRow struct {
 	ServiceType     ServiceType        `json:"service_type"`
 	CustomerName    *string            `json:"customer_name"`
 	Total           *decimal.Decimal   `json:"total"`
+	IncomingSound   *string            `json:"incoming_sound"`
 }
 
 // Lo que pinta el aviso de la tableta. Ordenado por urgencia: el más cerca de expirar primero, que
@@ -819,6 +822,7 @@ func (q *Queries) ListPendingIncomingOrders(ctx context.Context, now time.Time) 
 			&i.ServiceType,
 			&i.CustomerName,
 			&i.Total,
+			&i.IncomingSound,
 		); err != nil {
 			return nil, err
 		}

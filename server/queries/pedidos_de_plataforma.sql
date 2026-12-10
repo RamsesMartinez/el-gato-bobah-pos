@@ -133,7 +133,9 @@ returning id;
 -- Lo que pinta el aviso de la tableta. Ordenado por urgencia: el más cerca de expirar primero, que
 -- es el único orden que le sirve a quien tiene que decidir.
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
-       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total
+       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
+       -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
+       p.incoming_sound
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id

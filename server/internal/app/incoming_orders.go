@@ -35,7 +35,7 @@ func (s *IncomingOrdersService) Pending(ctx context.Context) ([]domain.IncomingO
 		out = append(out, domain.IncomingOrder{
 			Source: domain.IncomingSourcePlatform, ID: p.ID, SourceName: p.PlatformName,
 			DisplayID: p.DisplayID, CustomerName: p.CustomerName, ServiceType: p.ServiceType,
-			Total: p.Total, PlacedAt: p.PlacedAt, DecideBefore: p.DecideBefore,
+			Total: p.Total, PlacedAt: p.PlacedAt, DecideBefore: p.DecideBefore, Sound: p.Sound,
 			Lines: renglonesEntrantes(p.Lines),
 		})
 	}

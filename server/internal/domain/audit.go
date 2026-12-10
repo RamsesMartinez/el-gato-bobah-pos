@@ -171,6 +171,8 @@ var auditActions = []struct {
 	// Reenviar un reporte por correo (spec 103): datos del negocio que salen a un correo; va con caja,
 	// donde vive el reporte más reenviado (el resumen del cierre).
 	{AuditReportResent, AuditGroupCash},
+	// El sonido del aviso de pedido entrante (spec 112): configuración, con los precios, como el resto.
+	{AuditSettingsIncomingSound, AuditGroupPrice},
 }
 
 const (
@@ -297,6 +299,8 @@ const (
 	AuditSettingsWasteThreshold AuditAction = "settings.waste_threshold"
 	// AuditSettingsCountLimits: cambiaron los límites del conteo (máximo y cifra para confirmar).
 	AuditSettingsCountLimits AuditAction = "settings.count_limits_changed"
+	// AuditSettingsIncomingSound: cambió cómo suena el aviso de pedido entrante (spec 112).
+	AuditSettingsIncomingSound AuditAction = "settings.incoming_sound"
 )
 
 const (

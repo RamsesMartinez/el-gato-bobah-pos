@@ -296,10 +296,11 @@ func main() {
 		// Medición de uso (spec 017): el POS escribe con la conexión del negocio y la consola lee
 		// con la de plataforma, que solo alcanza el agregado. Dos servicios sobre dos conexiones,
 		// no uno compartido: son dos permisos distintos.
-		Usage:        app.NewUsageService(st),
-		Attendance:   app.NewAttendanceService(st, nil),
-		Audit:        app.NewAuditService(st),
-		UsageConsola: app.NewUsageService(plataforma),
+		Usage:         app.NewUsageService(st),
+		Attendance:    app.NewAttendanceService(st, nil),
+		IncomingSound: app.NewIncomingSoundService(st),
+		Audit:         app.NewAuditService(st),
+		UsageConsola:  app.NewUsageService(plataforma),
 	})
 	router := httpapi.Router(cfg, jm, handlers, st)
 

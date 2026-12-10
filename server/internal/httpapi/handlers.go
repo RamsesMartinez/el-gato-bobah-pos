@@ -160,7 +160,9 @@ type Deps struct {
 	// Roles: roles por empresa (spec 068). Sin él, Router arma uno con el store.
 	Roles      *app.RolesService
 	Attendance *app.AttendanceService
-	Audit      *app.AuditService
+	// IncomingSound es cómo suena el aviso de pedido entrante (spec 112).
+	IncomingSound *app.IncomingSoundService
+	Audit         *app.AuditService
 	// InventoryHealth es «Salud del inventario» (spec 037).
 	InventoryHealth *app.InventoryHealthService
 	// APITokens: los tokens del servidor MCP (spec 072). Sin él no se monta ni /mcp ni Integraciones.
@@ -266,6 +268,7 @@ type Handlers struct {
 	passwordCheck    PasswordChangeCheck
 	roles            *app.RolesService
 	attendance       *app.AttendanceService
+	incomingSound    *app.IncomingSoundService
 	audit            *app.AuditService
 	health           *app.InventoryHealthService
 	alerts           *alerts.Notifier
@@ -313,6 +316,7 @@ func newHandlers(d Deps) *Handlers {
 		media:               d.Media,
 		mediaWrites:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:media-writes:", mediaWritesMax, time.Minute),
 		attendance:          d.Attendance,
+		incomingSound:       d.IncomingSound,
 		audit:               d.Audit,
 		health:              d.InventoryHealth,
 		alerts:              d.Alerts,

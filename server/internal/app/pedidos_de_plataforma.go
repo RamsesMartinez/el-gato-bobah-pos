@@ -659,6 +659,8 @@ type PedidoPendiente struct {
 	CustomerName string             `json:"customerName"`
 	Total        decimal.Decimal    `json:"total"`
 	Lines        []RenglonPendiente `json:"lines"`
+	// Sound: el sonido propio de su plataforma (spec 112); nil = el base de la empresa.
+	Sound *string `json:"sound,omitempty"`
 }
 
 // RenglonPendiente es un platillo del pedido. `Matched` es lo que la pantalla usa para señalar lo
@@ -694,7 +696,7 @@ func (s *PedidosDePlataformaService) Pendientes(ctx context.Context) ([]PedidoPe
 			ID: f.ID, PlatformName: f.PlatformName, DisplayID: textoDe(f.DisplayID),
 			PlacedAt: cuando(f.PlacedAt), DecideBefore: cuando(f.DecideBefore),
 			ServiceType: string(f.ServiceType), CustomerName: textoDe(f.CustomerName),
-			Total: valor(f.Total),
+			Total: valor(f.Total), Sound: f.IncomingSound,
 			Lines: []RenglonPendiente{},
 		})
 	}
