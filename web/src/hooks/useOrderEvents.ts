@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSessionStore } from '../stores/session';
 import { alReconectar } from './alReconectar';
+import { toaster } from '../components/ui/toaster';
+import { avisoDeCancelacionDeLaPlataforma } from '../shared/entrantes/fallos';
 
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
@@ -37,6 +39,12 @@ export function useOrderEvents(): boolean {
     es.addEventListener('order.created', invalidate);
     es.addEventListener('order.updated', invalidate);
     es.addEventListener('draft.updated', cuentas);
+    // La plataforma canceló un pedido que ya estaba aceptado: el tablero lo quita solo, y esto le
+    // dice a quien opera cuál dejar de preparar. No pregunta nada: ya no hay nada que decidir.
+    es.addEventListener('platform.order.cancelled', (ev) => {
+      const aviso = avisoDeCancelacionDeLaPlataforma((ev as MessageEvent).data);
+      if (aviso) toaster.create({ ...aviso, id: `cancelado-${aviso.id}`, duration: 20_000 });
+    });
     alReconectar(es, invalidate);
     es.onopen = () => setLive(true);
     es.onerror = () => setLive(false);

@@ -198,6 +198,17 @@ func (h *Handlers) DeliveredOrders(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+// GET /orders/platform-not-delivered — lo que entró de una plataforma y no se entregó (vencido,
+// rechazado, cancelado), en la misma ventana que los entregados.
+func (h *Handlers) PlatformOrdersNotDelivered(w http.ResponseWriter, r *http.Request) {
+	items, err := h.orders.PlatformOrdersNotDelivered(r.Context())
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 // POST /orders/{id}/refund  {reason}  — reembolsa una orden entregada (permiso payments.void).
 func (h *Handlers) RefundOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)

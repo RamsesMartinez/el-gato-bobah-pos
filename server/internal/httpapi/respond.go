@@ -120,6 +120,14 @@ func Error(w http.ResponseWriter, err error) {
 	// Dos tabletas decidiendo el mismo pedido entrante: la que pierde recibe 409 y la pantalla dice
 	// que otra ya lo atendió. Sin este caso caía a 500, y quien operaba veía un error del sistema
 	// por algo que es el funcionamiento normal con varias tabletas.
+	// Vencido o cancelado allá: antes que el genérico, porque lo envuelven (pruebas con Uber,
+	// 2026-12-10: un Aceptar tardío decía «otra tableta ya lo atendió»).
+	case errors.Is(err, domain.ErrPlatformDidNotConfirm):
+		status, code = http.StatusConflict, "PLATFORM_DID_NOT_CONFIRM"
+	case errors.Is(err, domain.ErrIncomingExpired):
+		status, code = http.StatusConflict, "INCOMING_EXPIRED"
+	case errors.Is(err, domain.ErrIncomingCancelledByPlatform):
+		status, code = http.StatusConflict, "INCOMING_CANCELLED"
 	case errors.Is(err, domain.ErrPedidoYaDecidido):
 		status, code = http.StatusConflict, "ALREADY_DECIDED"
 	case errors.Is(err, domain.ErrUndoExpired):

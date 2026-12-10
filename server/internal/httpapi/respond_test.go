@@ -660,3 +660,31 @@ func TestErrorChargeCorrectionHasItsCodes(t *testing.T) {
 		})
 	}
 }
+
+// Un Aceptar tardío NO es «otra tableta ya lo atendió» (defecto 6 y 12 de las pruebas con Uber del
+// 2026-12-10): el pedido venció o la plataforma lo canceló, y la tableta tiene que poder decirlo. Los
+// dos siguen siendo ErrPedidoYaDecidido para quien solo pregunta si se puede decidir.
+func TestALateDecisionSaysWhyItCannotBeDecided(t *testing.T) {
+	cases := []struct {
+		err  error
+		code string
+	}{
+		{domain.ErrIncomingExpired, "INCOMING_EXPIRED"},
+		{domain.ErrIncomingCancelledByPlatform, "INCOMING_CANCELLED"},
+		{fmt.Errorf("%w (está aceptado)", domain.ErrPedidoYaDecidido), "ALREADY_DECIDED"},
+	}
+	// Que la plataforma no confirme tiene su código: un 500 del POS NO es «la plataforma no lo
+	// confirmó», y la tableta decía eso para los dos (defecto 16).
+	if status, body := errorOf(t, fmt.Errorf("%w: Uber Eats", domain.ErrPlatformDidNotConfirm)); status != 409 || body.Code != "PLATFORM_DID_NOT_CONFIRM" {
+		t.Errorf("la plataforma no confirmó = %d %s", status, body.Code)
+	}
+	for _, c := range cases {
+		if !errors.Is(c.err, domain.ErrPedidoYaDecidido) {
+			t.Errorf("%v dejó de ser «ya decidido»", c.err)
+		}
+		status, body := errorOf(t, c.err)
+		if status != 409 || body.Code != c.code {
+			t.Errorf("%v = %d %s; quería 409 %s", c.err, status, body.Code, c.code)
+		}
+	}
+}

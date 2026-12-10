@@ -3,7 +3,6 @@ import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { toaster } from '../../components/ui/toaster';
-import { ApiError } from '../../api/client';
 import { posApi } from '../../api/pos';
 import {
   aceptarEntrante, rechazarEntrante, MOTIVOS_DE_RECHAZO, type MotivoDeRechazo, type PedidoEntrante,
@@ -11,10 +10,10 @@ import {
 import type { OrderView } from '../../types/pos';
 import { KitchenTicket } from '../tickets/AutoPrintTicket';
 import { useColumnaPorAceptar } from './estado';
+import { avisoDeDecisionFallida } from './fallos';
 import { TarjetaEntrante } from './TarjetaEntrante';
 import { CLAVE_ENTRANTES, useEntrantes } from './useEntrantes';
 
-const otraTabletaGano = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === 'ALREADY_DECIDED';
 
 /**
  * ColumnaPorAceptar es la columna de Pedidos con lo que espera decisión (M-PorAceptar, opción B2):
@@ -70,14 +69,9 @@ export function ColumnaPorAceptar({ oculta = false }: { oculta?: boolean }) {
         description: 'Ya está en cocina.', type: 'success',
       });
     } catch (e) {
-      // Que otra tableta ganara es el funcionamiento normal con varias: se dice sin alarmar. Sin
-      // respuesta del servidor no se sabe: pudo aceptarse y perderse la respuesta, y entonces la
-      // comanda no salió en ninguna tableta. Se dice dónde imprimirla en vez de invitar a reintentar.
-      toaster.create(otraTabletaGano(e)
-        ? { title: 'Otra tableta ya lo atendió', type: 'info' }
-        : !(e instanceof ApiError)
-          ? { title: 'No se supo si quedó aceptado', description: 'Si aparece en «En preparación», imprime su comanda desde su tarjeta.', type: 'warning' }
-          : { title: 'No se pudo aceptar', description: `${p.sourceName} no lo confirmó. Inténtalo otra vez o atiéndelo en su aplicación.`, type: 'error' });
+      // Cada causa dice la suya (avisoDeDecisionFallida): otra tableta, vencido, cancelado allá,
+      // la plataforma que no confirmó, el POS que no lo registró o la red.
+      toaster.create(avisoDeDecisionFallida(e, 'aceptar', p.sourceName));
     } finally {
       setDecidiendo(null);
       setAceptandoId(null);
@@ -101,9 +95,7 @@ export function ColumnaPorAceptar({ oculta = false }: { oculta?: boolean }) {
       await rechazarEntrante(p, motivo);
       toaster.create({ title: 'Pedido rechazado', type: 'success' });
     } catch (e) {
-      toaster.create(otraTabletaGano(e)
-        ? { title: 'Otra tableta ya lo atendió', type: 'info' }
-        : { title: 'No se pudo rechazar', description: `${p.sourceName} no lo confirmó. Inténtalo otra vez o atiéndelo en su aplicación.`, type: 'error' });
+      toaster.create(avisoDeDecisionFallida(e, 'rechazar', p.sourceName));
     } finally {
       setDecidiendo(null);
       setMotivo(null);

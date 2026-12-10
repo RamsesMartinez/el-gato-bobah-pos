@@ -110,6 +110,7 @@ func (h *Handlers) WebhookDePlataforma(rw http.ResponseWriter, r *http.Request) 
 		if recibido.Cambio {
 			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "incoming.changed", Data: map[string]any{}})
 		}
+		publishPlatformCancellation(h.broker, recibido.Empresa, recibido.CancelledOrder)
 		// 200 CON CUERPO VACÍO, que es lo que la plataforma espera. Cualquier otra cosa la hace
 		// reintentar un aviso que ya procesamos.
 		w.WriteHeader(http.StatusOK)
@@ -234,9 +235,7 @@ func (h *Handlers) didiWebhook(w http.ResponseWriter, r *http.Request, raw []byt
 		if received.Changed {
 			h.broker.Publish(received.CompanyID, realtime.Event{Type: "incoming.changed", Data: map[string]any{}})
 		}
-		if received.CancelledOrderID > 0 {
-			h.broker.Publish(received.CompanyID, realtime.Event{Type: "order.updated", Data: map[string]any{"id": received.CancelledOrderID}})
-		}
+		publishPlatformCancellation(h.broker, received.CompanyID, received.CancelledOrder)
 		didiReply(w, http.StatusOK, "ok")
 		// Después de responder: el pedido ya está en la base y el aviso confirmado.
 		if received.IncomingID > 0 {
@@ -270,4 +269,17 @@ func didiReply(w http.ResponseWriter, status int, msg string) {
 		errno = status
 	}
 	JSON(w, status, map[string]any{"errno": errno, "errmsg": msg})
+}
+
+// publishPlatformCancellation avisa a las tabletas que la plataforma canceló un pedido ya aceptado:
+// el tablero lo quita (order.updated) y quien opera ve cuál dejar de preparar
+// (platform.order.cancelled), sin que nadie tenga que decidir nada.
+func publishPlatformCancellation(b *realtime.Broker, company int64, c app.CancelledPlatformOrder) {
+	if c.ID == 0 {
+		return
+	}
+	b.Publish(company, realtime.Event{Type: "order.updated", Data: map[string]any{"id": c.ID}})
+	b.Publish(company, realtime.Event{Type: "platform.order.cancelled", Data: map[string]any{
+		"id": c.ID, "platform": c.Platform, "displayId": c.DisplayID,
+	}})
 }

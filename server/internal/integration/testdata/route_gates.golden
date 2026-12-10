@@ -69,6 +69,7 @@ GET /api/v1/notifications admin,gerente,cajero,mesero
 GET /api/v1/notifications/unread-count admin,gerente,cajero,mesero
 GET /api/v1/orders/ admin,gerente,cajero,mesero
 GET /api/v1/orders/delivered admin,gerente,cajero
+GET /api/v1/orders/platform-not-delivered admin,gerente,cajero
 GET /api/v1/orders/{id} admin,gerente,cajero,mesero
 GET /api/v1/orders/{id}/refund-info admin,gerente
 GET /api/v1/orders/{id}/settlement admin,gerente

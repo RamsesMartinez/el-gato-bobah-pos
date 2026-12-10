@@ -282,7 +282,7 @@ func (q *Queries) GetIncomingOrder(ctx context.Context, id int64) (GetIncomingOr
 }
 
 const getIncomingOrderByExternalID = `-- name: GetIncomingOrderByExternalID :one
-select id, connection_id, state, order_id
+select id, connection_id, state, order_id, decided_by, coalesce(display_id, external_order_id)::text as display_id
   from platform_incoming_orders
  where connection_id = $1 and external_order_id = $2
 `
@@ -297,6 +297,8 @@ type GetIncomingOrderByExternalIDRow struct {
 	ConnectionID int64              `json:"connection_id"`
 	State        PlatformOrderState `json:"state"`
 	OrderID      *int64             `json:"order_id"`
+	DecidedBy    *int64             `json:"decided_by"`
+	DisplayID    string             `json:"display_id"`
 }
 
 func (q *Queries) GetIncomingOrderByExternalID(ctx context.Context, arg GetIncomingOrderByExternalIDParams) (GetIncomingOrderByExternalIDRow, error) {
@@ -307,6 +309,8 @@ func (q *Queries) GetIncomingOrderByExternalID(ctx context.Context, arg GetIncom
 		&i.ConnectionID,
 		&i.State,
 		&i.OrderID,
+		&i.DecidedBy,
+		&i.DisplayID,
 	)
 	return i, err
 }
@@ -694,6 +698,93 @@ func (q *Queries) ListPendingIncomingOrders(ctx context.Context, now time.Time) 
 			&i.ServiceType,
 			&i.CustomerName,
 			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformOrdersNotDelivered = `-- name: ListPlatformOrdersNotDelivered :many
+select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display_id,
+       o.customer_name, o.total, o.placed_at, o.deny_reason,
+       (case
+          when o.state = 'pendiente' then 'expired'
+          when o.state = 'rechazado' then 'rejected'
+          when o.state = 'cancelado' then 'cancelled'
+          else 'cancelled_after_accept'
+        end)::text as outcome,
+       coalesce(ord.cancel_reason, '')::text as order_cancel_reason,
+       coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at)::timestamptz as closed_at
+  from platform_incoming_orders o
+  join platform_connections c on c.id = o.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+  left join orders ord on ord.id = o.order_id
+ where o.placed_at is not null
+   and (o.state in ('rechazado', 'cancelado')
+        or (o.state = 'pendiente' and o.decide_before <= $1::timestamptz)
+        or (o.state = 'aceptado' and ord.status = 'cancelada'))
+   and coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at) >= $2::timestamptz
+ order by closed_at desc, o.id desc
+ limit 200
+`
+
+type ListPlatformOrdersNotDeliveredParams struct {
+	Now   time.Time `json:"now"`
+	Since time.Time `json:"since"`
+}
+
+type ListPlatformOrdersNotDeliveredRow struct {
+	ID                int64              `json:"id"`
+	OrderID           *int64             `json:"order_id"`
+	PlatformName      string             `json:"platform_name"`
+	ExternalOrderID   string             `json:"external_order_id"`
+	DisplayID         *string            `json:"display_id"`
+	CustomerName      *string            `json:"customer_name"`
+	Total             *decimal.Decimal   `json:"total"`
+	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
+	DenyReason        *string            `json:"deny_reason"`
+	Outcome           string             `json:"outcome"`
+	OrderCancelReason string             `json:"order_cancel_reason"`
+	ClosedAt          time.Time          `json:"closed_at"`
+}
+
+// Lo que entró de una plataforma y no se entregó, para «Pedidos › Cerrados»: rechazado, cancelado
+// antes de decidir, vencido sin decidir y cancelado después de aceptado. Sin esto, el pedido que la
+// plataforma canceló o dejó vencer desaparecía de la tableta sin rastro.
+//
+// El VENCIDO no tiene estado propio: la plataforma no avisa cuando vence (medido con Uber el
+// 2026-12-10), así que se deriva del plazo con la hora del servicio (@now), la misma con la que
+// `domain.IsPending` decide si todavía se acepta. Guardarlo exigiría un proceso que lo marque.
+//
+// La fila sin hora del pedido es la cancelación que llegó antes que su aviso (InsertCancelledIncomingOrder):
+// no tiene nada que mostrar.
+func (q *Queries) ListPlatformOrdersNotDelivered(ctx context.Context, arg ListPlatformOrdersNotDeliveredParams) ([]ListPlatformOrdersNotDeliveredRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformOrdersNotDelivered, arg.Now, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformOrdersNotDeliveredRow{}
+	for rows.Next() {
+		var i ListPlatformOrdersNotDeliveredRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.PlatformName,
+			&i.ExternalOrderID,
+			&i.DisplayID,
+			&i.CustomerName,
+			&i.Total,
+			&i.PlacedAt,
+			&i.DenyReason,
+			&i.Outcome,
+			&i.OrderCancelReason,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}

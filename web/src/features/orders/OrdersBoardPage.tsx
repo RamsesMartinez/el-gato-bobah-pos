@@ -21,6 +21,7 @@ import { useOrderEvents } from '../../hooks/useOrderEvents';
 import { ReprintTicket } from '../../shared/tickets/ReprintTicket';
 import { CobrarSheet } from '../../shared/CobrarSheet';
 import { DevolucionSheet } from './DevolucionSheet';
+import { NoEntregados } from './NoEntregados';
 import { CancelarRenglonDialog } from '../../shared/CancelarRenglonDialog';
 import { CancelPendingSheet } from './CancelPendingSheet';
 import { useSessionStore } from '../../stores/session';
@@ -100,6 +101,14 @@ export function OrdersBoardPage() {
     queryFn: posApi.deliveredOrders,
     enabled: puedeVerEntregadas,
     refetchInterval: 15_000, // SSE solo invalida 'active'; refrescamos entregadas aparte
+  });
+  // Lo que la plataforma canceló o dejó vencer, para que no desaparezca sin rastro. Bajo 'orders':
+  // el aviso de un pedido cancelado después de aceptado la refresca al momento.
+  const { data: noEntregados } = useQuery({
+    queryKey: ['orders', 'platform-not-delivered'],
+    queryFn: posApi.platformOrdersNotDelivered,
+    enabled: puedeVerEntregadas,
+    refetchInterval: 15_000,
   });
 
   // El prefijo entero: `active`, `delivered` y también `open`, que es la barra del POS. Cobrar
@@ -298,6 +307,9 @@ export function OrdersBoardPage() {
         <Entregadas orders={entregadas} corteDeVista={settings?.corteDeVista} zona={horaNegocio.zona}
           onRefund={puedeDevolverDinero ? refund : undefined} onTicket={acciones.ticket}
           onAbrirCuenta={acciones.abrirCuenta} />
+      )}
+      {puedeVerEntregadas && pestana === 'cerrados' && (
+        <NoEntregados pedidos={noEntregados ?? []} zona={horaNegocio.zona} />
       )}
 
       <ReprintTicket orderId={ticketOrderID} onClose={() => setTicketOrderID(null)} />

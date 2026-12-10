@@ -74,6 +74,10 @@ type PedidosDePlataformaService struct {
 // prometa tiempo que ya no existe.
 const PlazoParaDecidir = 11*time.Minute + 30*time.Second
 
+// decisionTimeout acota cuánto espera la confirmación de la plataforma con la transacción del
+// pedido abierta: más que eso es una plataforma caída, y el pedido sigue pendiente para reintentar.
+const decisionTimeout = 10 * time.Second
+
 func NewPedidosDePlataformaService(s *store.Store, clients PlatformClients, c Cipher, ambiente string, now func() time.Time) *PedidosDePlataformaService {
 	if now == nil {
 		now = time.Now
@@ -223,9 +227,12 @@ type AvisoRecibido struct {
 	// PedidoNuevo es falso en un reintento, en un segundo aviso del mismo pedido y en cualquier
 	// aviso que no sea de pedido: ninguno de ésos trae nada que la tableta no tenga ya.
 	PedidoNuevo bool
-	// Cambio: lo que la tableta pinta cambió —llegó un pedido o la plataforma canceló uno pendiente—.
-	// Una cancelación tardía de un pedido ya aceptado no cambia nada.
+	// Cambio: lo que pinta «Por aceptar» cambió —llegó un pedido o la plataforma canceló uno pendiente—.
 	Cambio bool
+	// CancelledOrderID: el pedido del POS que se canceló porque la plataforma canceló un aceptado;
+	// el tablero tiene que enterarse y quien opera, verlo.
+	CancelledOrderID int64
+	CancelledOrder   CancelledPlatformOrder
 
 	// Lo que sigue lo usa el registro de avisos (spec 106), y viene lleno TAMBIÉN cuando hay error:
 	// un aviso rechazado por ambiente ya sabe de qué empresa era.
@@ -322,6 +329,7 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 		return r, err
 	}
 	r.PedidoNuevo, r.Cambio = efecto.nuevo, efecto.nuevo || efecto.cancelado
+	r.CancelledOrderID, r.CancelledOrder = efecto.cancelled.ID, efecto.cancelled
 	return r, nil
 }
 
@@ -478,19 +486,10 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 		nuevo, clase, err := s.registrarPedido(ctx, plataforma, conexion, sobre)
 		return noticeEffect{nuevo: nuevo}, clase, err
 	case domain.AvisoPedidoCancelado:
-		// La plataforma canceló. Sin esto el pedido se quedaba pendiente para siempre, y con la
-		// alerta continua (093) eso es una tableta sonando por un pedido que ya no existe. Si una
-		// tableta lo aceptó un instante antes, la consulta no lo pisa (cero filas, sin error).
-		if sobre.Meta.ResourceID == "" {
-			return noticeEffect{}, "", nil
-		}
-		n, err := s.store.QC(ctx).CancelIncomingOrder(ctx, db.CancelIncomingOrderParams{
-			ConnectionID: conexion, ExternalOrderID: sobre.Meta.ResourceID,
-		})
-		if err != nil {
-			return noticeEffect{}, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido: %w", err)
-		}
-		return noticeEffect{cancelado: n > 0}, "", nil
+		// La plataforma canceló. Sin esto el pedido pendiente sonaba para siempre (093), y el
+		// aceptado seguía en cocina y se cobraba al entregarlo.
+		changed, cancelled, clase, err := s.cancelPlatformOrder(ctx, conexion, plataforma, sobre.Meta.ResourceID, UberCancelledReason)
+		return noticeEffect{cancelado: changed && cancelled.ID == 0, cancelled: cancelled}, clase, err
 	default:
 		// Se confirma y no se procesa. Los demás tipos llegan en fases posteriores; no confirmarlos
 		// haría que la plataforma los reintente para siempre.
@@ -499,7 +498,11 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 }
 
 // noticeEffect es lo que un aviso cambió de lo que pinta la tableta.
-type noticeEffect struct{ nuevo, cancelado bool }
+type noticeEffect struct {
+	nuevo, cancelado bool
+	// cancelled: el pedido del POS que se canceló porque la plataforma canceló un aceptado.
+	cancelled CancelledPlatformOrder
+}
 
 func (s *PedidosDePlataformaService) registrarPedido(ctx context.Context, plataforma string, conexion int64, sobre sobreDelAviso) (nuevo bool, _ domain.ClaseDeFallo, _ error) {
 	decisor, err := s.orderDeciderFor(ctx, plataforma)
@@ -791,15 +794,6 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 	if err != nil {
 		return PedidoAceptado{}, err
 	}
-	if err := decider.AceptarPedido(ctx, ent.ExternalStoreID, ent.ExternalOrderID, ""); err != nil {
-		// La plataforma NO confirmó: no se crea nada. Aceptar aquí y no allá es la peor
-		// combinación posible — la cocina prepara y la plataforma cancela. Se registra la CLASE del
-		// fallo y nunca el mensaje crudo, que puede traer datos del cliente.
-		slog.WarnContext(ctx, "platform_decision_failed", "action", "accept", "platform", ent.PlatformName,
-			"incoming_id", incomingID, "failure", decider.ClaseDeFallo(err))
-		return PedidoAceptado{}, fmt.Errorf("%w: %s no confirmó la aceptación", domain.ErrConflict, ent.PlatformName)
-	}
-
 	orderLines, err := s.store.QC(ctx).ListLinesOfIncomingOrders(ctx, []int64{incomingID})
 	if err != nil {
 		return PedidoAceptado{}, fmt.Errorf("leer los renglones: %w", err)
@@ -898,10 +892,11 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 			metodo int16
 			monto  decimal.Decimal
 		}{{cashMethod, money.cash}, {payMethod, online}}
-		for i, p := range payments {
-			// Sin efectivo se registra el pago en línea siempre (aun en cero), como antes de DiDi; con
-			// efectivo, solo los montos positivos.
-			if !p.monto.IsPositive() && (i == 0 || money.cash.IsPositive()) {
+		for _, p := range payments {
+			// Solo montos positivos. Un pedido de $0 (un regalo, un 2x1) no tiene cobro que registrar:
+			// el pago en cero lo rechaza el check de order_payments, y el Aceptar respondía 500 para
+			// siempre (defecto 15 de las pruebas con Uber del 2026-12-10). Nace saldado igual.
+			if !p.monto.IsPositive() {
 				continue
 			}
 			if err := q.CreatePlatformOrderPayment(ctx, db.CreatePlatformOrderPaymentParams{
@@ -927,10 +922,13 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 		created = PedidoAceptado{ID: ord.ID, Number: int(ord.DailyNumber), Reference: ord.Reference, PlatformRef: ent.ExternalOrderID}
 		// El autor es la plataforma, no la persona de la tableta: el pedido y su cobro los hizo el
 		// cliente en la aplicación.
-		for _, ev := range []domain.AuditEvent{
+		events := []domain.AuditEvent{
 			{Action: "order.created", After: map[string]any{"total": total, "platformRef": ent.ExternalOrderID, "acceptedBy": userID, "autoAccepted": automatic}},
-			{Action: "payment.charged", After: map[string]any{"methodId": payMethod, "amount": total, "reference": ent.ExternalOrderID, "cash": money.cash, "cashMethodId": cashMethod}},
-		} {
+		}
+		if total.IsPositive() {
+			events = append(events, domain.AuditEvent{Action: "payment.charged", After: map[string]any{"methodId": payMethod, "amount": total, "reference": ent.ExternalOrderID, "cash": money.cash, "cashMethodId": cashMethod}})
+		}
+		for _, ev := range events {
 			oid, branch := ord.ID, ord.BranchID
 			ev.ActorKind, ev.ActorLabel = domain.ActorPlatform, ent.PlatformName
 			if ev.ActorLabel == "" {
@@ -940,6 +938,25 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 			if err := recordAudit(ctx, q, ev); err != nil {
 				return err
 			}
+		}
+		// LA PLATAFORMA SE ENTERA AL FINAL, DENTRO DE LA TRANSACCIÓN (defecto 15). Se le confirmaba
+		// antes de registrar: si el registro fallaba, allá quedaba aceptado, el cliente esperaba su
+		// comida y ninguna tableta lo tenía. Así, lo que el POS no pudo registrar nunca se confirma,
+		// y si la plataforma no confirma, la transacción se deshace entera.
+		//
+		// ponytail: la transacción queda abierta mientras la plataforma responde (acotado a
+		// decisionTimeout), con los renglones de existencias del pedido tomados. Si eso llega a
+		// frenar ventas de mostrador en hora pico, el camino es confirmar después del commit con una
+		// compensación (cancelar el pedido del POS si la plataforma no confirma).
+		decisionCtx, cancel := context.WithTimeout(ctx, decisionTimeout)
+		defer cancel()
+		if err := decider.AceptarPedido(decisionCtx, ent.ExternalStoreID, ent.ExternalOrderID, ""); err != nil {
+			// La plataforma NO confirmó: no queda nada. Aceptar aquí y no allá es la peor
+			// combinación posible — la cocina prepara y la plataforma cancela. Se registra la CLASE
+			// del fallo y nunca el mensaje crudo, que puede traer datos del cliente.
+			slog.WarnContext(ctx, "platform_decision_failed", "action", "accept", "platform", ent.PlatformName,
+				"incoming_id", incomingID, "failure", decider.ClaseDeFallo(err))
+			return fmt.Errorf("%w: %s no confirmó la aceptación", domain.ErrPlatformDidNotConfirm, ent.PlatformName)
 		}
 		return nil
 	})
@@ -984,10 +1001,13 @@ func incomingOrderMoney(ent db.GetIncomingOrderRow) (orderMoney, error) {
 // pedido que la plataforma ya canceló sola es mandar una decisión que no va a ningún lado.
 func (s *PedidosDePlataformaService) sigueDecidible(ent db.GetIncomingOrderRow) error {
 	if ent.State != db.PlatformOrderStatePendiente {
+		if ent.State == db.PlatformOrderStateCancelado {
+			return domain.ErrIncomingCancelledByPlatform
+		}
 		return fmt.Errorf("%w (está %s)", domain.ErrPedidoYaDecidido, ent.State)
 	}
 	if !domain.IsPending(string(ent.State), cuando(ent.DecideBefore), s.ahora()) {
-		return fmt.Errorf("%w (venció el plazo)", domain.ErrPedidoYaDecidido)
+		return domain.ErrIncomingExpired
 	}
 	return nil
 }
@@ -1014,7 +1034,7 @@ func (s *PedidosDePlataformaService) Rechazar(ctx context.Context, entranteID, u
 	if err := decisor.RechazarPedido(ctx, ent.ExternalStoreID, ent.ExternalOrderID, razon.PlatformCode(), razon.Label()); err != nil {
 		slog.WarnContext(ctx, "platform_decision_failed", "action", "reject", "platform", ent.PlatformName,
 			"incoming_id", entranteID, "failure", decisor.ClaseDeFallo(err))
-		return fmt.Errorf("%w: %s no confirmó el rechazo", domain.ErrConflict, ent.PlatformName)
+		return fmt.Errorf("%w: %s no confirmó el rechazo", domain.ErrPlatformDidNotConfirm, ent.PlatformName)
 	}
 	motivoGuardado := string(razon)
 	filas, err := s.store.QC(ctx).DenyIncomingOrder(ctx, db.DenyIncomingOrderParams{
