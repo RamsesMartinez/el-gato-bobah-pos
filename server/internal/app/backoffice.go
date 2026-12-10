@@ -837,9 +837,16 @@ func (s *BackofficeService) CashRegisters(ctx context.Context) ([]CashRegisterVi
 	if err != nil {
 		return nil, err
 	}
+	// «Lleva arqueo» EFECTIVO (spec 110): con el negocio cobrando sin abrir caja ninguna caja se cuenta,
+	// y las pantallas que ya distinguen cajas sin arqueo (gastos, turnos) se comportan solas.
+	off, err := s.store.QC(ctx).GetChargeWithoutRegister(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]CashRegisterView, len(rows))
 	for i, r := range rows {
-		out[i] = CashRegisterView{ID: r.ID, Name: r.Name, IsPrimary: r.IsPrimary, IsActive: r.IsActive, CountsCash: r.CountsCash, OpenSessionID: r.OpenSessionID}
+		out[i] = CashRegisterView{ID: r.ID, Name: r.Name, IsPrimary: r.IsPrimary, IsActive: r.IsActive,
+			CountsCash: domain.EffectiveCountsCash(r.CountsCash, off), OpenSessionID: r.OpenSessionID}
 	}
 	return out, nil
 }
@@ -1321,6 +1328,9 @@ type EstadoDeCajaView struct {
 	// DeOtroDia lo decide el SERVIDOR. La zona del negocio vive aqui, y que cada tableta compare
 	// fechas contra su propio reloj es la familia de defectos que esta feature viene a cerrar.
 	DeOtroDia bool `json:"deOtroDia"`
+	// ChargeWithoutRegister: el negocio cobra sin abrir caja (spec 110). El POS no avisa de caja
+	// cerrada ni detiene el cobro.
+	ChargeWithoutRegister bool `json:"chargeWithoutRegister"`
 }
 
 // tsPtr convierte un timestamptz anulable de pgx a *time.Time (nil si NULL).

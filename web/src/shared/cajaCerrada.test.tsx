@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import type { ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
 
-const estado = vi.hoisted(() => ({ current: { open: false } as { open: boolean } }));
+const estado = vi.hoisted(() => ({ current: { open: false } as { open: boolean; chargeWithoutRegister?: boolean } }));
 const cashStatus = vi.hoisted(() => vi.fn());
 vi.mock('../api/pos', () => ({ posApi: { cashStatus } }));
 const cashRegisters = vi.hoisted(() => vi.fn());
@@ -77,6 +77,18 @@ test('el aviso al cobrar: con permiso «Ahora no» y «Abrir caja»; sin permiso
   expect(screen.getByRole('button', { name: 'Entendido' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Abrir caja' })).toBeNull();
   expect(screen.getByText('Pídele a alguien que pueda abrir la caja.')).toBeInTheDocument();
+});
+
+// Spec 110: el negocio cobra sin abrir caja. No hay franja ni aviso: «Cobrar» cobra.
+test('cobrando sin abrir caja no hay franja y «Cobrar» cobra directo', async () => {
+  estado.current = { open: false, chargeWithoutRegister: true };
+  entrar(['cash.operate']);
+  const cobrar = vi.fn();
+  pinta(<><AvisoDeCajaCerrada /><Probador onCobrar={cobrar} /></>);
+  await userEvent.click(screen.getByRole('button', { name: 'Cobrar' }));
+  await vi.waitFor(() => expect(cobrar).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.queryByText('La caja está cerrada')).toBeNull();
 });
 
 function Probador({ onCobrar }: { onCobrar: () => void }) {

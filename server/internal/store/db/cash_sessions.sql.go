@@ -81,6 +81,8 @@ update order_refunds r
    and o.branch_id = c.branch_id
    and r.register_session_id is null
    and r.cash_movement_id is null
+   -- Spec 110: la devolución hecha sin abrir caja no resta de ningún esperado: su cobro tampoco entró.
+   and not r.without_register
    and r.created_at >= coalesce((select max(p.closed_at) from register_sessions p
                                   where p.register_id = s.register_id and p.id <> s.id), '-infinity'::timestamptz)
 `

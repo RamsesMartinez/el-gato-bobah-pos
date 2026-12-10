@@ -46,6 +46,11 @@ func (s *OrdersService) location(ctx context.Context) *time.Location {
 	return domain.LoadBusinessLocation(tz)
 }
 
+// today es el día de negocio de ahora, en la zona del local.
+func (s *OrdersService) today(ctx context.Context) pgtype.Date {
+	return pgtype.Date{Time: domain.BusinessDate(s.now(), s.location(ctx)), Valid: true}
+}
+
 type PaymentInput struct {
 	MethodID  int16
 	Amount    decimal.Decimal
@@ -410,11 +415,16 @@ func (s *OrdersService) createInTx(ctx context.Context, q *db.Queries, p *create
 	if err != nil {
 		return 0, err
 	}
-	folioNombre, err := resolverFolio(ctx, q, cmd, sessionID)
+	folioNombre, err := resolverFolio(ctx, q, cmd, sessionID, p.bizDate)
+	if err != nil {
+		return 0, err
+	}
+	sinCaja, err := takenWithoutRegister(ctx, q, sessionID)
 	if err != nil {
 		return 0, err
 	}
 	ord, err := insertOrderWithReference(ctx, q, db.CreateOrderParams{
+		WithoutRegister:     sinCaja,
 		ClientUuid:          cmd.ClientUUID,
 		BusinessDate:        p.bizDate,
 		DailyNumber:         0,
@@ -1014,6 +1024,11 @@ func (s *OrdersService) desdeCuandoSeVenLosEntregados(ctx context.Context) (time
 	if ajustes, err := s.store.QC(ctx).GetBusinessSettings(ctx); err == nil {
 		modo = ajustes.CorteDeVista
 		zona = domain.LoadBusinessLocation(ajustes.Timezone)
+		// Cobrando sin abrir caja (spec 110) no hay turno ni cierre que marquen el corte: el último
+		// cierre podría ser de hace semanas y la lista no se limpiaría nunca.
+		if ajustes.ChargeWithoutRegister {
+			modo = domain.CorteMedianoche
+		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, err
 	}
@@ -1749,7 +1764,7 @@ func insertOrderWithReference(ctx context.Context, q *db.Queries, p db.CreateOrd
 // un día tumbaba la venta con un 500 por un choque del índice único de nombres, y el operador se
 // quedaba sin poder cobrar hasta el día siguiente — un choque de NOMBRE impidiendo una venta,
 // cuando el nombre existe para cantar el pedido, no para autorizarlo.
-func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessionID *int64) (string, error) {
+func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessionID *int64, day pgtype.Date) (string, error) {
 	// Dos ventas del mismo turno no eligen nombre a la vez (spec 104: antes lo serializaba el contador
 	// del número por turno). Lo llaman crear (con el turno ya tomado `for share`) y pasar renglones
 	// (con el pedido de origen bloqueado); en los dos va al final, sin otro candado después que pueda
@@ -1761,7 +1776,7 @@ func resolverFolio(ctx context.Context, q *db.Queries, cmd CreateOrderCmd, sessi
 	} else if err := q.LockShiftlessFolioNames(ctx); err != nil {
 		return "", err
 	}
-	usados, err := usedFolioNames(ctx, q, sessionID)
+	usados, err := usedFolioNames(ctx, q, sessionID, day)
 	if err != nil {
 		return "", err
 	}
@@ -1854,7 +1869,7 @@ func (s *OrdersService) NombresDisponibles(ctx context.Context) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	usados, err := usedFolioNames(ctx, q, sessionID)
+	usados, err := usedFolioNames(ctx, q, sessionID, s.today(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -1895,12 +1910,30 @@ func esquemaDeFolio(ctx context.Context, q *db.Queries) (domain.EsquemaDeFolio, 
 }
 
 // usedFolioNames devuelve los nombres ya cantados en el turno o, sin turno (spec 108), los de los
-// pedidos sin turno de la sucursal que la siguiente apertura va a reclamar.
-func usedFolioNames(ctx context.Context, q *db.Queries, sessionID *int64) ([]string, error) {
+// pedidos sin turno de la sucursal que la siguiente apertura va a reclamar. Si la empresa cobra sin
+// abrir caja (spec 110) no hay apertura ni cierre que acote el periodo: el día de negocio `day` (el
+// del pedido que se nombra) hace de turno.
+func usedFolioNames(ctx context.Context, q *db.Queries, sessionID *int64, day pgtype.Date) ([]string, error) {
 	if sessionID != nil {
 		return folioNamesUsedInSession(ctx, q, *sessionID)
 	}
+	off, err := q.GetChargeWithoutRegister(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if off {
+		return q.FolioNamesUsedOnBusinessDay(ctx, day)
+	}
 	return q.FolioNamesUsedWithoutShift(ctx)
+}
+
+// takenWithoutRegister dice si lo que nace sin turno nace «sin caja» (spec 110): la empresa cobra sin
+// abrir caja, así que ningún turno lo va a reclamar. Con turno, nunca.
+func takenWithoutRegister(ctx context.Context, q *db.Queries, sessionID *int64) (bool, error) {
+	if sessionID != nil {
+		return false, nil
+	}
+	return q.GetChargeWithoutRegister(ctx)
 }
 
 // openPrimarySessionID devuelve el turno abierto de la caja principal, o nil con la caja cerrada.
@@ -1947,6 +1980,44 @@ func saleSessionInTx(ctx context.Context, q *db.Queries) (*int64, error) {
 		return &sess.ID, nil
 	}
 	return nil, domain.ErrNoOpenRegister
+}
+
+// chargeRegister es dónde cae un cobro: el turno abierto de la caja principal o, si la empresa cobra
+// sin abrir caja (spec 110), ninguno; la caja es la principal de la sucursal en los dos casos.
+type chargeRegister struct {
+	sessionID  *int64
+	registerID int64
+}
+
+// chargeRegisterInTx decide el turno de un cobro DENTRO de su transacción. El turno se lee y se BLOQUEA
+// aquí: leerlo fuera dejaba caber un cierre de turno completo entre la lectura y el insert, y ese
+// pago quedaba huérfano de los dos arqueos.
+//
+// Sin turno, el ajuste se toma `for share`: apagarlo espera a este cobro, y una apertura que llegue
+// después ya no convive con un pago sin turno nuevo. Apagado, como siempre: ErrNoOpenRegister.
+func chargeRegisterInTx(ctx context.Context, q *db.Queries) (chargeRegister, error) {
+	sess, err := q.LockOpenPrimarySession(ctx)
+	if err == nil {
+		return chargeRegister{sessionID: &sess.ID, registerID: sess.RegisterID}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return chargeRegister{}, err
+	}
+	off, err := q.LockChargeWithoutRegister(ctx)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !off) {
+		return chargeRegister{}, domain.ErrNoOpenRegister
+	}
+	if err != nil {
+		return chargeRegister{}, err
+	}
+	regID, err := q.LockPrimaryRegisterForShare(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return chargeRegister{}, domain.ErrNoOpenRegister // sin caja principal activa en la sucursal
+	}
+	if err != nil {
+		return chargeRegister{}, err
+	}
+	return chargeRegister{registerID: regID}, nil
 }
 
 // folioNamesUsedInSession devuelve los nombres ya cantados en el turno, sin los nulos de antes de 0046.
@@ -2179,18 +2250,24 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 		// La caja se lee y se BLOQUEA dentro de la transacción. Leerla fuera dejaba caber un cierre
 		// de turno completo entre la lectura y el insert, y ese pago quedaba huérfano de los dos
 		// arqueos: el cerrado ya persistió su esperado y el nuevo filtra los pagos por su sesión.
-		sess, err := q.LockOpenPrimarySession(ctx)
+		reg, err := chargeRegisterInTx(ctx, q)
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return domain.ErrNoOpenRegister
-			}
 			return err
 		}
 		// Un pedido de mostrador tomado sin caja que la apertura no alcanzó (más viejo que el último
 		// cierre, la caja principal cambió) entra al turno de su pago (spec 108): si no, el dinero caería
 		// en este corte y la venta en ninguno. Con el turno ya tomado, un cierre no se cruza.
-		if row.RegisterSessionID == nil {
-			if _, err := q.ClaimCounterOrder(ctx, db.ClaimCounterOrderParams{SessionID: &sess.ID, ID: row.ID}); err != nil {
+		switch {
+		case reg.sessionID != nil && row.RegisterSessionID == nil:
+			if _, err := q.ClaimCounterOrder(ctx, db.ClaimCounterOrderParams{SessionID: reg.sessionID, ID: row.ID}); err != nil {
+				return err
+			}
+		case reg.sessionID == nil:
+			// Cobrado sin abrir caja (spec 110): el pedido queda fuera de todo corte, también si se
+			// tomó antes de encender el ajuste. Ninguna apertura ni cobro posterior lo reclama. Un
+			// pedido de un turno ya cerrado (una deuda) no se mueve: su venta sigue en su corte y este
+			// cobro en ninguno, como el de una deuda cobrada en otro turno cuenta en el turno del pago.
+			if err := q.MarkOrderWithoutRegister(ctx, row.ID); err != nil {
 				return err
 			}
 		}
@@ -2233,7 +2310,7 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 		// La terminal se resuelve antes de escribir: un cobro con tarjeta sin terminal no entra.
 		var terminal *db.ActiveTerminalsOfRegisterBranchRow
 		if m.Kind == db.PaymentKindTarjeta {
-			t, err := resolveTerminal(ctx, q, sess.RegisterID, cmd.TerminalID)
+			t, err := resolveTerminal(ctx, q, reg.registerID, cmd.TerminalID)
 			if err != nil {
 				return err
 			}
@@ -2256,7 +2333,7 @@ func (s *OrdersService) Charge(ctx context.Context, cmd ChargeCmd) (*ChargeResul
 			PaymentMethodID:   cmd.MethodID,
 			Amount:            amount,
 			TipAmount:         domain.Round2(cmd.Tip),
-			RegisterSessionID: &sess.ID,
+			RegisterSessionID: reg.sessionID,
 			ReceivedBy:        &cmd.ActorID,
 			Reference:         cmd.Reference,
 			ClientUuid:        llaveDeCobro(cmd.ClientUUID),

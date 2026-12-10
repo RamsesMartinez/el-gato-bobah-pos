@@ -18,7 +18,7 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		// Pago rebotado (spec 102).
 		"payment.bounced",
 		"payment.refunded", "stock.written_off", "cash.opened", "cash.closed", "settings.cash_tolerance",
-		"cash.closed_without_opener_clock_out", "cash.closed_with_opener_clocked_in", "settings.cash_close_opener_mode",
+		"cash.closed_without_opener_clock_out", "cash.closed_with_opener_clocked_in", "settings.cash_close_opener_mode", "settings.charge_without_register",
 		"cash.movement", "cash.movement_corrected", "cash.session_adjusted", "cash.session_adjustment_reversed", "expense.created", "expense.paid", "expense.cancelled", "tip.paid_out",
 		"price.set", "price.deleted", "price.synced", "attendance.clock_in", "attendance.clock_out",
 		"attendance.corrected", "attendance.manual_entry", "attendance.settings_changed",

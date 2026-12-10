@@ -46,7 +46,7 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
                     discount_total, discount_set_by, discount_set_at, branch_id,
-                    platform_portal_total, discount_absorbed_by, reference)
+                    platform_portal_total, discount_absorbed_by, reference, without_register)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         @status, case when @status::order_status = 'entregada' then now() end,
         sqlc.narg('platform_order_ref'), sqlc.narg('platform_ref_set_by'), sqlc.narg('platform_ref_set_at'),
@@ -61,7 +61,9 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         -- referencia de la empresa no se inserta nada (sin fila de vuelta) y el servicio reintenta con
         -- otro; el árbitro es SOLO ese único, así que un reenvío con el mismo `client_uuid` sigue
         -- tronando como siempre y no se confunde con un choque de referencia.
-        @reference)
+        @reference,
+        -- Spec 110: tomado mientras el negocio cobra sin abrir caja; no entra a ningún corte.
+        @without_register::boolean)
 on conflict on constraint orders_reference_key do nothing
 returning *;
 
@@ -585,10 +587,13 @@ from order_refunds where order_id = sqlc.arg('order_id');
 -- los del pedido. El turno va nulo solo si no había uno abierto y el dinero no salió del cajón; ésa
 -- la reclama el turno que se abra después.
 insert into order_refunds (order_id, order_line_id, payment_method_id, amount, tip_amount, reason, refunded_by,
-                           cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by)
+                           cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by,
+                           without_register)
 values (sqlc.arg(order_id), sqlc.narg(order_line_id), sqlc.arg(payment_method_id), sqlc.arg(amount), sqlc.arg(tip_amount),
         sqlc.arg(reason), sqlc.arg(refunded_by), sqlc.narg(cash_movement_id), sqlc.narg(register_session_id),
-        sqlc.arg(business_date), sqlc.narg(card_refund_folio), sqlc.narg(card_refund_captured_by))
+        sqlc.arg(business_date), sqlc.narg(card_refund_folio), sqlc.narg(card_refund_captured_by),
+        -- Spec 110: hecha sin abrir caja; ningún turno la reclama.
+        sqlc.arg(without_register))
 returning id;
 
 -- name: RecalcOrderRefundAmount :exec
@@ -833,7 +838,7 @@ group by pl.order_line_id;
 -- El pago a devolver con el estado de su turno. Se lee DESPUÉS de bloquear el pedido.
 select p.id, p.order_id, p.payment_method_id, p.amount, p.tip_amount, p.reference, p.register_session_id,
        p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number, p.bounced_at,
-       coalesce(rs.status::text, '')::text as session_status,
+       p.business_date, coalesce(rs.status::text, '')::text as session_status,
        coalesce((select jsonb_agg(jsonb_build_object('lineId', pl.order_line_id, 'qty', pl.qty, 'amount', pl.amount)
                                   order by pl.order_line_id)
                    from order_payment_lines pl where pl.order_payment_id = p.id), '[]'::jsonb)::jsonb as covered
@@ -939,7 +944,8 @@ select order_id from order_payment_voids where original_payment_id = $1;
 -- hereda el pedido nuevo. Quien llama bloquea origen y destino en orden ascendente de id.
 select o.id, o.status, o.delivery_platform_id, o.register_session_id,
        coalesce(rs.status::text, '')::text as session_status,
-       o.business_date, o.service_type, o.opened_by, o.branch_id, o.discount_total, o.delivery_fee, o.total
+       o.business_date, o.service_type, o.opened_by, o.branch_id, o.discount_total, o.delivery_fee, o.total,
+       o.without_register
 from orders o
 left join register_sessions rs on rs.id = o.register_session_id
 where o.id = $1
@@ -1154,6 +1160,8 @@ select pg_advisory_xact_lock(hashtextextended(
 select o.folio_name::text from orders o
 where o.register_session_id is null and o.folio_name is not null
   and o.branch_id = current_branch_id()
+  -- Spec 110: los tomados sin abrir caja no se reclaman nunca; contarlos agotaría los nombres.
+  and not o.without_register
   and o.opened_at > coalesce(
     (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
@@ -1162,3 +1170,20 @@ where o.register_session_id is null and o.folio_name is not null
 -- name: RenameOrderFolio :exec
 -- Cambia el nombre de un pedido sin turno que, al reclamarlo, chocaría con otro del turno (spec 108).
 update orders set folio_name = @folio_name where id = @id;
+
+-- name: FolioNamesUsedOnBusinessDay :many
+-- Los nombres de los pedidos sin turno de la sucursal en el día de negocio (spec 110). Cuando la
+-- empresa cobra sin abrir caja no hay cierres: el periodo de FolioNamesUsedWithoutShift crecería sin
+-- fin y los nombres no se repetirían nunca. El día hace de turno.
+select o.folio_name::text from orders o
+where o.register_session_id is null and o.folio_name is not null
+  and o.branch_id = current_branch_id()
+  and o.business_date = @business_date
+  -- Acota por hora para que el índice parcial de la 0142 (sucursal, hora) corte el barrido: con el
+  -- ajuste encendido TODOS los pedidos son sin turno. Un día de negocio no dura más de 36 h.
+  and o.opened_at > now() - interval '36 hours';
+
+-- name: MarkOrderWithoutRegister :exec
+-- Un cobro sin abrir caja (spec 110) deja el pedido fuera de todo corte: ninguna apertura ni cobro
+-- posterior lo reclama, aunque se haya tomado antes de encender el ajuste.
+update orders set without_register = true where id = @id and register_session_id is null;

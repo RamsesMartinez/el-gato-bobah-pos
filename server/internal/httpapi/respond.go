@@ -326,6 +326,14 @@ func Error(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "EXPENSE_IN_CLOSED_COUNT"
 	case errors.Is(err, domain.ErrPaymentInClosedCount):
 		status, code = http.StatusConflict, "PAYMENT_IN_CLOSED_COUNT"
+	// Cobrar sin abrir caja (spec 110): antes de ErrConflict, que los envuelve.
+	case errors.Is(err, domain.ErrChargesWithoutRegister):
+		status, code = http.StatusConflict, "CHARGES_WITHOUT_REGISTER"
+	case errors.Is(err, domain.ErrRegisterOpenForSetting):
+		// La pantalla pinta el mensaje tal cual: sin el prefijo de la cadena de errores, solo qué caja
+		// cerrar.
+		status, code = http.StatusConflict, "CASH_SESSION_OPEN"
+		msg = strings.TrimPrefix(msg, domain.ErrRegisterOpenForSetting.Error()+": ")
 	case errors.Is(err, domain.ErrRegisterNotCounted):
 		status, code = http.StatusConflict, "REGISTER_NOT_COUNTED"
 	case errors.Is(err, domain.ErrRegisterHasOpenShift):

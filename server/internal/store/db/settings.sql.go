@@ -46,6 +46,7 @@ select delivery_fee,
        waste_approval_threshold,
        expected_waste_pct,
        expected_waste_deducts,
+       charge_without_register,
        (logo_bytes is not null)::boolean as has_logo,
        logo_updated_at,
        updated_at,
@@ -76,6 +77,7 @@ type GetBusinessSettingsRow struct {
 	WasteApprovalThreshold *decimal.Decimal   `json:"waste_approval_threshold"`
 	ExpectedWastePct       *decimal.Decimal   `json:"expected_waste_pct"`
 	ExpectedWasteDeducts   bool               `json:"expected_waste_deducts"`
+	ChargeWithoutRegister  bool               `json:"charge_without_register"`
 	HasLogo                bool               `json:"has_logo"`
 	LogoUpdatedAt          pgtype.Timestamptz `json:"logo_updated_at"`
 	UpdatedAt              time.Time          `json:"updated_at"`
@@ -114,6 +116,7 @@ func (q *Queries) GetBusinessSettings(ctx context.Context) (GetBusinessSettingsR
 		&i.WasteApprovalThreshold,
 		&i.ExpectedWastePct,
 		&i.ExpectedWasteDeducts,
+		&i.ChargeWithoutRegister,
 		&i.HasLogo,
 		&i.LogoUpdatedAt,
 		&i.UpdatedAt,

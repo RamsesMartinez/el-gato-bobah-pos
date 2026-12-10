@@ -1069,6 +1069,7 @@ type BusinessSetting struct {
 	ExpectedWastePct          *decimal.Decimal   `json:"expected_waste_pct"`
 	ExpectedWasteDeducts      bool               `json:"expected_waste_deducts"`
 	CloseOpenerClockOutMode   string             `json:"close_opener_clock_out_mode"`
+	ChargeWithoutRegister     bool               `json:"charge_without_register"`
 }
 
 type CandidatasDelAviso struct {
@@ -1603,6 +1604,7 @@ type Order struct {
 	PlatformPortalTotal    *decimal.Decimal   `json:"platform_portal_total"`
 	DiscountAbsorbedBy     *string            `json:"discount_absorbed_by"`
 	Reference              *string            `json:"reference"`
+	WithoutRegister        bool               `json:"without_register"`
 }
 
 type OrderCounter struct {
@@ -1767,7 +1769,7 @@ type OrderPaymentVoid struct {
 	Amount            decimal.Decimal `json:"amount"`
 	TipAmount         decimal.Decimal `json:"tip_amount"`
 	Reference         *string         `json:"reference"`
-	RegisterSessionID int64           `json:"register_session_id"`
+	RegisterSessionID *int64          `json:"register_session_id"`
 	ReceivedBy        *int64          `json:"received_by"`
 	PaidAt            time.Time       `json:"paid_at"`
 	ClientUuid        *uuid.UUID      `json:"client_uuid"`
@@ -1795,6 +1797,7 @@ type OrderRefund struct {
 	TipAmount            decimal.Decimal `json:"tip_amount"`
 	CardRefundFolio      *string         `json:"card_refund_folio"`
 	CardRefundCapturedBy *int64          `json:"card_refund_captured_by"`
+	WithoutRegister      bool            `json:"without_register"`
 }
 
 type OrdersBusinessDateFix struct {

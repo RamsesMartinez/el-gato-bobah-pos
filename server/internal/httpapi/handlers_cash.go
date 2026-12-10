@@ -493,6 +493,28 @@ func (h *Handlers) SetCashCloseOpenerMode(w http.ResponseWriter, r *http.Request
 	JSON(w, http.StatusOK, map[string]any{"openerClockOutMode": *body.Mode})
 }
 
+// PUT /settings/charge-without-register — «Cobrar sin abrir caja» (spec 110). `enabled` ausente: 400;
+// un booleano ausente que se leyera como false apagaría lo que nadie tocó.
+func (h *Handlers) SetChargeWithoutRegister(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := Decode(r, &body); err != nil {
+		Error(w, err)
+		return
+	}
+	if body.Enabled == nil {
+		Error(w, fmt.Errorf("%w: falta enabled", domain.ErrValidation))
+		return
+	}
+	u, _ := userFrom(r.Context())
+	if err := h.backoffice.SetChargeWithoutRegister(r.Context(), u.ID, *body.Enabled); err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]any{"chargeWithoutRegister": *body.Enabled})
+}
+
 // PUT /settings/cash-close — cambia la tolerancia. Ausente no es $0: se rechaza.
 func (h *Handlers) SetCashCloseSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {

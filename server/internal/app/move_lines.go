@@ -365,7 +365,7 @@ func moveOne(ctx context.Context, q *db.Queries, p movePiece, fromID, toID int64
 // newOrderLike abre el pedido destino con el turno, el día, el servicio, la sucursal y quien abrió
 // el origen, con su propia referencia (spec 104). La llave del lote es la del pedido: un reenvío no abre otro.
 func newOrderLike(ctx context.Context, q *db.Queries, from db.GetOrderForMoveRow, key uuid.UUID) (int64, error) {
-	name, err := resolverFolio(ctx, q, CreateOrderCmd{}, from.RegisterSessionID)
+	name, err := resolverFolio(ctx, q, CreateOrderCmd{}, from.RegisterSessionID, from.BusinessDate)
 	if err != nil {
 		return 0, err
 	}
@@ -376,6 +376,8 @@ func newOrderLike(ctx context.Context, q *db.Queries, from db.GetOrderForMoveRow
 		Subtotal: decimal.Zero, Total: decimal.Zero, DeliveryFee: decimal.Zero,
 		FolioName: strPtr(name), Status: db.OrderStatusAbierta,
 		DiscountTotal: decimal.Zero, DiscountSetBy: from.OpenedBy, BranchID: &branch,
+		// Lo que sale de un pedido «sin caja» (spec 110) tampoco entra a un corte.
+		WithoutRegister: from.WithoutRegister,
 	})
 	if err != nil {
 		return 0, err

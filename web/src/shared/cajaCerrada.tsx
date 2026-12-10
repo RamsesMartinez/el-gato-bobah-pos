@@ -42,7 +42,8 @@ export function AvisoDeCajaCerrada() {
   const estado = useEstadoDeCaja();
   const puede = usePuedeAbrirCaja();
   const abrirCaja = useAbrirCaja();
-  if (!estado.data || estado.data.open) return null;
+  // Cobrando sin abrir caja (spec 110) no hay caja cerrada que avisar.
+  if (!estado.data || estado.data.open || estado.data.chargeWithoutRegister) return null;
   return (
     <FranjaDeAviso acciones={puede ? (
       <Button size="xs" variant="outline" minH="44px" px={3} onClick={() => void abrirCaja()}>Abrir caja</Button>
@@ -73,7 +74,7 @@ export function useCobrarConCaja() {
       const estado = await qc.fetchQuery({
         queryKey: ['cash', 'status'], queryFn: posApi.cashStatus, staleTime: 0, networkMode: 'always',
       });
-      cerrada = !estado.open;
+      cerrada = !estado.open && !estado.chargeWithoutRegister;
     } catch {
       // Sin respuesta: decide el servidor al cobrar.
     } finally {

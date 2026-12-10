@@ -95,3 +95,7 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   `expense_date` con el mismo predicado en `ListExpenses` y `CountExpenses`. «Pendientes» y «Con
   pendientes de llegar» ponen el periodo en «Todos»: un gasto sin pagar del mes pasado no aparecería
   el día 1. Un `from`/`to` malformado, invertido, futuro o de más de 366 días es 400.
+- **Con «Cobrar sin abrir caja» encendido** (spec 110) toda caja se trata como «sin arqueo» al leerla
+  (`paymentRegisterState` usa `domain.EffectiveCountsCash`): el efectivo de un gasto sale de su caja
+  fuera de corte, sin preguntar y sin quedar pendiente, y «Incluir en el arqueo» responde 400. Los
+  pendientes de antes de encenderlo siguen pendientes y los barre la primera apertura tras apagarlo.

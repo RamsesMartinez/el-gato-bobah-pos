@@ -857,7 +857,12 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 		if err != nil {
 			return err
 		}
+		sinCaja, err := takenWithoutRegister(ctx, q, session)
+		if err != nil {
+			return err
+		}
 		ord, err := insertOrderWithReference(ctx, q, db.CreateOrderParams{
+			WithoutRegister:    sinCaja,
 			ClientUuid:         uuid.New(),
 			BusinessDate:       date,
 			ServiceType:        ent.ServiceType,

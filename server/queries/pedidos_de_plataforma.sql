@@ -200,6 +200,8 @@ select o.id
  where o.register_session_id is null
    and o.delivery_platform_id is not null
    and o.business_date = $1
+   -- Spec 110: lo aceptado mientras el negocio cobraba sin abrir caja no entra a ningún corte.
+   and not o.without_register
    -- Solo los de la sucursal del turno (0076): el turno de una sucursal no se queda con los
    -- pedidos que llegaron a la tienda de otra.
    and o.branch_id = (select r.branch_id from register_sessions rs
@@ -365,6 +367,8 @@ select o.id, o.folio_name
                         join cash_registers r on r.id = rs.register_id
                        where rs.id = sqlc.arg('session_id'))
    and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   -- Spec 110: lo tomado o cobrado mientras el negocio cobraba sin abrir caja no entra a ningún corte.
+   and not o.without_register
    and o.opened_at > coalesce(
      (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
        where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
@@ -377,4 +381,7 @@ select o.id, o.folio_name
 update orders o
    set register_session_id = sqlc.arg('session_id')
  where o.id = sqlc.arg('id') and o.register_session_id is null
-   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id);
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   -- Spec 110: un pedido con algo cobrado sin abrir caja se queda fuera de todo corte; lo que se cobre
+   -- de él con caja entra al corte como dinero, sin traer la venta completa.
+   and not o.without_register;

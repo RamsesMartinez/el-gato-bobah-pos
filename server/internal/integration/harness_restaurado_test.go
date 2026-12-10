@@ -323,6 +323,11 @@ func migrarAbajoHastaErr(t *testing.T, pool *pgxpool.Pool, version int64) error 
 // Una migración nueva cuyo Down se niegue con datos agrega aquí su limpieza, o su razón en
 // guardedDownWithoutCleanup; TestEveryGuardedDownHasItsTestCleanup truena si falta.
 var guardedDownCleanup = map[int64][]string{
+	// La 0144 se niega con pagos devueltos sin turno o pedidos y devoluciones hechos sin abrir caja: en la
+	// copia de prueba se borran las devoluciones y se quita la marca.
+	144: {`delete from order_payment_voids where register_session_id is null`,
+		`update orders set without_register = false where without_register`,
+		`update order_refunds set without_register = false where without_register`},
 	// La 0134 se niega con cualquier ajuste de empresa sobre el permiso 43 (dado o quitado): en la
 	// copia de prueba se borran.
 	134: {`delete from role_permission_overrides where permission_id = 43`},
