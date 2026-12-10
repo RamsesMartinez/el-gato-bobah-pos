@@ -66,7 +66,7 @@ o junto al valor) y si intervalo y volumen son `Picker` o botones segmentados.
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Ajustes → Negocio → Aviso de pedidos | (pendiente) | (pendiente) | (pendiente) |
+| Ajustes → Negocio → Aviso de pedidos | [A, B, C](https://claude.ai/artifact/5F8Ryo3uMoWaJfKdhw9zCc) | (pendiente del dueño; se recomienda C) | (pendiente) |
 
 ## Project Structure
 
