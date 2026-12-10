@@ -1,8 +1,10 @@
 package domain
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // El defecto del 2026-12-09: api-dev (sandbox) recibió un aviso FIRMADO cuyo X-Environment no
@@ -125,5 +127,49 @@ func TestWebhookAlertCarriesNoCustomerDataAndGroupsByPlatformAndReason(t *testin
 	}
 	if c := AlertEmail(a, AlertSummary{}); !strings.Contains(c.Subject, a.Title) || strings.Contains(c.What, "500") {
 		t.Fatalf("el correo de un aviso dice que fue un 500: %+v", c)
+	}
+}
+
+// UN FILTRO PRESENTE Y MAL ESCRITO SE RECHAZA, nunca cae a un valor por omisión (constitución V).
+func TestParseWebhookDeliveryFilter(t *testing.T) {
+	hoy := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	f, err := ParseWebhookDeliveryFilter(WebhookDeliveryQuery{}, hoy)
+	if err != nil || f.From.Format("2006-01-02") != "2026-12-03" || f.To.Format("2006-01-02") != "2026-12-09" || f.Page != 1 {
+		t.Fatalf("sin parámetros: los últimos 7 días, página 1; got %+v %v", f, err)
+	}
+	f, err = ParseWebhookDeliveryFilter(WebhookDeliveryQuery{Platform: "didi", Company: "none", Outcome: "rejected", From: "2026-12-01", To: "2026-12-02", Page: "3"}, hoy)
+	if err != nil || f.Platform != DiDiPlatformName || !f.NoCompany || f.Outcome != OutcomeRejected || f.Page != 3 {
+		t.Fatalf("filtro completo: %+v %v", f, err)
+	}
+	f, err = ParseWebhookDeliveryFilter(WebhookDeliveryQuery{Platform: "uber-eats", Company: "2", Branch: "5"}, hoy)
+	if err != nil || f.Platform != "Uber Eats" || f.CompanyID != 2 || f.BranchID != 5 {
+		t.Fatalf("empresa y sucursal: %+v %v", f, err)
+	}
+	malos := map[string]WebhookDeliveryQuery{
+		"plataforma desconocida": {Platform: "rappi"},
+		"empresa no numérica":    {Company: "dos"},
+		"empresa cero":           {Company: "0"},
+		"sucursal sin empresa":   {Branch: "5"},
+		"sucursal con none":      {Company: "none", Branch: "5"},
+		"resultado desconocido":  {Outcome: "maybe"},
+		"fecha mal escrita":      {From: "2026-13-01"},
+		"hasta antes de desde":   {From: "2026-12-05", To: "2026-12-01"},
+		"rango de más de un año": {From: "2025-01-01", To: "2026-12-09"},
+		"página cero":            {Page: "0"},
+		"página absurda":         {Page: "1000000"},
+	}
+	for nombre, q := range malos {
+		if _, err := ParseWebhookDeliveryFilter(q, hoy); !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: se esperaba ErrValidation, got %v", nombre, err)
+		}
+	}
+}
+
+func TestWebhookDeliveryFilterWindowUsesTheBusinessDay(t *testing.T) {
+	loc := LoadBusinessLocation(DefaultTimezone)
+	f, _ := ParseWebhookDeliveryFilter(WebhookDeliveryQuery{From: "2026-12-09", To: "2026-12-09"}, time.Now())
+	from, to := f.Window(loc)
+	if from.In(loc).Format("2006-01-02 15:04") != "2026-12-09 00:00" || to.Sub(from) != 24*time.Hour {
+		t.Fatalf("ventana = %v → %v", from.In(loc), to.In(loc))
 	}
 }

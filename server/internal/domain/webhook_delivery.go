@@ -147,3 +147,127 @@ func WebhookAlert(in WebhookAlertInput) ServerAlert {
 		Message: SanitizeAlertText(msg),
 	}
 }
+
+// WebhookDeliveryQuery son los parámetros de la consola tal como llegan, sin interpretar.
+type WebhookDeliveryQuery struct {
+	Platform, Company, Branch, Outcome, From, To, Page string
+}
+
+// WebhookDeliveryFilter es la lista de avisos que pide la consola, ya validada.
+type WebhookDeliveryFilter struct {
+	Platform  string // nombre de la plataforma; vacío = todas
+	CompanyID int64
+	NoCompany bool
+	BranchID  int64
+	Outcome   WebhookOutcome
+	From, To  time.Time // días de negocio, inclusive
+	Page      int
+}
+
+// WebhookDeliveryPageSize es el tamaño de página de la consola.
+const WebhookDeliveryPageSize = 50
+
+const (
+	maxWebhookDeliveryRangeDays = 366
+	maxWebhookDeliveryPage      = 10000
+)
+
+// ParseWebhookDeliveryFilter validates the console's query. Un valor presente y mal escrito es
+// ErrValidation: caer en silencio a «los últimos 7 días» mostraría una lista que nadie pidió. El
+// default es solo para lo ausente.
+func ParseWebhookDeliveryFilter(q WebhookDeliveryQuery, today time.Time) (WebhookDeliveryFilter, error) {
+	f := WebhookDeliveryFilter{Page: 1}
+	switch q.Platform {
+	case "":
+	case "uber-eats":
+		f.Platform = "Uber Eats"
+	case "didi":
+		f.Platform = DiDiPlatformName
+	default:
+		return f, fmt.Errorf("%w: plataforma desconocida", ErrValidation)
+	}
+	switch q.Company {
+	case "":
+	case "none":
+		f.NoCompany = true
+	default:
+		id, err := positiveInt(q.Company, 1<<62)
+		if err != nil {
+			return f, fmt.Errorf("%w: empresa inválida", ErrValidation)
+		}
+		f.CompanyID = int64(id)
+	}
+	if q.Branch != "" {
+		id, err := positiveInt(q.Branch, 1<<62)
+		if err != nil || f.CompanyID == 0 {
+			return f, fmt.Errorf("%w: la sucursal exige una empresa", ErrValidation)
+		}
+		f.BranchID = int64(id)
+	}
+	if q.Outcome != "" {
+		o := WebhookOutcome(q.Outcome)
+		valid := false
+		for _, x := range AllWebhookOutcomes() {
+			valid = valid || x == o
+		}
+		if !valid {
+			return f, fmt.Errorf("%w: resultado desconocido", ErrValidation)
+		}
+		f.Outcome = o
+	}
+	y, m, d := today.Date()
+	f.To = time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	f.From = f.To.AddDate(0, 0, -6)
+	var err error
+	if q.To != "" {
+		if f.To, err = time.Parse("2006-01-02", q.To); err != nil {
+			return f, fmt.Errorf("%w: fecha final inválida", ErrValidation)
+		}
+		if q.From == "" {
+			f.From = f.To.AddDate(0, 0, -6)
+		}
+	}
+	if q.From != "" {
+		if f.From, err = time.Parse("2006-01-02", q.From); err != nil {
+			return f, fmt.Errorf("%w: fecha inicial inválida", ErrValidation)
+		}
+	}
+	if f.To.Before(f.From) || f.To.Sub(f.From) > maxWebhookDeliveryRangeDays*24*time.Hour {
+		return f, fmt.Errorf("%w: rango de fechas inválido", ErrValidation)
+	}
+	if q.Page != "" {
+		p, err := positiveInt(q.Page, maxWebhookDeliveryPage)
+		if err != nil {
+			return f, fmt.Errorf("%w: página inválida", ErrValidation)
+		}
+		f.Page = p
+	}
+	return f, nil
+}
+
+// Window returns [from 00:00, to+1 00:00) in the business location.
+func (f WebhookDeliveryFilter) Window(loc *time.Location) (time.Time, time.Time) {
+	from := time.Date(f.From.Year(), f.From.Month(), f.From.Day(), 0, 0, 0, 0, loc)
+	to := time.Date(f.To.Year(), f.To.Month(), f.To.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
+	return from, to
+}
+
+func positiveInt(s string, max int) (int, error) {
+	if s == "" || len(s) > 19 {
+		return 0, ErrValidation
+	}
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, ErrValidation
+		}
+		n = n*10 + int(r-'0')
+		if n > max {
+			return 0, ErrValidation
+		}
+	}
+	if n < 1 {
+		return 0, ErrValidation
+	}
+	return n, nil
+}
