@@ -1,13 +1,15 @@
 import type { FiltroDeAvisos, PlataformaDeAviso, ResultadoDeAviso } from './api';
+import { diaLegible, fechaDeNegocio } from './fecha';
+
+export { fechaDeNegocio, horaDeNegocio } from './fecha';
 
 // Etiquetas y fechas de los avisos de plataformas (spec 106), aparte de la pantalla para que el
 // shell pueda crear el filtro inicial sin importar componentes.
 //
 // LAS FECHAS Y LAS HORAS SON DE LA ZONA DEL NEGOCIO, no del navegador: el servidor corta el filtro
 // por día en America/Mexico_City, y un «Hoy» calculado en la zona de quien mira pedía otro día
-// pasada la medianoche de su reloj. Distinto de fecha.ts, que pinta una fecha suelta.
-
-export const ZONA_DEL_NEGOCIO = 'America/Mexico_City';
+// pasada la medianoche de su reloj. Las funciones de fecha viven en fecha.ts, el único archivo de
+// la consola que formatea fechas.
 
 export const PLATAFORMAS: Record<PlataformaDeAviso, string> = { 'uber-eats': 'Uber Eats', didi: 'DiDi' };
 
@@ -29,12 +31,6 @@ export const RAZONES: Record<string, string> = {
   processing: 'no se pudo procesar',
 };
 
-// fechaDeNegocio: el día de hace `n` días en la zona del negocio, como YYYY-MM-DD.
-export function fechaDeNegocio(n: number): string {
-  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_DEL_NEGOCIO }).format(new Date());
-  const [y, m, d] = hoy.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10);
-}
 
 export const FECHAS = [
   { nombre: 'Hoy', desde: 0, hasta: 0 },
@@ -54,27 +50,8 @@ export function filtroInicial(): FiltroDeAvisos {
   return { ...presetDeFechas('Últimos 7 días'), page: 1 };
 }
 
-function diaLegible(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-}
 
 export function nombreDeFechas(f: FiltroDeAvisos): string {
   if (f.preset) return f.preset;
   return f.from === f.to ? diaLegible(f.from) : `${diaLegible(f.from)} – ${diaLegible(f.to)}`;
-}
-
-// horaDeNegocio pinta la hora de un aviso en la zona del negocio, la misma con la que se filtra.
-export function horaDeNegocio(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('es-MX', {
-    timeZone: ZONA_DEL_NEGOCIO,
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
 }
