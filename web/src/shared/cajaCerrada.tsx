@@ -1,0 +1,81 @@
+import { useState } from 'react';
+import { Button, HStack, Text, VStack } from '@chakra-ui/react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
+import { posApi } from '../api/pos';
+import { can } from '../app/permissions';
+import { useSessionStore } from '../stores/session';
+import { FranjaDeAviso } from '../components/FranjaDeAviso';
+import { DialogRoot, DialogBackdrop, DialogContent, DialogBody } from '../components/ui/dialog';
+
+// Con la caja cerrada se toman pedidos y se mandan a cocina, pero no se cobra (spec 108: «tomar
+// pedidos sí, cobrar no»). Lo que el servidor rechaza al cobrar, la pantalla lo dice antes.
+
+// useEstadoDeCaja es la misma consulta en Vender y en Pedidos: una sola llave de caché.
+export function useEstadoDeCaja() {
+  return useQuery({ queryKey: ['cash', 'status'], queryFn: posApi.cashStatus, refetchInterval: 30000 });
+}
+
+function usePuedeAbrirCaja() {
+  return can('cash.operate', useSessionStore((s) => s.user));
+}
+
+// AvisoDeCajaCerrada es la franja de arriba mientras la caja esté cerrada (maqueta A).
+export function AvisoDeCajaCerrada() {
+  const estado = useEstadoDeCaja();
+  const puede = usePuedeAbrirCaja();
+  const navigate = useNavigate();
+  if (!estado.data || estado.data.open) return null;
+  return (
+    <FranjaDeAviso acciones={puede ? (
+      <Button size="xs" variant="outline" minH="44px" px={3} onClick={() => navigate('/caja')}>Abrir caja</Button>
+    ) : undefined}>
+      <b>La caja está cerrada.</b> Puedes vender; para cobrar hay que abrirla.
+      {!puede && ' Pídele a alguien que pueda abrirla.'}
+    </FranjaDeAviso>
+  );
+}
+
+// useCobrarConCaja envuelve cada «Cobrar» de una pantalla: pregunta al servidor si la caja sigue
+// abierta (el dato en caché puede tener hasta 30 s) y, si no, abre el aviso en vez de la hoja de cobro.
+// Si la consulta falla se deja pasar: el servidor rechaza el cobro igual y la hoja lo dice.
+export function useCobrarConCaja() {
+  const estado = useEstadoDeCaja();
+  const [avisando, setAvisando] = useState(false);
+  const intentar = async (cobrar: () => void) => {
+    const r = await estado.refetch();
+    if (r.data && !r.data.open) setAvisando(true);
+    else cobrar();
+  };
+  return { intentar, aviso: <AvisoCobrarSinCaja abierto={avisando} onCerrar={() => setAvisando(false)} /> };
+}
+
+// AvisoCobrarSinCaja es el diálogo al tocar «Cobrar» con la caja cerrada (maqueta A).
+export function AvisoCobrarSinCaja({ abierto, onCerrar }: { abierto: boolean; onCerrar: () => void }) {
+  const puede = usePuedeAbrirCaja();
+  const navigate = useNavigate();
+  return (
+    <DialogRoot open={abierto} onOpenChange={(e) => { if (!e.open) onCerrar(); }} placement="center" size="sm">
+      <DialogBackdrop />
+      <DialogContent mx={4} borderRadius="2xl">
+        <DialogBody py={6}>
+          <VStack align="stretch" gap={3}>
+            <Text fontSize="xl" fontWeight="800">La caja está cerrada</Text>
+            <Text>Para cobrar este pedido hay que abrir la caja. El pedido ya está en cocina y se queda guardado.</Text>
+            {!puede && <Text color="fg.muted">Pídele a alguien que pueda abrir la caja.</Text>}
+            <HStack justify="flex-end" gap={2} pt={2}>
+              {puede ? (
+                <>
+                  <Button variant="outline" minH="48px" px={5} onClick={onCerrar}>Ahora no</Button>
+                  <Button minH="48px" px={5} onClick={() => { onCerrar(); navigate('/caja'); }}>Abrir caja</Button>
+                </>
+              ) : (
+                <Button minH="48px" px={5} onClick={onCerrar}>Entendido</Button>
+              )}
+            </HStack>
+          </VStack>
+        </DialogBody>
+      </DialogContent>
+    </DialogRoot>
+  );
+}

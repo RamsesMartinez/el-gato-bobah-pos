@@ -9,6 +9,7 @@ import { useSessionStore } from '../../stores/session';
 import type { BoardLine, BoardOrder } from '../../types/pos';
 
 const api = vi.hoisted(() => ({
+  cashStatus: vi.fn(),
   businessSettings: vi.fn(),
   activeOrders: vi.fn(),
   deliveredOrders: vi.fn(),
@@ -91,6 +92,7 @@ const tarjeta = async (folio = 'Persa') => {
 };
 
 beforeEach(() => {
+  api.cashStatus.mockResolvedValue({ open: true });
   entrar(['orders.cancel_pending', 'orders.move_lines']);
   api.deliveredOrders.mockResolvedValue({ items: [] });
   api.platformOrdersNotDelivered.mockResolvedValue([]);
@@ -791,5 +793,22 @@ describe('«En preparación» no corta lo que cocina tiene que leer', () => {
     const estilo = getComputedStyle(texto);
     expect(estilo.overflow).not.toBe('hidden');
     expect(['', 'none']).toContain(estilo.getPropertyValue('-webkit-line-clamp'));
+  });
+});
+
+// Spec 108: con la caja cerrada, la franja va arriba del tablero y FUERA de lo que se desplaza, solo en
+// «En curso» (en «Cerrados» no hay nada que cobrar).
+describe('caja cerrada', () => {
+  test('la franja sale en «En curso» y no se desplaza con el tablero', async () => {
+    api.cashStatus.mockResolvedValue({ open: false });
+    entrar(['orders.view_delivered']);
+    pintar(pedido());
+    const franja = await screen.findByRole('status');
+    expect(franja).toHaveTextContent('La caja está cerrada.');
+    let padre: HTMLElement | null = franja.parentElement;
+    while (padre) {
+      expect(getComputedStyle(padre).overflowY).not.toBe('auto');
+      padre = padre.parentElement;
+    }
   });
 });

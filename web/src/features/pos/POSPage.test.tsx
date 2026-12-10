@@ -120,7 +120,7 @@ describe('los controles por permiso', () => {
     cashStatus.current = { open: false };
     entrar('admin', []);
     const { unmount } = montar();
-    expect(await screen.findByText(/no hay caja abierta/i)).toBeInTheDocument();
+    expect(await screen.findByText(/pídele a alguien que pueda abrirla/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /abrir caja/i })).not.toBeInTheDocument();
     unmount();
     entrar('', ['cash.operate']);
@@ -141,11 +141,12 @@ describe('los controles por permiso', () => {
 });
 
 describe('caja', () => {
-  test('sin caja abierta no se muestra la pantalla de venta', async () => {
+  // «Tomar pedidos sí, cobrar no» (spec 108): con la caja cerrada se vende, con la franja arriba.
+  test('sin caja abierta se vende, con la franja de caja cerrada', async () => {
     cashStatus.current = { open: false };
     montar();
-    expect(await screen.findByText(/no hay caja abierta/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /cobrar/i })).not.toBeInTheDocument();
+    expect(await screen.findByPlaceholderText(/buscar/i)).toBeInTheDocument();
+    expect(await screen.findByText('La caja está cerrada.')).toBeInTheDocument();
   });
 
   // El aviso de pedidos por aceptar lo pinta el shell en TODAS las pantallas (spec 093). Si Vender
@@ -162,7 +163,7 @@ describe('caja', () => {
   test('con caja abierta la pantalla de venta se muestra', async () => {
     montar();
     expect(await screen.findByPlaceholderText(/buscar/i)).toBeInTheDocument();
-    expect(screen.queryByText(/no hay caja abierta/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/la caja está cerrada/i)).not.toBeInTheDocument();
   });
 
   // Un turno abierto de otro día avisa pero NO bloquea: un negocio prefiere una fecha corrida a una
