@@ -28,7 +28,7 @@ POS propio para un solo local (reemplaza a FUDO). Monorepo:
   con el POS**, y `eslint.config.js` lo impone en las dos direcciones: su peso no viaja a la tableta
   y un error suyo no bloquea un deploy del mostrador. En el backend cuelga de `/api/v1/platform`,
   firma con `PLATFORM_JWT_SECRET` y se conecta con el rol `gatobobah_platform`, que solo puede leer
-  `companies` y `platform_operators` — las barreras y sus pruebas están en
+  `companies`, `platform_operators`, los agregados de medición y el registro de avisos de plataformas — las barreras y sus pruebas están en
   [docs/security-owasp.md](docs/security-owasp.md).
 - **`web/menu/`** — el **menú público** (spec 097): tercer producto de `web/`, HTML sin JavaScript que
   arma una Function en el borde de Cloudflare (`bun run build:menu` → `dist-menu/`, otro proyecto de

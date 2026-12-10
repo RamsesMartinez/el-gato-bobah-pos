@@ -170,3 +170,33 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Probar en local**: `DIDI_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en el `deploy/.env` del
   worktree (DiDi simulado acepta cualquier credencial y da enlace y acceso de mentira), y
   `make didi-aviso-de-prueba secreto=… [tipo=orderCancel pedido=…] [efectivo=1]`.
+
+## El registro de avisos y la regla de ambiente (spec 106)
+
+- **Cada petición a la puerta pública queda en `platform_webhook_deliveries`**, aceptada o
+  rechazada: resultado, razón, encabezados permitidos (`X-Environment`, `Content-Type`,
+  `User-Agent`, si traía firma), tamaño y cuerpo. Se lee en la consola de staff (Avisos). El POS no
+  tiene pantalla ni endpoint para esto. Se escribe **después** de responder: una base lenta no
+  retrasa la respuesta a la plataforma, y un fallo del registro no la cambia.
+- **Lo crudo no se poda**, tampoco aquí (regla del 2026-10-22, ratificada el 2026-12-09). Lo que sí
+  tiene topes es lo no autenticado: 8 KB de cuerpo y cupos por minuto y por día; el excedente se
+  cuenta en el log como `webhook_audit_dropped`. Si ese conteo aparece, alguien barre la puerta.
+- **La firma se verifica antes que el ambiente.** Con la firma válida:
+
+  | Este sistema (`UBER_EATS_ENV`) | `X-Environment` recibido | Qué pasa |
+  |---|---|---|
+  | cualquiera | ausente o el propio | se procesa |
+  | `production` | `sandbox` | 400, sin pedido ni evento guardado, correo |
+  | `production` | otro | se procesa y sale correo de «ambiente desconocido» |
+  | `sandbox` | otro (incluido `production`) | se procesa y sale correo |
+  | vacío | — | la puerta de Uber responde 404 |
+
+  El encabezado no va firmado: la regla protege de un mal enrutamiento, no de un atacante. Que una
+  tienda de prueba de Uber nunca se conecte en producción es la barrera real.
+- **Pendiente antes de subir esto a producción**: el 2026-12-09 Uber sandbox mandó un
+  `X-Environment` que no era `sandbox` y no quedó registrado. El primer aviso que llegue al ambiente
+  de pruebas con esta versión lo deja en la consola y en un correo. Ese valor se agrega a la lista de
+  rechazo de producción, con su test, antes del release a `main`.
+- **Un aviso que falla responde 5xx para que la plataforma reintente, y su cuerpo NO va al journal**
+  (antes sí: el registro de peticiones vuelca los cuerpos de los 5xx, y cada reintento escribía el
+  nombre del cliente de DiDi). El cuerpo vive en el registro.
