@@ -163,3 +163,75 @@ export function rejillaDeToques(
   if (empresa) q.set('empresa', String(empresa));
   return pedir<RejillaDeToques>('/platform/touches?' + q.toString());
 }
+
+// EL REGISTRO DE AVISOS DE PLATAFORMAS (spec 106). Solo lectura.
+
+export type ResultadoDeAviso = 'accepted' | 'duplicate' | 'rejected' | 'failed';
+export type PlataformaDeAviso = 'uber-eats' | 'didi';
+
+export interface Referencia {
+  id: number;
+  name: string;
+}
+
+export interface Aviso {
+  id: number;
+  receivedAt: string;
+  platform: PlataformaDeAviso;
+  eventType: string | null;
+  externalStoreId: string | null;
+  company: Referencia | null;
+  branch: Referencia | null;
+  outcome: ResultadoDeAviso;
+  reason: string | null;
+  statusCode: number;
+  environmentHeader: string | null;
+  environmentUnknown: boolean;
+  bodyBytes: number;
+}
+
+export interface PaginaDeAvisos {
+  // Opcional a propósito: una respuesta con otra forma no debe tumbar la pantalla, y así el
+  // compilador obliga a la guarda.
+  items?: Aviso[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface DetalleDeAviso extends Aviso {
+  headers: { environment: string | null; contentType: string | null; userAgent: string | null; hasSignature: boolean };
+  failureKind: string | null;
+  bodyTruncated: boolean;
+  bodyOmitted: boolean;
+  body: string | null;
+  bodyIsJson: boolean;
+}
+
+export interface FiltroDeAvisos {
+  platform?: PlataformaDeAviso;
+  // número de empresa, o 'none' para los avisos que no se le pudieron atribuir a nadie
+  company?: number | 'none';
+  branch?: number;
+  outcome?: ResultadoDeAviso;
+  from: string;
+  to: string;
+  page: number;
+}
+
+export function avisos(f: FiltroDeAvisos): Promise<PaginaDeAvisos> {
+  const q = new URLSearchParams({ from: f.from, to: f.to, page: String(f.page) });
+  if (f.platform) q.set('platform', f.platform);
+  if (f.company !== undefined) q.set('company', String(f.company));
+  if (f.branch !== undefined) q.set('branch', String(f.branch));
+  if (f.outcome) q.set('outcome', f.outcome);
+  return pedir<PaginaDeAvisos>('/platform/webhooks?' + q.toString());
+}
+
+export function aviso(id: number): Promise<DetalleDeAviso> {
+  return pedir<DetalleDeAviso>('/platform/webhooks/' + id);
+}
+
+export function sucursalesDeAvisos(company: number): Promise<{ items?: Referencia[] }> {
+  return pedir<{ items?: Referencia[] }>('/platform/webhooks/branches?company=' + company);
+}
