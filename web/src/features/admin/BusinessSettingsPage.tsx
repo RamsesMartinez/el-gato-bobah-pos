@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Box, Text, Input, Button, VStack, HStack, Center, Spinner, InputGroup, Table } from '@chakra-ui/react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,8 @@ import { backofficeApi } from '../../api/backoffice';
 import { toaster } from '../../components/ui/toaster';
 import { mensajeDeError } from '../../api/mensajes';
 import { Picker } from '../../components/Picker';
-import { Switch } from '../../components/ui/switch';
+import { Interruptor } from '../../components/Interruptor';
+import { CobrarSinAbrirCaja } from '../../shared/CobrarSinAbrirCaja';
 import { InstallAppSection } from '../../shared/pwa/InstallAppSection';
 import { AttendanceSettingsSection } from './AttendanceSettingsSection';
 import { InventorySettingsSection } from './InventorySettingsSection';
@@ -16,10 +17,11 @@ import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
 import { ZONAS_MEXICO } from './zonas';
 import { montoTecleado } from '../../domain/numeros';
-import { LuGlobe, LuPackage, LuShoppingCart, LuStore, LuUsers, LuWallet, LuCalculator, LuMapPin } from 'react-icons/lu';
+import { LuGlobe, LuPackage, LuShoppingCart, LuStore, LuUsers, LuWallet, LuCalculator, LuMapPin, LuBell } from 'react-icons/lu';
 import { SettingsLayout, type SeccionDeAjustes } from './settings/SettingsLayout';
 import { VentaEnWebSection } from './settings/VentaEnWebSection';
 import { BranchCodesSection } from './settings/BranchCodesSection';
+import { IncomingAlertSection } from './settings/IncomingAlertSection';
 
 // Los tres momentos en los que se puede limpiar la lista de entregados. El texto dice QUÉ pasa, no
 // por qué: el porqué de cada uno es una decisión del dueño, no algo que el operador tenga que leer
@@ -36,14 +38,6 @@ const ESQUEMAS = [
   { value: 'razas', label: 'Razas de gato (88 nombres)' },
   { value: 'animales', label: 'Animales (100 nombres)' },
 ];
-
-// El área tappable de un Switch de Chakra mide 24 px de alto —medido a 1024×600— y la constitución
-// pide 44. Tres interruptores de 24 px en un renglón de 41 es exactamente el caso que la regla
-// nombra: el dedo falla por milímetros y cae en el de al lado, que aquí significa apagar un método
-// de cobro a media jornada. El relleno vertical crece el objetivo sin crecer el control.
-function Interruptor(props: ComponentProps<typeof Switch>) {
-  return <Switch size="lg" py="10px" {...props} />;
-}
 
 // Ajustes de negocio (admin/gerente). Hoy solo el costo de envío por defecto; el backend es
 // la autoridad (el PUT exige rol) — esta pantalla es la UX para editarlo.
@@ -281,8 +275,9 @@ export function BusinessSettingsPage() {
     ) },
     { id: 'sucursales', label: 'Sucursales', icon: LuMapPin, resumen: 'Código con el que empieza la referencia de cada pedido', contenido: <BranchCodesSection /> },
     { id: 'web', label: 'Venta en web', icon: LuGlobe, resumen: 'Menú en línea: enlace, código QR, nombre y color', contenido: <VentaEnWebSection /> },
-    { id: 'caja', label: 'Caja', icon: LuWallet, resumen: 'Métodos de cobro, contar sin ver lo esperado', contenido: (
+    { id: 'caja', label: 'Caja', icon: LuWallet, resumen: 'Cobrar sin abrir caja, métodos de cobro, contar sin ver lo esperado', contenido: (
       <VStack align="stretch" gap={6}>
+      <CobrarSinAbrirCaja />
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
         {/* EL ARQUEO CIEGO, arriba de los métodos: es política del negocio y cambia cómo se ve el
             cierre entero, no la configuración de un método. */}
@@ -291,7 +286,7 @@ export function BusinessSettingsPage() {
             <Text fontWeight="700">Contar sin ver lo esperado</Text>
             <Text fontSize="sm" color="fg.muted">
               Quien cuenta el cajón no ve cuánto debería haber. La diferencia aparece al confirmar
-              el cierre.
+              el cierre.{data?.chargeWithoutRegister ? ' No aplica mientras se cobre sin abrir caja.' : ''}
             </Text>
           </Box>
           <Interruptor checked={data?.blindCashCount ?? false} aria-label="Contar sin ver lo esperado"
@@ -362,6 +357,8 @@ export function BusinessSettingsPage() {
       </Box>
       </VStack>
     ) },
+    // El sonido del aviso de pedido entrante (spec 112, maqueta C): de toda la empresa, con el permiso de la página.
+    { id: 'aviso', label: 'Aviso de pedidos', icon: LuBell, resumen: 'Sonido de cada plataforma, cada cuánto se repite y volumen', contenido: <IncomingAlertSection /> },
     // La merma general es del menú, no del almacén (spec 096): sección propia con menu.configure.
     ...(can('menu.configure', user) ? [{ id: 'costos', label: 'Costos', icon: LuCalculator, resumen: 'Merma al preparar', contenido: <CostSettingsSection /> }] : []),
     ...(can('inventory.configure', user) ? [{ id: 'inventario', label: 'Inventario', icon: LuPackage, resumen: 'Costeo, lugares de conteo, merma', contenido: <InventorySettingsSection /> }] : []),

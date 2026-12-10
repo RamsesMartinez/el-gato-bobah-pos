@@ -68,6 +68,10 @@ var pantallasMedibles = map[string]struct{}{
 	// que la medición de la pantalla sale vacía SIN un solo error visible.
 	"plataformas": {},
 	"emparejar":   {},
+	// Las otras tres secciones del módulo de Plataformas (spec 107); «plataformas» es Resumen.
+	"plataformas-menu":     {},
+	"plataformas-conexion": {},
+	"liquidaciones":        {},
 	// Asistencia (spec 033): checar es de todos; el reporte va en la misma ruta.
 	"asistencia": {},
 	// Lo que se echó a perder (spec 039): la captura es de todos los del local.
@@ -159,26 +163,30 @@ func EventoDeUsoValido(pantalla, accion string) bool {
 // suyo recibiría con 403— y el mapa diría que es la más usada del sistema. Con roles por empresa
 // la pregunta es por permiso: un rol propio con «ver ventas» sí mide Ventas.
 var permissionByScreen = map[string]Permission{
-	"pos":           "",
-	"pedidos":       "",
-	"cuenta":        "",
-	"asistencia":    "",
-	"caja":          PermCashOperate,
-	"ventas":        PermSalesView,
-	"reportes":      PermReportsView,
-	"gastos":        PermExpensesCapture,
-	"inventario":    PermInventoryView,
-	"catalogo":      PermMenuConfigure,
-	"usuarios":      PermEmployeesManage,
-	"negocio":       PermBusinessConfigure,
-	"impresion":     PermBusinessConfigure,
-	"plataformas":   PermPlatformsConfigure,
-	"emparejar":     PermPlatformsConfigure,
-	"merma":         PermInventoryWriteOff,
-	"apariencia":    "",
-	"integraciones": PermIntegrationsManage,
-	"se-acabo":      PermInventoryReportOut,
-	"avisos":        PermInventoryReportOut,
+	"pos":         "",
+	"pedidos":     "",
+	"cuenta":      "",
+	"asistencia":  "",
+	"caja":        PermCashOperate,
+	"ventas":      PermSalesView,
+	"reportes":    PermReportsView,
+	"gastos":      PermExpensesCapture,
+	"inventario":  PermInventoryView,
+	"catalogo":    PermMenuConfigure,
+	"usuarios":    PermEmployeesManage,
+	"negocio":     PermBusinessConfigure,
+	"impresion":   PermBusinessConfigure,
+	"plataformas": PermPlatformsConfigure,
+	"emparejar":   PermPlatformsConfigure,
+	// Spec 107: Liquidaciones con el mismo permiso con que el servidor sirve sus cifras.
+	"plataformas-menu":     PermPlatformsConfigure,
+	"plataformas-conexion": PermPlatformsConfigure,
+	"liquidaciones":        PermSalesView,
+	"merma":                PermInventoryWriteOff,
+	"apariencia":           "",
+	"integraciones":        PermIntegrationsManage,
+	"se-acabo":             PermInventoryReportOut,
+	"avisos":               PermInventoryReportOut,
 }
 
 // ScreenAllowed dice si quien tiene esos permisos puede siquiera abrir esa pantalla.

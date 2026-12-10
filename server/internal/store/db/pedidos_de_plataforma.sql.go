@@ -118,6 +118,31 @@ func (q *Queries) CandidatasDelAviso(ctx context.Context, arg CandidatasDelAviso
 	return items, nil
 }
 
+const claimCounterOrder = `-- name: ClaimCounterOrder :execrows
+update orders o
+   set register_session_id = $1
+ where o.id = $2 and o.register_session_id is null
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   -- Spec 110: un pedido con algo cobrado sin abrir caja se queda fuera de todo corte; lo que se cobre
+   -- de él con caja entra al corte como dinero, sin traer la venta completa.
+   and not o.without_register
+`
+
+type ClaimCounterOrderParams struct {
+	SessionID *int64 `json:"session_id"`
+	ID        int64  `json:"id"`
+}
+
+// Le da al pedido de mostrador sin turno el turno en el que se cobra (spec 108): la red de lo que la
+// apertura no alcanzó. Los de plataforma por API se quedan con su regla.
+func (q *Queries) ClaimCounterOrder(ctx context.Context, arg ClaimCounterOrderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimCounterOrder, arg.SessionID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimPlatformOrder = `-- name: ClaimPlatformOrder :exec
 update orders
    set register_session_id = $2
@@ -282,7 +307,7 @@ func (q *Queries) GetIncomingOrder(ctx context.Context, id int64) (GetIncomingOr
 }
 
 const getIncomingOrderByExternalID = `-- name: GetIncomingOrderByExternalID :one
-select id, connection_id, state, order_id
+select id, connection_id, state, order_id, decided_by, coalesce(display_id, external_order_id)::text as display_id
   from platform_incoming_orders
  where connection_id = $1 and external_order_id = $2
 `
@@ -297,6 +322,8 @@ type GetIncomingOrderByExternalIDRow struct {
 	ConnectionID int64              `json:"connection_id"`
 	State        PlatformOrderState `json:"state"`
 	OrderID      *int64             `json:"order_id"`
+	DecidedBy    *int64             `json:"decided_by"`
+	DisplayID    string             `json:"display_id"`
 }
 
 func (q *Queries) GetIncomingOrderByExternalID(ctx context.Context, arg GetIncomingOrderByExternalIDParams) (GetIncomingOrderByExternalIDRow, error) {
@@ -307,6 +334,8 @@ func (q *Queries) GetIncomingOrderByExternalID(ctx context.Context, arg GetIncom
 		&i.ConnectionID,
 		&i.State,
 		&i.OrderID,
+		&i.DecidedBy,
+		&i.DisplayID,
 	)
 	return i, err
 }
@@ -481,20 +510,21 @@ func (q *Queries) InsertIncomingOrder(ctx context.Context, arg InsertIncomingOrd
 const insertIncomingOrderLine = `-- name: InsertIncomingOrderLine :one
 insert into platform_incoming_order_lines (
   incoming_order_id, parent_line_id, external_item_id, external_name,
-  quantity, unit_price, product_id, modifier_option_id
-) values ($1, $2, $3, $4, $5, $6, $7, $8)
+  quantity, unit_price, product_id, modifier_option_id, special_instructions
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 returning id
 `
 
 type InsertIncomingOrderLineParams struct {
-	IncomingOrderID  int64           `json:"incoming_order_id"`
-	ParentLineID     *int64          `json:"parent_line_id"`
-	ExternalItemID   string          `json:"external_item_id"`
-	ExternalName     string          `json:"external_name"`
-	Quantity         decimal.Decimal `json:"quantity"`
-	UnitPrice        decimal.Decimal `json:"unit_price"`
-	ProductID        *int64          `json:"product_id"`
-	ModifierOptionID *int64          `json:"modifier_option_id"`
+	IncomingOrderID     int64           `json:"incoming_order_id"`
+	ParentLineID        *int64          `json:"parent_line_id"`
+	ExternalItemID      string          `json:"external_item_id"`
+	ExternalName        string          `json:"external_name"`
+	Quantity            decimal.Decimal `json:"quantity"`
+	UnitPrice           decimal.Decimal `json:"unit_price"`
+	ProductID           *int64          `json:"product_id"`
+	ModifierOptionID    *int64          `json:"modifier_option_id"`
+	SpecialInstructions *string         `json:"special_instructions"`
 }
 
 func (q *Queries) InsertIncomingOrderLine(ctx context.Context, arg InsertIncomingOrderLineParams) (int64, error) {
@@ -507,6 +537,7 @@ func (q *Queries) InsertIncomingOrderLine(ctx context.Context, arg InsertIncomin
 		arg.UnitPrice,
 		arg.ProductID,
 		arg.ModifierOptionID,
+		arg.SpecialInstructions,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -550,22 +581,23 @@ func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEvent
 
 const listLinesOfIncomingOrders = `-- name: ListLinesOfIncomingOrders :many
 select id, incoming_order_id, parent_line_id, external_item_id, external_name,
-       quantity, unit_price, product_id, modifier_option_id
+       quantity, unit_price, product_id, modifier_option_id, special_instructions
   from platform_incoming_order_lines
  where incoming_order_id = any($1::bigint[])
  order by incoming_order_id, parent_line_id nulls first, id
 `
 
 type ListLinesOfIncomingOrdersRow struct {
-	ID               int64           `json:"id"`
-	IncomingOrderID  int64           `json:"incoming_order_id"`
-	ParentLineID     *int64          `json:"parent_line_id"`
-	ExternalItemID   string          `json:"external_item_id"`
-	ExternalName     string          `json:"external_name"`
-	Quantity         decimal.Decimal `json:"quantity"`
-	UnitPrice        decimal.Decimal `json:"unit_price"`
-	ProductID        *int64          `json:"product_id"`
-	ModifierOptionID *int64          `json:"modifier_option_id"`
+	ID                  int64           `json:"id"`
+	IncomingOrderID     int64           `json:"incoming_order_id"`
+	ParentLineID        *int64          `json:"parent_line_id"`
+	ExternalItemID      string          `json:"external_item_id"`
+	ExternalName        string          `json:"external_name"`
+	Quantity            decimal.Decimal `json:"quantity"`
+	UnitPrice           decimal.Decimal `json:"unit_price"`
+	ProductID           *int64          `json:"product_id"`
+	ModifierOptionID    *int64          `json:"modifier_option_id"`
+	SpecialInstructions *string         `json:"special_instructions"`
 }
 
 // Los renglones de varios pedidos de un golpe. Uno por pedido sería N+1 sobre la consulta que la
@@ -589,7 +621,98 @@ func (q *Queries) ListLinesOfIncomingOrders(ctx context.Context, ids []int64) ([
 			&i.UnitPrice,
 			&i.ProductID,
 			&i.ModifierOptionID,
+			&i.SpecialInstructions,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOptionSnapshotsForPlatformLines = `-- name: ListOptionSnapshotsForPlatformLines :many
+select mo.id, mo.name::text as name, mg.name::text as group_title, mo.current_cost
+  from modifier_options mo
+  join modifier_groups mg on mg.id = mo.group_id
+ where mo.id = any($1::bigint[])
+`
+
+type ListOptionSnapshotsForPlatformLinesRow struct {
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	GroupTitle  string          `json:"group_title"`
+	CurrentCost decimal.Decimal `json:"current_cost"`
+}
+
+// Lo que se copia en las opciones del renglón al aceptar: nombre y grupo del catálogo y su costo
+// vigente, como el mostrador.
+func (q *Queries) ListOptionSnapshotsForPlatformLines(ctx context.Context, ids []int64) ([]ListOptionSnapshotsForPlatformLinesRow, error) {
+	rows, err := q.db.Query(ctx, listOptionSnapshotsForPlatformLines, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOptionSnapshotsForPlatformLinesRow{}
+	for rows.Next() {
+		var i ListOptionSnapshotsForPlatformLinesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GroupTitle,
+			&i.CurrentCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrphanCounterOrders = `-- name: ListOrphanCounterOrders :many
+select o.id, o.folio_name
+  from orders o
+ where o.register_session_id is null
+   and o.branch_id = (select r.branch_id from register_sessions rs
+                        join cash_registers r on r.id = rs.register_id
+                       where rs.id = $1)
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   -- Spec 110: lo tomado o cobrado mientras el negocio cobraba sin abrir caja no entra a ningún corte.
+   and not o.without_register
+   and o.opened_at > coalesce(
+     (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
+       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
+     now() - interval '24 hours')
+ order by o.opened_at
+`
+
+type ListOrphanCounterOrdersRow struct {
+	ID        int64   `json:"id"`
+	FolioName *string `json:"folio_name"`
+}
+
+// Los pedidos de MOSTRADOR (no llegaron por la API de una plataforma) tomados sin turno en la sucursal
+// del turno que se abre, desde el último cierre de su caja principal (sin cierre: las últimas 24 h).
+// Spec 108. Sin filtro de día, a diferencia de ListOrphanPlatformOrders: un pedido de mostrador sin
+// turno nunca se cobró (cobrar exige caja), así que no trae dinero de otro día.
+//
+// EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN FolioNamesUsedWithoutShift, y se editan juntos (allá el porqué
+// de los 5 minutos).
+func (q *Queries) ListOrphanCounterOrders(ctx context.Context, sessionID int64) ([]ListOrphanCounterOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listOrphanCounterOrders, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrphanCounterOrdersRow{}
+	for rows.Next() {
+		var i ListOrphanCounterOrdersRow
+		if err := rows.Scan(&i.ID, &i.FolioName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -606,6 +729,8 @@ select o.id
  where o.register_session_id is null
    and o.delivery_platform_id is not null
    and o.business_date = $1
+   -- Spec 110: lo aceptado mientras el negocio cobraba sin abrir caja no entra a ningún corte.
+   and not o.without_register
    -- Solo los de la sucursal del turno (0076): el turno de una sucursal no se queda con los
    -- pedidos que llegaron a la tienda de otra.
    and o.branch_id = (select r.branch_id from register_sessions rs
@@ -646,7 +771,9 @@ func (q *Queries) ListOrphanPlatformOrders(ctx context.Context, arg ListOrphanPl
 
 const listPendingIncomingOrders = `-- name: ListPendingIncomingOrders :many
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
-       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total
+       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
+       -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
+       p.incoming_sound
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -670,6 +797,7 @@ type ListPendingIncomingOrdersRow struct {
 	ServiceType     ServiceType        `json:"service_type"`
 	CustomerName    *string            `json:"customer_name"`
 	Total           *decimal.Decimal   `json:"total"`
+	IncomingSound   *string            `json:"incoming_sound"`
 }
 
 // Lo que pinta el aviso de la tableta. Ordenado por urgencia: el más cerca de expirar primero, que
@@ -694,7 +822,126 @@ func (q *Queries) ListPendingIncomingOrders(ctx context.Context, now time.Time) 
 			&i.ServiceType,
 			&i.CustomerName,
 			&i.Total,
+			&i.IncomingSound,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformOrdersNotDelivered = `-- name: ListPlatformOrdersNotDelivered :many
+select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display_id,
+       o.customer_name, o.total, o.placed_at, o.deny_reason,
+       (case
+          when o.state in ('pendiente', 'expirado') then 'expired'
+          when o.state = 'rechazado' then 'rejected'
+          when o.state = 'cancelado' then 'cancelled'
+          else 'cancelled_after_accept'
+        end)::text as outcome,
+       coalesce(ord.cancel_reason, '')::text as order_cancel_reason,
+       coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at)::timestamptz as closed_at
+  from platform_incoming_orders o
+  join platform_connections c on c.id = o.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+  left join orders ord on ord.id = o.order_id
+ where o.placed_at is not null
+   -- ` + "`" + `expirado` + "`" + ` existe en el enum y hoy nada lo escribe; si algo lo escribe, sigue saliendo aquí.
+   and (o.state in ('rechazado', 'cancelado', 'expirado')
+        or (o.state = 'pendiente' and o.decide_before <= $1::timestamptz)
+        or (o.state = 'aceptado' and ord.status = 'cancelada'))
+   and coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at) >= $2::timestamptz
+ order by closed_at desc, o.id desc
+ limit 200
+`
+
+type ListPlatformOrdersNotDeliveredParams struct {
+	Now   time.Time `json:"now"`
+	Since time.Time `json:"since"`
+}
+
+type ListPlatformOrdersNotDeliveredRow struct {
+	ID                int64              `json:"id"`
+	OrderID           *int64             `json:"order_id"`
+	PlatformName      string             `json:"platform_name"`
+	ExternalOrderID   string             `json:"external_order_id"`
+	DisplayID         *string            `json:"display_id"`
+	CustomerName      *string            `json:"customer_name"`
+	Total             *decimal.Decimal   `json:"total"`
+	PlacedAt          pgtype.Timestamptz `json:"placed_at"`
+	DenyReason        *string            `json:"deny_reason"`
+	Outcome           string             `json:"outcome"`
+	OrderCancelReason string             `json:"order_cancel_reason"`
+	ClosedAt          time.Time          `json:"closed_at"`
+}
+
+// Lo que entró de una plataforma y no se entregó, para «Pedidos › Cerrados»: rechazado, cancelado
+// antes de decidir, vencido sin decidir y cancelado después de aceptado. Sin esto, el pedido que la
+// plataforma canceló o dejó vencer desaparecía de la tableta sin rastro.
+//
+// El VENCIDO no tiene estado propio: la plataforma no avisa cuando vence (medido con Uber el
+// 2026-12-10), así que se deriva del plazo con la hora del servicio (@now), la misma con la que
+// `domain.IsPending` decide si todavía se acepta. Guardarlo exigiría un proceso que lo marque.
+//
+// La fila sin hora del pedido es la cancelación que llegó antes que su aviso (InsertCancelledIncomingOrder):
+// no tiene nada que mostrar.
+func (q *Queries) ListPlatformOrdersNotDelivered(ctx context.Context, arg ListPlatformOrdersNotDeliveredParams) ([]ListPlatformOrdersNotDeliveredRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformOrdersNotDelivered, arg.Now, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformOrdersNotDeliveredRow{}
+	for rows.Next() {
+		var i ListPlatformOrdersNotDeliveredRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.PlatformName,
+			&i.ExternalOrderID,
+			&i.DisplayID,
+			&i.CustomerName,
+			&i.Total,
+			&i.PlacedAt,
+			&i.DenyReason,
+			&i.Outcome,
+			&i.OrderCancelReason,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProductCostsForPlatformLines = `-- name: ListProductCostsForPlatformLines :many
+select id, current_cost from products where id = any($1::bigint[])
+`
+
+type ListProductCostsForPlatformLinesRow struct {
+	ID          int64           `json:"id"`
+	CurrentCost decimal.Decimal `json:"current_cost"`
+}
+
+// El costo vigente de los platillos emparejados: el renglón de plataforma lo copia, como el mostrador.
+func (q *Queries) ListProductCostsForPlatformLines(ctx context.Context, ids []int64) ([]ListProductCostsForPlatformLinesRow, error) {
+	rows, err := q.db.Query(ctx, listProductCostsForPlatformLines, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProductCostsForPlatformLinesRow{}
+	for rows.Next() {
+		var i ListProductCostsForPlatformLinesRow
+		if err := rows.Scan(&i.ID, &i.CurrentCost); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -752,6 +999,72 @@ type MarkWebhookEventDoneParams struct {
 func (q *Queries) MarkWebhookEventDone(ctx context.Context, arg MarkWebhookEventDoneParams) error {
 	_, err := q.db.Exec(ctx, markWebhookEventDone, arg.ID, arg.Outcome, arg.FailureKind)
 	return err
+}
+
+const orderNoticeCandidates = `-- name: OrderNoticeCandidates :many
+select connection_id, company_id, is_active
+  from order_notice_candidates
+ where external_order_id = $1 and lower(platform_name) = lower($2::text)
+ order by connection_id
+`
+
+type OrderNoticeCandidatesParams struct {
+	ExternalOrderID string `json:"external_order_id"`
+	PlatformName    string `json:"platform_name"`
+}
+
+type OrderNoticeCandidatesRow struct {
+	ConnectionID int64 `json:"connection_id"`
+	CompanyID    int64 `json:"company_id"`
+	IsActive     bool  `json:"is_active"`
+}
+
+// Lo mismo que CandidatasDelAviso, pero por el pedido: un `delivery.state_changed` de Uber llega sin
+// tienda y solo con el id del pedido (spec 111). Corre sin empresa fijada por la misma razón, contra
+// una vista con dueño propio que no trae ninguna llave. Varias filas solo si el mismo id de pedido
+// está en dos conexiones; quién se lo queda lo decide la firma, como con la tienda.
+func (q *Queries) OrderNoticeCandidates(ctx context.Context, arg OrderNoticeCandidatesParams) ([]OrderNoticeCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, orderNoticeCandidates, arg.ExternalOrderID, arg.PlatformName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderNoticeCandidatesRow{}
+	for rows.Next() {
+		var i OrderNoticeCandidatesRow
+		if err := rows.Scan(&i.ConnectionID, &i.CompanyID, &i.IsActive); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const platformThatCollectedOrder = `-- name: PlatformThatCollectedOrder :one
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+  from platform_incoming_orders i
+  join platform_connections c on c.id = i.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where i.order_id = $1::bigint
+ order by i.id
+ limit 1
+`
+
+type PlatformThatCollectedOrderRow struct {
+	PlatformName string `json:"platform_name"`
+	DisplayID    string `json:"display_id"`
+}
+
+// La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
+// sin fila si se capturó en el POS.
+func (q *Queries) PlatformThatCollectedOrder(ctx context.Context, orderID int64) (PlatformThatCollectedOrderRow, error) {
+	row := q.db.QueryRow(ctx, platformThatCollectedOrder, orderID)
+	var i PlatformThatCollectedOrderRow
+	err := row.Scan(&i.PlatformName, &i.DisplayID)
+	return i, err
 }
 
 const reclaimWebhookEvent = `-- name: ReclaimWebhookEvent :one

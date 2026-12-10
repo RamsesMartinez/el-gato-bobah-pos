@@ -9,9 +9,11 @@ import { useSessionStore } from '../../stores/session';
 import type { BoardLine, BoardOrder } from '../../types/pos';
 
 const api = vi.hoisted(() => ({
+  cashStatus: vi.fn(),
   businessSettings: vi.fn(),
   activeOrders: vi.fn(),
   deliveredOrders: vi.fn(),
+  platformOrdersNotDelivered: vi.fn(),
   deliverOrder: vi.fn(),
   deliverLine: vi.fn(),
   cancelOrder: vi.fn(),
@@ -90,8 +92,10 @@ const tarjeta = async (folio = 'Persa') => {
 };
 
 beforeEach(() => {
+  api.cashStatus.mockResolvedValue({ open: true });
   entrar(['orders.cancel_pending', 'orders.move_lines']);
   api.deliveredOrders.mockResolvedValue({ items: [] });
+  api.platformOrdersNotDelivered.mockResolvedValue([]);
   api.paymentMethods.mockResolvedValue({ items: [] });
 });
 afterEach(() => {
@@ -588,6 +592,31 @@ describe('las entregadas dicen cuándo y cuánto se devolvió', () => {
   });
 });
 
+// LO QUE LA PLATAFORMA CANCELÓ O DEJÓ VENCER QUEDA EN «CERRADOS» (pruebas con Uber del 2026-12-10).
+// Antes desaparecía de la tableta sin rastro: quien operaba no sabía que se había perdido un pedido.
+describe('los pedidos de plataforma que no se entregaron quedan en Cerrados', () => {
+  test('cada uno con su número de la plataforma, cómo terminó y el total tachado', async () => {
+    useSessionStore.setState({
+      token: 't', status: 'authed',
+      user: { id: 1, companyId: 2, name: 'Ana', role: 'cajero', permissions: ['orders.delivered_view'] },
+    });
+    api.businessSettings.mockResolvedValue({ timezone: 'America/Mexico_City', corteDeVista: '' });
+    api.activeOrders.mockResolvedValue({ items: [] });
+    api.platformOrdersNotDelivered.mockResolvedValue([
+      { incomingId: 1, platform: 'Uber Eats', displayId: 'BFCCD', total: '112', outcome: 'expired', closedAt: '2026-10-08T02:25:00Z' },
+      { incomingId: 2, platform: 'Uber Eats', displayId: 'BA452', total: '140', outcome: 'cancelled_after_accept',
+        reason: 'Cancelado en Uber Eats', orderId: 903, closedAt: '2026-10-08T02:30:00Z' },
+    ]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<Provider><QueryClientProvider client={qc}><OrdersBoardPage /></QueryClientProvider></Provider>);
+    await abrirCerrados();
+    expect(await screen.findByText('Uber Eats · BFCCD')).toBeInTheDocument();
+    expect(screen.getByText('Venció sin aceptar')).toBeInTheDocument();
+    expect(screen.getByText('Cancelado después de aceptarlo')).toBeInTheDocument();
+    expect(screen.getByLabelText('$140, no se cobró')).toBeInTheDocument();
+  });
+});
+
 // QUIÉN VE LOS ENTREGADOS LO DICE UN PERMISO, NO EL ROL (068).
 //
 // El 2026-11-06 una cajera no pudo reimprimir el ticket de un pedido que entregó otro usuario: la
@@ -720,5 +749,135 @@ describe('referencia en la tarjeta', () => {
     pintar(pedido({ number: 0, folioName: '', reference: 'CEN000261205K7M3PX' }));
     const c = await tarjeta('CEN000261205K7M3PX');
     expect(c.textContent?.match(/K7M3PX/g)).toHaveLength(1);
+  });
+});
+
+// EL NÚMERO QUE VE EL CLIENTE EN SU APP Y LA MARCA DE LA PLATAFORMA (caso 1 de la noche de pruebas
+// con Uber, y spec 109, maqueta A «Franja y marca»): un pedido de Uber se confundía con uno del
+// mostrador y su número quedaba en un renglón gris pequeño.
+describe('pedidos de plataforma: la marca, el número del cliente y el seguimiento', () => {
+  const deUber = { deliveryPlatformId: 3, platformName: 'Uber Eats', platformDisplayId: '35A34', customerName: 'Ana' };
+
+  const pintarCerrado = async (o: Partial<BoardOrder>) => {
+    api.activeOrders.mockResolvedValue({ items: [] });
+    api.businessSettings.mockResolvedValue({ timezone: 'America/Mexico_City', corteDeVista: '' });
+    entrar(['orders.delivered_view']);
+    api.deliveredOrders.mockResolvedValue({ items: [pedido({ id: 9, folioName: 'Siamés', status: 'entregada', lines: [], ...o })] });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<Provider><QueryClientProvider client={qc}><OrdersBoardPage /></QueryClientProvider></Provider>);
+    await abrirCerrados();
+    return (await screen.findByText(/^35A34/)).closest('[data-delivered-row]') as HTMLElement;
+  };
+
+  test('en curso: el número de la app es el título, con la marca y el cliente; sin repetir el número', async () => {
+    pintar(pedido(deUber));
+    const c = await tarjeta('35A34');
+    expect(within(c).getByLabelText('Uber Eats')).toHaveTextContent('Ub');
+    expect(c.textContent?.match(/35A34/g)).toHaveLength(1);
+    expect(within(c).getByText(/Uber Eats · Mostrador · Ana/)).toBeInTheDocument();
+    expect(c.getAttribute('data-platform')).toBe('Uber Eats');
+  });
+
+  test('la franja de la plataforma no la pisa el naranja de «debe»', async () => {
+    pintar(pedido({ ...deUber, outstanding: '110' }));
+    const c = await tarjeta('35A34');
+    expect(getComputedStyle(c).borderLeftColor).toBe('rgb(6, 193, 103)');
+  });
+
+  test('un pedido de plataforma capturado a mano lleva la marca y su nombre de título', async () => {
+    pintar(pedido({ deliveryPlatformId: 3, platformName: 'Uber Eats', platformDisplayId: '' }));
+    const c = await tarjeta('Persa');
+    expect(within(c).getByLabelText('Uber Eats')).toBeInTheDocument();
+  });
+
+  test('un pedido de mostrador, o de reparto propio, no inventa plataforma ni franja', async () => {
+    pintar(pedido({ deliveryPlatformId: 9, platformName: 'Propio' }));
+    const c = await tarjeta();
+    expect(c.textContent).not.toMatch(/Uber|35A34|repartidor/);
+    expect(c.getAttribute('data-platform')).toBeNull();
+  });
+
+  test('en curso: el seguimiento dice dónde va el repartidor, en un solo renglón', async () => {
+    pintar(pedido({ ...deUber, platformTracking: { deliveryState: 'to_pickup', courierName: 'Bruce', courierVehicle: 'Honda Wave roja' } }));
+    const c = await tarjeta('35A34');
+    const r = within(c).getByTestId('seguimiento');
+    expect(r).toHaveTextContent('El repartidor va por el pedido');
+    expect(r).toHaveTextContent('Bruce · Honda Wave roja');
+  });
+
+  test('sin repartidor dice eso y nada más; sin seguimiento no hay renglón', async () => {
+    pintar(pedido({ ...deUber, platformTracking: { deliveryState: 'unassigned' } }));
+    expect(within(await tarjeta('35A34')).getByTestId('seguimiento')).toHaveTextContent(/^Sin repartidor todavía$/);
+  });
+
+  test('un pedido de reparto propio no pinta repartidor aunque llegara seguimiento', async () => {
+    pintar(pedido({ deliveryPlatformId: 9, platformName: 'Propio', platformTracking: { deliveryState: 'to_pickup' } }));
+    expect(within(await tarjeta()).queryByTestId('seguimiento')).toBeNull();
+  });
+
+  test('un número de la app en blanco no deja el título vacío', async () => {
+    pintar(pedido({ ...deUber, platformDisplayId: '   ' }));
+    expect(await tarjeta('Persa')).toBeInTheDocument();
+  });
+
+  test('sin seguimiento (lo recoge el cliente) no hay renglón de repartidor', async () => {
+    pintar(pedido(deUber));
+    expect(within(await tarjeta('35A34')).queryByTestId('seguimiento')).toBeNull();
+  });
+
+  test('cancelado en la plataforma: la tarjeta lo dice', async () => {
+    pintar(pedido({ ...deUber, platformTracking: { deliveryState: 'to_pickup', platformCancelled: true } }));
+    expect(within(await tarjeta('35A34')).getByTestId('seguimiento')).toHaveTextContent('Uber Eats lo marca como cancelado');
+  });
+
+  test('cerrados: la marca, el número de la app y el cliente', async () => {
+    const r = await pintarCerrado(deUber);
+    expect(within(r).getByLabelText('Uber Eats')).toBeInTheDocument();
+    expect(within(r).getByText('35A34 · Ana')).toBeInTheDocument();
+  });
+
+  test.each([
+    [{ deliveryState: 'delivered' }, 'Entregado al cliente'],
+    [{ deliveryState: 'to_dropoff' }, 'Con el repartidor'],
+    [{ deliveryState: 'delivered', platformCancelled: true }, 'Cancelado en Uber Eats'],
+  ])('cerrados: %o se dice «%s»', async (platformTracking, texto) => {
+    const r = await pintarCerrado({ ...deUber, platformTracking });
+    expect(within(r).getByText(texto)).toBeInTheDocument();
+  });
+
+  test('cerrados: sin dato de la entrega no dice ni entregado ni con el repartidor', async () => {
+    const r = await pintarCerrado({ ...deUber, platformTracking: { deliveryState: 'to_pickup' } });
+    expect(r.textContent).not.toMatch(/Entregado al cliente|Con el repartidor/);
+  });
+});
+
+// COCINA VE CADA OPCIÓN (caso 8): «En preparación» cortaba cada renglón a una línea con «…» y del
+// combo de 9 opciones no se veían las últimas. La nota completa va con salto de línea.
+describe('«En preparación» no corta lo que cocina tiene que leer', () => {
+  test('las opciones y la nota del renglón se ven completas, sin recorte a una línea', async () => {
+    const largo = 'Búfalo · BBQ · Lemon pepper · Grande (+$25.00) · Perlas · Pudín · Popping boba · Azúcar 25% · Nota: sin popote';
+    pintar(pedido({ lines: [{ ...linea(1, 1), modifiers: [], notes: largo }] }));
+    const c = await tarjeta();
+    const texto = within(c).getByText(largo);
+    const estilo = getComputedStyle(texto);
+    expect(estilo.overflow).not.toBe('hidden');
+    expect(['', 'none']).toContain(estilo.getPropertyValue('-webkit-line-clamp'));
+  });
+});
+
+// Spec 108: con la caja cerrada, la franja va arriba del tablero y FUERA de lo que se desplaza, solo en
+// «En curso» (en «Cerrados» no hay nada que cobrar).
+describe('caja cerrada', () => {
+  test('la franja sale en «En curso» y no se desplaza con el tablero', async () => {
+    api.cashStatus.mockResolvedValue({ open: false });
+    entrar(['orders.view_delivered']);
+    pintar(pedido());
+    const franja = await screen.findByRole('status');
+    expect(franja).toHaveTextContent('La caja está cerrada.');
+    let padre: HTMLElement | null = franja.parentElement;
+    while (padre) {
+      expect(getComputedStyle(padre).overflowY).not.toBe('auto');
+      padre = padre.parentElement;
+    }
   });
 });

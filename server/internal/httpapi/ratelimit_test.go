@@ -256,3 +256,34 @@ func TestPublicMenuCacheControl(t *testing.T) {
 		t.Fatalf("un error del servidor se dejaría guardar: %q", got)
 	}
 }
+
+// UN /64 DE IPv6 ES UN SOLO CLIENTE PARA EL LIMITADOR (spec 106). Con la dirección completa, quien
+// tiene un /64 —lo normal en IPv6— rota de dirección en cada petición y nunca llega al límite: en la
+// puerta pública de las plataformas, eso era escribir sin tope en el registro de avisos.
+func TestRateLimitKeyGroupsIPv6By64(t *testing.T) {
+	key := func(remote, xff string, proxy bool) string {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.RemoteAddr = remote
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		return rateLimitKey(r, proxy)
+	}
+	a := key("[2001:db8:1:2::1]:443", "", false)
+	b := key("[2001:db8:1:2:ffff:ffff:ffff:ffff]:443", "", false)
+	if a != b {
+		t.Fatalf("dos direcciones del mismo /64 dan llaves distintas: %q y %q", a, b)
+	}
+	if c := key("[2001:db8:1:3::1]:443", "", false); c == a {
+		t.Fatal("dos /64 distintos comparten llave")
+	}
+	if p := key("10.0.0.2:8080", "2001:db8:9:9::5", true); p != key("10.0.0.2:8080", "2001:db8:9:9::6", true) {
+		t.Fatal("detrás del proxy, el /64 tampoco se agrupa")
+	}
+	if v4 := key("203.0.113.7:1", "", false); v4 != "203.0.113.7" {
+		t.Fatalf("IPv4 cambió de llave: %q", v4)
+	}
+	if m := key("[::ffff:203.0.113.7]:1", "", false); m != "203.0.113.7" {
+		t.Fatalf("una IPv4 mapeada en IPv6 debe ser su IPv4: %q", m)
+	}
+}

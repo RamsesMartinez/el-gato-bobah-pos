@@ -239,7 +239,7 @@ type ListSessionPaymentVoidsRow struct {
 
 // Los pagos devueltos en un turno, para la lista aparte del corte (spec 027). No cambian el
 // esperado por método: el pago devuelto ya no está en order_payments.
-func (q *Queries) ListSessionPaymentVoids(ctx context.Context, registerSessionID int64) ([]ListSessionPaymentVoidsRow, error) {
+func (q *Queries) ListSessionPaymentVoids(ctx context.Context, registerSessionID *int64) ([]ListSessionPaymentVoidsRow, error) {
 	rows, err := q.db.Query(ctx, listSessionPaymentVoids, registerSessionID)
 	if err != nil {
 		return nil, err

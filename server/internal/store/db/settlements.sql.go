@@ -13,6 +13,38 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const countPlatformSettlements = `-- name: CountPlatformSettlements :one
+select count(*)::int
+from orders o
+where o.delivery_platform_id is not null
+  and o.business_date between $1 and $2
+  and o.delivery_platform_id = $3::smallint
+  and ($4::bigint is null or exists (
+        select 1 from platform_incoming_orders i
+         where i.order_id = o.id and i.connection_id = $4))
+  and o.merged_into_order_id is null
+  and o.status not in ('cancelada', 'reembolsada')
+`
+
+type CountPlatformSettlementsParams struct {
+	Desde        pgtype.Date `json:"desde"`
+	Hasta        pgtype.Date `json:"hasta"`
+	PlatformID   int16       `json:"platform_id"`
+	ConnectionID *int64      `json:"connection_id"`
+}
+
+func (q *Queries) CountPlatformSettlements(ctx context.Context, arg CountPlatformSettlementsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countPlatformSettlements,
+		arg.Desde,
+		arg.Hasta,
+		arg.PlatformID,
+		arg.ConnectionID,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getSettlement = `-- name: GetSettlement :one
 select ps.order_id, ps.reported_gross, ps.commission_amount, ps.commission_pct, ps.discount_total, ps.discount_platform, ps.withholdings, ps.net_amount, ps.payout_reference, ps.document_ref, ps.captured_by, ps.captured_at, ps.updated_at, ps.company_id, u.name as captured_by_name
 from platform_settlements ps
@@ -64,7 +96,102 @@ func (q *Queries) GetSettlement(ctx context.Context, orderID int64) (GetSettleme
 	return i, err
 }
 
+const listPlatformSettlements = `-- name: ListPlatformSettlements :many
+select o.id, o.reference, o.business_date, o.opened_at, o.status, o.total, o.platform_order_ref,
+       -- 0 / '' = capturado a mano, sin tienda. Con coalesce porque sqlc tipa no nulas las columnas de
+       -- un left join a una subconsulta, y un NULL reventaría el scan de la lista entera (AGENTS.md §1).
+       coalesce(st.connection_id, 0)::bigint as connection_id, coalesce(st.label, '')::text as store_label,
+       (ps.order_id is not null)::bool as settled,
+       ps.commission_amount, ps.net_amount
+from orders o
+left join platform_settlements ps on ps.order_id = o.id
+left join (
+  select distinct on (i.order_id) i.order_id, i.connection_id, c.label
+    from platform_incoming_orders i
+    join platform_connections c on c.id = i.connection_id and c.company_id = i.company_id
+   where i.order_id is not null
+   order by i.order_id, i.id
+) st on st.order_id = o.id
+where o.delivery_platform_id is not null
+  and o.business_date between $1 and $2
+  and o.delivery_platform_id = $3::smallint
+  and ($4::bigint is null or exists (
+        select 1 from platform_incoming_orders i
+         where i.order_id = o.id and i.connection_id = $4))
+  and o.merged_into_order_id is null
+  and o.status not in ('cancelada', 'reembolsada')
+order by o.opened_at desc, o.id desc
+limit $6 offset $5
+`
+
+type ListPlatformSettlementsParams struct {
+	Desde        pgtype.Date `json:"desde"`
+	Hasta        pgtype.Date `json:"hasta"`
+	PlatformID   int16       `json:"platform_id"`
+	ConnectionID *int64      `json:"connection_id"`
+	Off          int32       `json:"off"`
+	Lim          int32       `json:"lim"`
+}
+
+type ListPlatformSettlementsRow struct {
+	ID               int64            `json:"id"`
+	Reference        *string          `json:"reference"`
+	BusinessDate     pgtype.Date      `json:"business_date"`
+	OpenedAt         time.Time        `json:"opened_at"`
+	Status           OrderStatus      `json:"status"`
+	Total            decimal.Decimal  `json:"total"`
+	PlatformOrderRef *string          `json:"platform_order_ref"`
+	ConnectionID     int64            `json:"connection_id"`
+	StoreLabel       string           `json:"store_label"`
+	Settled          bool             `json:"settled"`
+	CommissionAmount *decimal.Decimal `json:"commission_amount"`
+	NetAmount        *decimal.Decimal `json:"net_amount"`
+}
+
+// La tienda: el primer pedido entrante de cada pedido. `distinct on` y no un join directo porque
+// `order_id` no es único ahí (dos filas multiplicarían el renglón).
+func (q *Queries) ListPlatformSettlements(ctx context.Context, arg ListPlatformSettlementsParams) ([]ListPlatformSettlementsRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformSettlements,
+		arg.Desde,
+		arg.Hasta,
+		arg.PlatformID,
+		arg.ConnectionID,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformSettlementsRow{}
+	for rows.Next() {
+		var i ListPlatformSettlementsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reference,
+			&i.BusinessDate,
+			&i.OpenedAt,
+			&i.Status,
+			&i.Total,
+			&i.PlatformOrderRef,
+			&i.ConnectionID,
+			&i.StoreLabel,
+			&i.Settled,
+			&i.CommissionAmount,
+			&i.NetAmount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const platformSettlementSummary = `-- name: PlatformSettlementSummary :one
+
 select
   count(*)::int                                                        as pedidos,
   coalesce(sum(o.total), 0)::numeric(12,2)                             as vendido,
@@ -78,12 +205,19 @@ from orders o
 left join platform_settlements ps on ps.order_id = o.id
 where o.delivery_platform_id is not null
   and o.business_date between $1 and $2
+  and ($3::smallint is null or o.delivery_platform_id = $3)
+  and ($4::bigint is null or exists (
+        select 1 from platform_incoming_orders i
+         where i.order_id = o.id and i.connection_id = $4))
+  and o.merged_into_order_id is null
   and o.status not in ('cancelada', 'reembolsada')
 `
 
 type PlatformSettlementSummaryParams struct {
-	Desde pgtype.Date `json:"desde"`
-	Hasta pgtype.Date `json:"hasta"`
+	Desde        pgtype.Date `json:"desde"`
+	Hasta        pgtype.Date `json:"hasta"`
+	PlatformID   *int16      `json:"platform_id"`
+	ConnectionID *int64      `json:"connection_id"`
 }
 
 type PlatformSettlementSummaryRow struct {
@@ -97,7 +231,16 @@ type PlatformSettlementSummaryRow struct {
 	SinFolio    int32           `json:"sin_folio"`
 }
 
-// Las TRES cifras de un periodo, en una consulta.
+// EL MISMO PREDICADO en la lista, su conteo y el resumen (spec 107; constitución III): si
+// divergieran, «24 pedidos» arriba y 27 renglones abajo, y nadie sabría cuál miente. Se editan juntos:
+//
+//	pedido de plataforma · en el periodo · de la plataforma pedida (o todas) · de la tienda pedida
+//	(o todas, incluidos los capturados a mano) · no juntado con otro · ni cancelado ni reembolsado.
+//
+// La tienda de un pedido es la de su pedido entrante; `order_id` no es único ahí, así que se busca
+// con `exists` (filtro) y con `distinct on` (nombre), nunca con una subconsulta escalar sin límite,
+// que tumbaría la lista entera con dos filas.
+// Las cifras de un periodo, en una consulta.
 //
 // El `left join` es 1:1 (la PK de la liquidación es el order_id), así que aquí NO aplica la regla de
 // no unir dos 1:N: no hay filas que multiplicar. Los pedidos sin liquidación entran igual y su
@@ -107,7 +250,12 @@ type PlatformSettlementSummaryRow struct {
 // son ingreso que no ocurrió. Su liquidación, si existiera, tampoco cuenta — no se puede haber
 // cobrado comisión de una venta que no pasó.
 func (q *Queries) PlatformSettlementSummary(ctx context.Context, arg PlatformSettlementSummaryParams) (PlatformSettlementSummaryRow, error) {
-	row := q.db.QueryRow(ctx, platformSettlementSummary, arg.Desde, arg.Hasta)
+	row := q.db.QueryRow(ctx, platformSettlementSummary,
+		arg.Desde,
+		arg.Hasta,
+		arg.PlatformID,
+		arg.ConnectionID,
+	)
 	var i PlatformSettlementSummaryRow
 	err := row.Scan(
 		&i.Pedidos,

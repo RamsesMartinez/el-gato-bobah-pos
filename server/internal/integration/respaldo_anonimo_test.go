@@ -43,6 +43,9 @@ import (
 // noPersonalData son las columnas de texto que pasan intactas a la base de pruebas. El valor dice
 // por qué no llevan datos de una persona.
 var noPersonalData = map[string]string{
+	// Sonido del aviso de pedido entrante (spec 112): id de un catálogo cerrado.
+	"business_settings.incoming_sound":  "id de sonido de una lista cerrada",
+	"delivery_platforms.incoming_sound": "id de sonido de una lista cerrada",
 	// Quién absorbió el descuento de un pedido de plataforma (spec 100): «store» o «platform».
 	"orders.discount_absorbed_by":       "quién pagó el descuento: tienda o plataforma, valor de una lista cerrada",
 	"order_drafts.discount_absorbed_by": "quién pagó el descuento: tienda o plataforma, valor de una lista cerrada",

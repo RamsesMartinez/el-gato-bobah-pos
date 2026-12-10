@@ -26,10 +26,8 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   - **Una pareja apunta a un producto O a una opción** (`product_id` / `modifier_option_id` según
     `local_kind`, con `check`). Antes la opción se guardaba en `product_id`; la 0077 aborta si
     encuentra una así en vez de adivinar.
-  - **El precio por plataforma lo escribe la lectura del menú** cuando la tienda está conectada
-    (`source = platform`); la captura a mano de esa fila responde 409 `PLATFORM_PRICE_MANAGED`. Con
-    dos tiendas de la misma plataforma no se copia nada, porque el precio es por plataforma y una
-    pisaría a la otra (log `platform_price_sync_failed reason=several_stores_same_platform`).
+  - **El precio lo escribe la lectura del menú, POR TIENDA** (spec 107, 0140): en
+    `platform_store_product_prices` / `platform_store_option_prices`. Ver «Precio por tienda» abajo.
   - **La copia de precios avisa al POS** por `OnPricesSynced`, que httpapi conecta al caché del
     menú y al canal de avisos. Un camino nuevo que escriba precios fuera de un handler tiene que
     avisar igual, o las tabletas cobran con el precio viejo hasta 24 horas.
@@ -100,6 +98,65 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   con la plataforma, para probar la alerta en local. `config.Validate` no arranca con él fuera de
   `APP_ENV=development`. Los pedidos se siembran con `make entrantes-de-prueba n=…`, que solo escribe
   en la base del worktree; aceptados ya vienen pagados y se cierran entregándolos.
+- **Las opciones de un pedido de plataforma son un árbol de cualquier profundidad** (el azúcar del
+  bubble tea que viene dentro de un combo). La tarjeta por aceptar lo arma con `incomingLinesTree`,
+  y al aceptar se reparte (`domain.SplitPlatformOptions`): lo **emparejado**, a cualquier
+  profundidad, va a `order_line_modifiers` como en el mostrador (lo leen el ticket, las opciones
+  vendidas y la salud de inventario); lo **sin pareja** va a la **nota** del renglón
+  (`domain.PlatformLineNote`), que es lo que pintan «En preparación» y la comanda junto a las
+  opciones. Una opción no se escribe en los dos lados: cocina la leería dos veces. Tres reglas:
+  - **La opción entra con `price_delta` 0**: el precio del platillo que manda la plataforma ya la
+    incluye, y con el precio del catálogo cualquier recálculo del renglón la cobraría dos veces.
+    Por eso el ticket las imprime aunque el negocio apague «imprimir adicionales sin costo».
+  - **El costo sí es copia**: el de la opción y el del renglón (platillo + opciones), como el
+    mostrador. Hasta el 2026-12-10 el renglón de plataforma nacía con costo 0.
+  - **El almacén no cambia**: lo descuenta el árbol completo al aceptar (`extrasEmparejados`);
+    guardar la opción en el renglón no descuenta nada. Lo vigila
+    `TestPairedPlatformOptionsReachTheLineWithoutChargingOrDepletingTwice`.
+  La opción sin pareja no va a `order_line_modifiers` porque su `modifier_option_id` es not null; el
+  árbol completo sigue en `platform_incoming_order_lines`, y pasarla después cuesta lo mismo.
+- **El ticket y la comanda de un pedido que entró por API** llevan el número que el cliente ve en la
+  app («Uber Eats · Pedido CBDAF»; el detalle del pedido trae `platformName` y `platformDisplayId`),
+  y el ticket imprime la nota del renglón (opciones sin pareja e instrucción del cliente). En un
+  pedido del POS la nota sigue sin ir al ticket del cliente: es para cocina. El folio largo
+  (`platformOrderRef`) sigue fuera del papel.
+  Hasta el 2026-12-10 el árbol guardaba punteros dentro de un slice que se realojaba: el primer
+  platillo de cada pedido salía sin opciones y la anidada no llegaba a cocina.
+- **Lo que pasa después de decidir** (pruebas reales contra el sandbox de Uber, 2026-12-10):
+  - **Aceptar registra primero y le confirma a la plataforma al final, dentro de la misma
+    transacción.** Antes se confirmaba primero: un pedido de $0 (regalo, 2x1) reventaba el check de
+    `order_payments` y Uber quedaba con el pedido ACCEPTED mientras el POS lo dejaba pendiente y sin
+    orden. Ahora lo que el POS no registra nunca se confirma, y si la plataforma no confirma la
+    transacción se deshace. El costo: la transacción espera a la plataforma hasta
+    `decisionTimeout` (10 s) con las existencias del pedido tomadas (`ponytail:` en `accept`). Un
+    pedido de $0 nace sin pago (saldado).
+  - **Un pedido aceptado que la plataforma cancela** (`orders.cancel` de Uber, `orderCancel` de
+    DiDi) se cancela en el POS con devolución por el método de la plataforma, con el motivo
+    «Cancelado en Uber Eats» / «Cancelado en DiDi»: sale del tablero, deja de ser venta (el neto del
+    método queda en cero, sin tocar el efectivo) y lo que ya salió a cocina no repone inventario.
+    Responde por la cancelación quien lo aceptó. Entregado o con entregas, no se aplica y queda el
+    log `platform_cancel_not_applied`. Las tabletas reciben `order.updated` y
+    `platform.order.cancelled`, que pinta un aviso con el número del cliente; nadie decide nada.
+  - **El vencido no tiene estado propio**: Uber lo pasa a DENIED a los ~11.5 min y no manda aviso.
+    Se deriva del plazo (`pendiente` con `decide_before` vencido) en la lista de no entregados, y un
+    Aceptar tardío responde 409 `INCOMING_EXPIRED`; cancelado allá, `INCOMING_CANCELLED`; la
+    plataforma que no confirma, `PLATFORM_DID_NOT_CONFIRM`. La tableta dice cada uno con sus
+    palabras: antes un fallo del POS salía como «Uber Eats no lo confirmó».
+  - **«Pedidos › Cerrados» lista lo que no se entregó** (`GET /orders/platform-not-delivered`,
+    permiso de ver entregados, misma ventana): vencido, rechazado, cancelado antes de decidir y
+    cancelado después de aceptarlo. La fila de una cancelación que llegó antes que su pedido no sale.
+  - **Rechazar en el sandbox no cambia el estado del pedido en Uber**: `deny_pos_order` responde
+    204 y `GET /v2/eats/order/{id}` sigue en CREATED hasta vencer. El cuerpo que mandamos
+    (`reason.code` de la lista documentada y `reason.explanation`) coincide con la referencia, que
+    dice que el rechazo «no necesariamente cancela el pedido de inmediato» porque la tienda podría
+    aceptarlo en la tableta de Uber. No se puede saber si en producción pasa igual sin un pedido
+    real; el POS ya lo da por rechazado y no hay aviso posterior que lo contradiga.
+- **A un pedido que entró por la API de una plataforma no se le quitan ni se le pasan productos**
+  (quitar, anular, quitar lo pendiente, pasar a otro pedido): responde «Este pedido lo cobró Uber
+  Eats: no se le pueden quitar productos aquí…». Nace cobrado por la plataforma, y quitarle algo en
+  el POS no cambia lo que ella cobró ni lo que deposita; antes respondía «Primero hay que devolver
+  un pago», un pago que quien opera nunca registró. Vive en `loadPaymentGuard`, la validación que
+  comparten los cuatro caminos. Un pedido de plataforma capturado a mano sigue como siempre.
 - **Se retiran en una subida posterior**: `GET /orders/platform/pending`, `POST
   /orders/platform/{id}/accept` y los eventos `platform.order.received`/`platform.order.decided`.
   Siguen esta subida para las tabletas con el front anterior en caché; el front nuevo usa
@@ -166,7 +223,179 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Cancelación**: pendiente → cancelado; desconocida → fila `cancelado` sin datos (su `orderNew`
   tardío no se confirma); aceptado → pedido del POS cancelado con devolución, motivo «Cancelado en
   DiDi». Entregado, con entregas o efectivo sin caja abierta: no se aplica y queda el log
-  `didi_cancel_not_applied`.
+  `platform_cancel_not_applied` (hasta el 2026-12-10, `didi_cancel_not_applied`).
 - **Probar en local**: `DIDI_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en el `deploy/.env` del
   worktree (DiDi simulado acepta cualquier credencial y da enlace y acceso de mentira), y
   `make didi-aviso-de-prueba secreto=… [tipo=orderCancel pedido=…] [efectivo=1]`.
+
+## Precio por tienda (spec 107)
+
+- **Dos tablas nuevas, no una llave nueva.** `platform_store_product_prices (connection_id,
+  product_id)` y `platform_store_option_prices (connection_id, modifier_option_id)` las escribe
+  solo la lectura del menú de esa tienda. La tabla por plataforma (`product_platform_prices`)
+  quedó como precio capturado **a mano** (Rappi, o respaldo de una conectada); sus filas
+  `source = 'platform'` las escribió la sincronía anterior, la versión nueva las ignora y **se borran
+  en una subida posterior** (la versión anterior las lee durante el traslape).
+- **La regla de la captura manual** (una sola función, `effectivePlatformPrices`, usada por el menú
+  del POS y por el cobro): precio de la tienda activa de esa plataforma en la sucursal de precios; si
+  varias tienen el producto, la dada de alta primero (menor `platform_connections.id`); si ninguna,
+  el capturado a mano; si tampoco, el margen. El documento del menú no cambió de forma
+  (`platformPrices`, `platformSynced`): «Lo pone {plataforma}» sale de `platformSynced`.
+- **La sucursal de precios** es `pricing_branch_id(empresa)`: la elegida en la sesión, la única
+  activa o la matriz; nunca truena (el menú es de toda la empresa). Con un selector de sucursal, el
+  caché del menú tendrá que separarse por sucursal.
+- **La captura a mano** se rechaza (409 `PLATFORM_PRICE_MANAGED`) si el precio efectivo viene de
+  una tienda, y sus upserts ponen `source = 'manual'`: una fila vieja `platform` capturada encima
+  pasa a ser manual.
+- **El relleno de la 0140** copió cada precio `platform` viejo a la tienda que tenía ese producto
+  emparejado para captura, solo si era UNA. Con dos tiendas candidatas no se copió (la fila vieja no
+  dice de cuál era); la siguiente lectura de cada tienda lo pone.
+- **La comparación de diferencias** de una tienda usa SU precio (tienda → manual → margen).
+- **Deshacer o mover la pareja que daba el precio** borra el precio copiado de ese producto en esa
+  tienda si ya ninguna pareja lo captura: si no, seguiría ganando con «lo pone la plataforma» un
+  producto que la tienda ya no vende y bloquearía la captura a mano.
+- Los pedidos que entran por API siguen cobrando lo que manda la plataforma; nada de esto los toca.
+- Cambiar una tienda o sus precios sube la versión del catálogo (trigger de la 0093 en las tablas
+  nuevas y en `platform_connections`).
+
+## Liquidaciones en el módulo (spec 107)
+
+- `GET /platform-settlements` (lista paginada) y `/platform-settlements/summary` comparten el MISMO
+  predicado en `queries/settlements.sql`: plataforma, periodo, tienda opcional, no juntado, ni
+  cancelado ni reembolsado. Se editan juntos.
+- La tienda de un pedido es la de su pedido entrante; `platform_incoming_orders.order_id` NO es
+  único, así que el filtro va con `exists` y el nombre con `distinct on`. Un pedido capturado a mano
+  no tiene tienda: sale solo con «Todas», y por eso la suma de las tiendas puede no dar «Todas».
+- Gate: «ver ventas», el mismo del resumen. Capturar sigue con su permiso y su hoja de siempre.
+
+## El módulo en el riel (spec 107)
+
+- Plataformas es módulo propio debajo de Menú con cuatro secciones (`/plataformas/resumen|menu|
+  liquidaciones|conexion`); Emparejar (`/plataformas/:id/emparejar`) se marca dentro de Menú y
+  precios. Cada sección se mide con su propio nombre (`uso.go` y `rutas-medidas.ts`).
+- El botón del riel angosto bajó de 72 a 64 px para que los nueve módulos quepan a 1280×854.
+- Sin logos de las plataformas: ninguna guía de marca pública lo permite a un integrador (revisado el
+  2026-12-09); el distintivo es nombre e iniciales con el color de cada una (`marca.ts`).
+- La interfaz del cliente no dice «Pruebas» ni distingue tiendas de prueba, y las fallas de avisos
+  no se le muestran (van a la consola de staff).
+- El timbre de pedido entrante suena con amplitud 0.97 (`AMPLITUD_MAXIMA`): el máximo sin recortar.
+  Desde la spec 112 eso es el 100 % del volumen que elige la empresa (abajo).
+
+## El sonido del aviso de pedido entrante (spec 112)
+
+- Por empresa, en Ajustes → Negocio → «Aviso de pedidos» (`business.configure`): sonido base, el de
+  cada plataforma con tienda conectada (nulo = el base), cada cuánto se repite (2–15 s) y volumen
+  (25–100 %). Sin configurar suena el timbre de siempre, cada 2 s, al máximo.
+- Los sonidos los genera `web/src/shared/entrantes/sounds.ts` (sin archivos de audio). Sus ids son
+  dato guardado y la lista es la misma que `domain.IncomingSounds`: un sonido nuevo se agrega en los
+  dos lados (lo vigila `sounds.test.ts`), nunca se renombra. La base no valida el id a propósito.
+- Con pendientes de plataformas cuyo sonido difiere suena el base; nunca dos sonidos a la vez.
+- La tableta toma un ajuste nuevo en el siguiente sondeo de 15 s; sin respuesta suena el timbre.
+## El registro de avisos y la regla de ambiente (spec 106)
+
+- **Cada petición a la puerta pública queda en `platform_webhook_deliveries`**, aceptada o
+  rechazada: resultado, razón, encabezados permitidos (`X-Environment`, `Content-Type`,
+  `User-Agent`, si traía firma), tamaño y cuerpo. Se lee en la consola de staff (Avisos). El POS no
+  tiene pantalla ni endpoint para esto. Se escribe **después** de responder: una base lenta no
+  retrasa la respuesta a la plataforma, y un fallo del registro no la cambia.
+- **Lo crudo no se poda**, tampoco aquí (regla del 2026-10-22, ratificada el 2026-12-09). Lo que sí
+  tiene topes es lo no autenticado: 8 KB de cuerpo y cupos por minuto y por día; el excedente se
+  cuenta en el log como `webhook_audit_dropped`. Si ese conteo aparece, alguien barre la puerta.
+- **La firma se verifica antes que el ambiente.** Con la firma válida:
+
+  | Este sistema (`UBER_EATS_ENV`) | `X-Environment` recibido | Qué pasa |
+  |---|---|---|
+  | cualquiera | ausente o el propio | se procesa |
+  | `production` | `sandbox` | 400, sin pedido ni evento guardado, correo |
+  | `production` | otro | se procesa y sale correo de «ambiente desconocido» |
+  | `sandbox` | otro (incluido `production`) | se procesa y sale correo |
+  | vacío | — | la puerta de Uber responde 404 |
+
+  El encabezado no va firmado: la regla protege de un mal enrutamiento, no de un atacante. Que una
+  tienda de prueba de Uber nunca se conecte en producción es la barrera real.
+- **`X-Environment` no distingue ambientes en Uber** (medido el 2026-12-10): el sandbox lo manda
+  como `production`, igual que producción. Por eso no se puede agregar «ese valor» a la lista de
+  rechazo de producción: rechazaría también los avisos reales. La regla de la tabla queda como
+  aviso de mal enrutamiento y no como barrera; la barrera real sigue siendo que una tienda de
+  prueba de Uber nunca se conecta en producción.
+- **El sandbox de Uber entrega `resource_href` con el host de producción** (`api.uber.com`),
+  aunque el aviso sea suyo y venga firmado. Ahí el token del sandbox da 401; el mismo pedido en
+  `test-api.uber.com` da 200. Seguir la liga tal cual dejó un pedido real de la tienda de prueba
+  en 502 en los 11 reintentos. `ligaDeLaPlataforma` ([pedidos.go](../../server/internal/uber/pedidos.go))
+  reescribe al host configurado solo en sandbox y solo si el host es exactamente `api.uber.com` con
+  https, sin puerto ni credenciales; cualquier otro host se rechaza (SSRF). En producción no cambia.
+- **Un aviso que falla responde 5xx para que la plataforma reintente, y su cuerpo NO va al journal**
+  (antes sí: el registro de peticiones vuelca los cuerpos de los 5xx, y cada reintento escribía el
+  nombre del cliente de DiDi). El cuerpo vive en el registro.
+
+## Aviso de «listo» y seguimiento del repartidor (spec 109)
+
+- **Qué dispara el «listo»**: que el pedido del POS de un pedido aceptado por API llegue a `lista` o
+  `entregada` (hoy, «Entregar todo» o el último producto). No hay botón nuevo. Lo pide un **barrido**
+  del proceso de fondo (`PlatformFulfillmentService`, cada 10 s por empresa) y no cada camino de
+  entrega: así lo cubre cualquier camino que cierre el pedido, también la API anterior durante una
+  subida. Solo mira lo cerrado en los **últimos 15 min**: al subir, los pedidos históricos no reciben
+  un «listo» tardío.
+- **La ruta de Uber** es `POST /v1/delivery/order/{id}/ready`, sin cuerpo (medida en el sandbox el
+  2026-12-10; no está en la referencia pública). Es la tercera escritura de la lista blanca del
+  transporte, con **forma exacta** (`rutaDeListo`), no sufijo.
+- **Una sola vez**: `ready_state is null` dentro del update que lo pide; el reclamo es un lote de 5
+  con `= any(array(… for update skip locked))` (con `in (select …)` el planificador podía
+  re-ejecutar la subconsulta por fila y reclamar todo) y la condición repetida afuera, suma el intento y corre
+  `ready_next_at` 60 s como candado; el desenlace se escribe con **cerco** sobre ese valor. Sin el
+  cerco, una llamada lenta que perdió el candado pisaba el `sent` de otro proceso con un `failed` y
+  mandaba un correo falso (lo atrapó `TestASlowCallThatLostTheLeaseDoesNotOverwriteTheOutcome`).
+- **Reintentos** 15 s, 30 s, 1, 2, 5 y 10 min; se rinde a los 8 intentos o a las 2 h, y de inmediato
+  con un 400/404/422 (un 409 se toma como «ya estaba listo», sin verificar). Un aviso cuyo pedido
+  se canceló se cierra como `cancelled` para que no tape la fila. Al rendirse, correo por el notifier de la spec 070; quien opera no ve nada.
+  DiDi responde «no aplica» (`unsupported`), sin correo: enchufarlo es implementar `MarkReady` y
+  `FetchTracking` en su adaptador.
+- **Seguimiento**: `GET /v2/eats/order/{id}` como máximo una vez por minuto por pedido aceptado, con
+  su pedido del POS vivo, hasta 3 h después de recibido. Uber no documenta su límite de consultas;
+  los cambios del repartidor los avisa solo si la tienda tiene prendido `delivery.state_changed`
+  (spec 111, abajo), y la consulta sigue de respaldo. Se guarda el último estado (`delivery_state`, en vocabulario del
+  POS), nombre y vehículo del repartidor, hora estimada y `delivery_state_at` (cuándo cambió: con
+  `ready_sent_at` deja medir cuánto espera una bolsa lista). Una falla de la plataforma conserva el
+  último estado. Teléfono, foto y placa no se guardan.
+- **Un pedido aceptado que la plataforma cancela queda `aceptado` en `platform_incoming_orders`**:
+  `CancelIncomingOrder` solo toca `pendiente`. Lo que cambia es `orders.status`, y por eso el aviso y
+  el seguimiento miran el pedido del POS.
+- **Aceptado aquí, DENIED o CANCELED allá, sin aviso** (medido el 2026-12-10: 28 de 35 pedidos
+  aceptados de la tienda de prueba; uno CANCELED con el pedido ya entregado). La consulta lo detecta,
+  guarda `platform_cancelled_at`, manda un correo una vez y deja de consultar; **no** cancela el
+  pedido del POS ni mueve cobro o inventario. La tarjeta dice «Uber Eats lo marca como cancelado» y
+  «Cerrados» lleva la etiqueta roja. Que sea cosa del sandbox es hipótesis no verificada.
+- **Datos personales**: el nombre del repartidor vive en `platform_incoming_orders`, que el respaldo
+  anónimo trunca entera; sí viaja en el respaldo nocturno de producción, como el del cliente. Ningún
+  log del proceso lleva nombre, vehículo ni cuerpo de la respuesta
+  (`TestFulfillmentLogsCarryNoPersonalData`).
+- **No verificado en el sandbox**: el efecto del «listo» en la app del cliente y los estados reales
+  del repartidor (el sandbox no asigna repartidor). El intérprete sigue la referencia pública v2.
+
+## Aviso de entrega de Uber (spec 111)
+
+- **`delivery.state_changed` llega sin tienda** (medido el 2026-12-10 en la tienda de prueba, con
+  `webhooks_config.delivery_status_webhooks.is_enabled`): `meta.store_id` nulo,
+  `meta.external_order_id` vacío, y solo `meta.order_id` (el id de Uber del pedido, el
+  `external_order_id` de `platform_incoming_orders`), `meta.status` y `meta.courier_trip_id`. El
+  POS lo rechazaba con 400. La referencia pone `store_id` en su ejemplo, pero el esquema solo dice
+  `meta: object`.
+- **Con tienda, el camino de siempre; sin tienda, por el pedido.** La vista
+  `order_notice_candidates` (0145, dueña `gatobobah_webhook`, como `candidatas_del_aviso`) da
+  (conexión, empresa) del pedido sin empresa fijada; la llave se lee después con el tenant fijado y
+  la firma decide igual. El rol del webhook solo tiene `select` sobre tres columnas de
+  `platform_incoming_orders`: el nombre del cliente y el detalle crudo quedan fuera.
+- **Pedido desconocido = firma inválida** (401, sin escribir nada), a propósito: distinguirlos diría
+  qué pedidos existen, y el caso real es la carrera con un `orders.notification` que se está
+  reintentando, que el reintento de Uber resuelve. Con una sola aplicación de Uber, dos empresas
+  tienen la misma llave: por tienda sería ambiguo; por pedido no, porque el pedido es de una sola.
+  Queda el mismo residuo de temporización que el camino por tienda (con un pedido real se descifra
+  la llave y se calcula el HMAC); exige adivinar un UUID de Uber y se acepta.
+- **El estado se traduce con el mismo mapeo que la consulta** (`domain.UberDeliveryState`) y se
+  guarda solo si cambió y si `event_time` no es más viejo que `delivery_state_at` (en el `where`,
+  para que la consulta de cada minuto no se cuele). Un `event_time` en el futuro vale la hora de
+  recepción, igual que uno ausente o que no sea número. Un estado desconocido se confirma sin tocar nada. El aviso no trae repartidor ni hora
+  estimada: eso lo sigue llenando la consulta, que no se apaga.
+- **Pendiente**: `store.provisioned` también llegó rechazado como 400 «sin tienda» tras el PATCH. No
+  se revisó su cuerpo (vive en la base de app-dev); hoy el POS no hace nada con ese tipo aunque
+  autentique, así que solo cambiaría el 400 por un 200.

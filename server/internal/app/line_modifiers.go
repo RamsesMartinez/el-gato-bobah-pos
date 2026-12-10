@@ -125,7 +125,8 @@ func (s *OrdersService) setLineModifiers(ctx context.Context, q *db.Queries, cmd
 	// por perdido, sin entregar y con su turno abierto. Cualquier otro ya está en un corte o un reporte,
 	// y moverle el total o el inventario desde la caja reescribiría un día cerrado.
 	vivo := !hasPayments && !o.WrittenOffAmount.IsPositive() && (o.Status == "abierta" || o.Status == "lista") &&
-		o.SessionStatus == string(db.SessionStatusAbierta)
+		// La consulta no trae el turno: `session_status` sale '' solo cuando no hay (coalesce).
+		domain.OrderShiftLive(o.SessionStatus != "", o.SessionStatus, string(o.Status))
 	if !vivo && !cmd.CanCorrectCharges {
 		return nil, fmt.Errorf("%w: %s", domain.ErrForbidden, domain.PermissionDeniedMessage(domain.PermOrdersCorrectCharges))
 	}

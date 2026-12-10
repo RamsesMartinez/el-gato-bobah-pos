@@ -259,3 +259,84 @@ Decisión del dueño del 2026-12-03. Lo que no se ve:
   fechas) y lee `?desde=AAAA-MM-DD&hasta=AAAA-MM-DD`, que es a donde lleva el botón del correo del
   cierre. El detalle del corte trae `businessDate`, y «Reenviar resumen del 3 dic» manda el resumen
   de ESE día de negocio: con dos cajas, el mismo correo sale desde cualquiera de sus cortes.
+
+## Pedidos tomados con la caja cerrada (spec 108)
+
+Decisión del dueño del 2026-12-10: «tomar pedidos sí, cobrar no». Con la caja principal cerrada se
+crea el pedido y se manda a cocina (también la captura manual de plataforma); el cobro sigue
+exigiendo la caja (`ErrNoOpenRegister` dentro de la transacción del cobro). Lo que no se ve:
+
+- **El pedido nace con `register_session_id` nulo** y lo reclama, en la misma transacción que abre
+  la caja principal de su sucursal, `ReclaimOrphanOrders`: primero los de plataforma por API con su
+  regla de siempre (mismo día), después los de mostrador (sin fila en `platform_incoming_orders`)
+  abiertos desde el último cierre de la caja principal de la sucursal (sin cierre: 24 h). Sin filtro
+  de día: un pedido de mostrador sin turno nunca se cobró.
+- **Red en el cobro**: si la apertura no lo alcanzó (más viejo que el último cierre, la caja
+  principal cambió, un turno que abrió y cerró la API anterior), el cobro lo reclama al turno de su
+  pago antes de insertar el pago (`ClaimCounterOrder`). Sin eso el dinero cae en un corte y la venta
+  en ninguno. Un pedido de plataforma por API nunca se reclama por aquí.
+- **El turno se decide DENTRO de la transacción del pedido** (`saleSessionInTx`): turno `for share`
+  como el cobro; sin turno, la caja principal `for share` y se vuelve a leer. La apertura toma esa
+  caja `for update`, así que un pedido que se escribe mientras otra tableta abre termina en ese turno
+  o lo reclama la apertura. Si la principal cambia a media espera, 409 en vez de crear sin candado.
+- **Nombres**: el índice único de nombres es por turno y no ve los nulos. Entre pedidos sin turno la
+  unicidad la da un candado de transacción por empresa y sucursal (`LockShiftlessFolioNames`) contra
+  los nombres del mismo periodo del reclamo (`FolioNamesUsedWithoutShift`, el MISMO `where` que
+  `ListOrphanCounterOrders`: se editan juntos). Al reclamar, un repetido (la API anterior, pasar
+  productos, plataforma) cambia de número; la apertura nunca truena por un 23505.
+- **Fecha**: el reclamado conserva su `business_date` (la venta es del día en que se tomó) y su
+  cobro cuenta en el día y el turno del pago, como el pedido de antes de medianoche en un turno que
+  cruza la medianoche.
+- **Mientras espera** se atiende como del turno abierto (`domain.OrderShiftLive`): quitar un renglón,
+  cambiar opciones, pasar productos entre dos pedidos sin turno (no hacia uno del turno abierto).
+  Un pedido sin turno ya entregado o cancelado sigue contando como de turno cerrado: es de antes de
+  la 0007.
+- **Pantalla**: franja «La caja está cerrada» (`AvisoDeCajaCerrada`, sobre `FranjaDeAviso`) en Vender
+  y en la pestaña «En curso» de Pedidos, con «Abrir caja» solo con `cash.operate`. Todo «Cobrar» pasa
+  por `useCobrarConCaja`, que pregunta al servidor al tocar y abre el aviso en vez de la hoja.
+- **Índice 0142** (`orders_shiftless_by_branch`, parcial sobre el turno nulo) sirve a las dos
+  consultas del periodo.
+- **Rollback**: la API anterior no reclama los de mostrador al abrir; al volver a subir la nueva los
+  reclama la apertura siguiente o el cobro. Lo que la anterior cobre de esos pedidos queda con el pago
+  en su turno y la venta sin turno: el rollback se hace con la caja abierta.
+- **«Cobrar sin arqueos» por empresa** ya existe: ver *Cobrar sin abrir caja (spec 110)*.
+
+## Cobrar sin abrir caja (spec 110)
+
+Ajuste de la empresa (`business_settings.charge_without_register`, apagado por omisión), en Ajustes
+del negocio › Caja y en Caja › Administrar, permiso `cash.configure`. Encendido, se cobra sin turno y
+ninguna caja abre turno. Lo que no se ve:
+
+- **El pago sin turno lleva `register_session_id` nulo y su `business_date`.** Ventas y Reportes ya
+  son por día y lo cuentan una vez (`TestUnCobroSinCajaSeCuentaUnaSolaVez`); ningún corte lo ve.
+- **Un turno nulo ya significaba «espera al turno que se abra»** (plataforma con la caja cerrada,
+  mostrador de la 108, devoluciones sin cajón). Por eso lo hecho sin caja lleva la marca
+  `without_register` (pedidos y devoluciones): la ponen el pedido creado sin turno con el ajuste, todo
+  pedido cobrado sin turno (`MarkOrderWithoutRegister`), lo que sale de él al pasar productos y la
+  devolución sin turno con el ajuste. La filtran `ListOrphanCounterOrders`, `ClaimCounterOrder`,
+  `ListOrphanPlatformOrders`, `FolioNamesUsedWithoutShift` y `ClaimOrphanRefunds`. **Un reclamo nuevo
+  de turnos nulos filtra la marca**, o al apagar el ajuste la primera apertura se llevaría semanas de
+  ventas y devoluciones a su corte (`TestApagarElAjusteNoMeteAlTurnoLoYaCobrado`).
+- **La regla de la 0099 (la principal lleva arqueo) no se tocó.** El ajuste manda al leer:
+  `domain.EffectiveCountsCash`. `GET /cash-registers` responde `countsCash` efectivo, y por eso las
+  pantallas que ya distinguen cajas sin arqueo (gastos, turnos) se comportan solas;
+  `GET /cash-registers/all` (Administrar) sigue mostrando la columna.
+- **Candados**: encender toma la fila de ajustes `for update` y luego mira los turnos abiertos; abrir
+  caja toma la caja `for update` y luego el ajuste `for share`; el cobro sin turno toma el ajuste
+  `for share`. Nunca quedan el ajuste encendido y un turno abierto. Un cobro sin turno espera un
+  instante detrás de cualquier guardado de ajustes.
+- **Encender se niega con una caja abierta** (409 `CASH_SESSION_OPEN`, el mensaje nombra la caja);
+  apagar siempre se permite. **Abrir caja con el ajuste**: 409 `CHARGES_WITHOUT_REGISTER`.
+- **Devoluciones**: también en efectivo, sin salida de caja. **Devolver un pago mal cobrado** sin
+  turno: solo el mismo día de negocio (`domain.PaymentVoidableWithoutShift`); por eso
+  `order_payment_voids.register_session_id` admite nulo desde la 0144.
+- **Nombres**: con el ajuste, únicos por día de negocio y sucursal (`FolioNamesUsedOnBusinessDay`).
+- **Entregados**: con el ajuste, la lista se limpia a medianoche aunque el negocio eligiera «al abrir
+  el turno» o «al cerrar la caja».
+- **Lo que no existe con el ajuste**: corte, resumen diario por correo (sale al cerrar), reparto de
+  propinas desde la caja (se reparte con Reportes › Propinas por persona), fondo fijo, movimientos de
+  caja y la regla de asistencia al abrir y cerrar.
+- **Pedido a medio cobrar al apagar**: lo que se cobra con caja entra al corte; la venta se queda fuera
+  de las ventas del turno.
+- **Rollback**: primero apagar el ajuste en toda empresa; después la imagen anterior. El Down de la
+  0144 se niega con pagos devueltos sin turno o con algo marcado.

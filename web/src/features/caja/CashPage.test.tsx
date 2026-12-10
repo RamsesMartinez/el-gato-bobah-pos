@@ -1185,3 +1185,56 @@ test('la fila de totales pone raya si falta un esperado', () => {
   const fila = screen.getByText('Total').closest('tr') as HTMLElement;
   expect(fila.querySelectorAll('td')[1].textContent).toBe('—');
 });
+
+// Spec 110, maqueta A de «Caja con el ajuste encendido»: la pestaña «Cajas» dice que el negocio cobra
+// sin abrir caja en vez de «No hay cajas configuradas». «Cambiar el ajuste» solo con cash.configure
+// (lleva a Administrar, que lo exige) e «Ir a Ventas» solo con sales.view: un enlace que la ruta rebota
+// es un toque perdido. Un servidor anterior no manda el campo: queda como hoy.
+describe('la pestaña «Cajas» cobrando sin abrir caja', () => {
+  async function pintar(permissions: string[], chargeWithoutRegister: boolean | undefined, colgado = false) {
+    const { useSessionStore } = await import('../../stores/session');
+    const { MemoryRouter } = await import('react-router');
+    const { posApi } = await import('../../api/pos');
+    const { RegistersTab } = await import('./turno');
+    vi.spyOn(backofficeApi, 'cashRegisters').mockResolvedValue({ items: [
+      { id: 4, name: 'Caja principal', isPrimary: true, isActive: true, openSessionId: null, countsCash: chargeWithoutRegister === undefined },
+    ] } as never);
+    if (colgado) vi.spyOn(posApi, 'cashStatus').mockReturnValue(new Promise(() => {}));
+    else vi.spyOn(posApi, 'cashStatus').mockResolvedValue({ open: false, chargeWithoutRegister });
+    useSessionStore.setState({ user: { id: 1, companyId: 2, name: 'Ana', role: '', permissions } });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(<QueryClientProvider client={qc}><Provider><MemoryRouter>
+      <RegistersTab cajaId={null} onCaja={() => {}} onCajaNoEncontrada={() => {}} />
+    </MemoryRouter></Provider></QueryClientProvider>);
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  test('con cash.configure ofrece cambiar el ajuste', async () => {
+    await pintar(['cash.operate', 'cash.configure', 'sales.view'], true);
+    expect(await screen.findByText('Tu negocio cobra sin abrir caja')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ir a Ventas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar el ajuste' })).toBeInTheDocument();
+    expect(screen.queryByText(/No hay cajas configuradas/)).toBeNull();
+  });
+
+  test('sin los permisos, solo el aviso', async () => {
+    await pintar(['cash.operate'], true);
+    expect(await screen.findByText('Tu negocio cobra sin abrir caja')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar el ajuste' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ir a Ventas' })).toBeNull();
+  });
+
+  // Revisión de código: mientras no llega el estado de caja, no se pinta la lista con «Abrir caja»
+  // que un instante después se cambia por el aviso; el dedo caería en un botón que desaparece.
+  test('mientras se pregunta por la caja no ofrece abrir una', async () => {
+    await pintar(['cash.operate'], undefined, true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('Caja principal')).toBeNull();
+  });
+
+  test('sin el campo (servidor anterior) la pestaña sigue como hoy', async () => {
+    await pintar(['cash.operate'], undefined);
+    expect(await screen.findByText('Caja principal')).toBeInTheDocument();
+    expect(screen.queryByText('Tu negocio cobra sin abrir caja')).toBeNull();
+  });
+});

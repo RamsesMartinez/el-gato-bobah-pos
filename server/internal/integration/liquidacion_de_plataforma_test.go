@@ -239,7 +239,7 @@ func TestElResumenDePlataformasDelPeriodo(t *testing.T) {
 		t.Fatalf("registrar: %v", err)
 	}
 
-	r, err := svc.Summary(ctx, filtroBase(fixedNow))
+	r, err := svc.Summary(ctx, domain.SettlementsFilter{Range: filtroBase(fixedNow).Range})
 	if err != nil {
 		t.Fatalf("Summary: %v", err)
 	}

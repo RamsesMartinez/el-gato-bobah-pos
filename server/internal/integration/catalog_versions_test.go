@@ -132,6 +132,18 @@ func TestEveryMenuTableBumpsTheVersion(t *testing.T) {
 		{"modifier_option_platform_prices", func() {
 			ex(`insert into modifier_option_platform_prices (company_id, option_id, platform_id, price_delta, updated_by) values ($1, $2, $3, 2, $4)`, co, opt, plat, quien)
 		}},
+		// Spec 107: el menú del POS lee el precio de cada tienda y si la tienda sigue activa.
+		{"platform_connections", func() {
+			ex(`insert into platform_connections (company_id, delivery_platform_id, external_store_id, label) values ($1, $2, 'v-tienda', 'T')`, co, plat)
+		}},
+		{"platform_store_product_prices", func() {
+			ex(`insert into platform_store_product_prices (company_id, connection_id, product_id, price, synced_at)
+				select $1, id, $2, 15, now() from platform_connections where company_id = $1 and external_store_id = 'v-tienda'`, co, prod)
+		}},
+		{"platform_store_option_prices", func() {
+			ex(`insert into platform_store_option_prices (company_id, connection_id, modifier_option_id, price_delta, synced_at)
+				select $1, id, $2, 2, now() from platform_connections where company_id = $1 and external_store_id = 'v-tienda'`, co, opt)
+		}},
 	}
 	for _, c := range cases {
 		antes := catalogVersion(t, st, co)

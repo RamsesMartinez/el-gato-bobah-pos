@@ -18,7 +18,7 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		// Pago rebotado (spec 102).
 		"payment.bounced",
 		"payment.refunded", "stock.written_off", "cash.opened", "cash.closed", "settings.cash_tolerance",
-		"cash.closed_without_opener_clock_out", "cash.closed_with_opener_clocked_in", "settings.cash_close_opener_mode",
+		"cash.closed_without_opener_clock_out", "cash.closed_with_opener_clocked_in", "settings.cash_close_opener_mode", "settings.charge_without_register",
 		"cash.movement", "cash.movement_corrected", "cash.session_adjusted", "cash.session_adjustment_reversed", "expense.created", "expense.paid", "expense.cancelled", "tip.paid_out",
 		"price.set", "price.deleted", "price.synced", "attendance.clock_in", "attendance.clock_out",
 		"attendance.corrected", "attendance.manual_entry", "attendance.settings_changed",
@@ -51,6 +51,8 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		"category.created", "category.updated",
 		// Reenviar reportes por correo (spec 103).
 		"report.resent",
+		// Sonido del aviso de pedido entrante (spec 112).
+		"settings.incoming_sound",
 	}
 	got := AllAuditActions()
 	if len(got) != len(want) {
@@ -187,8 +189,8 @@ func TestAuditFilterActions(t *testing.T) {
 	// y familias del catálogo (spec 091), dónde se vende un producto (spec 092) y las cuatro de
 	// almacenes y el traspaso (spec 094). Y las tres de merma esperada: general, de producto y de
 	// artículo (spec 096), y la de que descuente inventario. Y las dos de alta y edición de
-	// categorías (spec 099).
-	if got := (AuditFilter{Group: "price"}).Actions(); len(got) != 42 {
+	// categorías (spec 099), y el sonido del aviso de pedido entrante (spec 112).
+	if got := (AuditFilter{Group: "price"}).Actions(); len(got) != 43 {
 		t.Fatalf("grupo precios = %v", got)
 	}
 	if got := (AuditFilter{Group: "price", Action: "price.set"}).Actions(); len(got) != 1 || got[0] != "price.set" {

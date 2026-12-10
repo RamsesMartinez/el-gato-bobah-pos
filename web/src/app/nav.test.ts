@@ -25,21 +25,23 @@ const ver = (permissions: Permission[], attendanceEnabled = true) =>
 
 // Lo que ve cada rol sugerido: la tabla de specs/085-menu-en-dos-niveles/spec.md.
 describe('el menú en dos niveles', () => {
-  it('el admin ve los ocho, con todos sus destinos', () => {
+  it('el admin ve los nueve, con todos sus destinos', () => {
     expect(ver(ADMIN)).toEqual({
       Vender: ['Vender'], Pedidos: ['Pedidos'],
       Caja: ['Caja', 'Ventas', 'Gastos'],
       Inventario: ['Almacén', 'Se echó a perder', 'Se acabó'],
-      Menú: ['Menú', 'Plataformas'],
+      Menú: ['Menú'],
+      // Spec 107: Plataformas es módulo propio, debajo de Menú.
+      Plataformas: ['Resumen', 'Menú y precios', 'Liquidaciones', 'Conexión'],
       Personal: ['Asistencia', 'Empleados'],
       Reportes: ['Reportes'],
       Ajustes: ['Negocio', 'Impresión', 'Integraciones', 'Interfaz', 'Mi cuenta'],
     });
   });
 
-  it('el gerente ve los ocho, sin Empleados ni Integraciones', () => {
+  it('el gerente ve los nueve, sin Empleados ni Integraciones', () => {
     const g = ver(GERENTE);
-    expect(Object.keys(g)).toEqual(['Vender', 'Pedidos', 'Caja', 'Inventario', 'Menú', 'Personal', 'Reportes', 'Ajustes']);
+    expect(Object.keys(g)).toEqual(['Vender', 'Pedidos', 'Caja', 'Inventario', 'Menú', 'Plataformas', 'Personal', 'Reportes', 'Ajustes']);
     expect(g.Personal).toEqual(['Asistencia']);
     expect(g.Ajustes).toEqual(['Negocio', 'Impresión', 'Interfaz', 'Mi cuenta']);
   });
@@ -62,10 +64,21 @@ describe('el menú en dos niveles', () => {
   });
 
   // Un rol propio con un permiso suelto no ve una pantalla que respondería 403.
-  it('un rol propio con solo «ver ventas» ve Caja con Ventas como único destino', () => {
+  it('un rol propio con solo «ver ventas» ve Ventas y, en Plataformas, solo Liquidaciones', () => {
     expect(ver(['sales.view'] as Permission[], false)).toEqual({
-      Vender: ['Vender'], Pedidos: ['Pedidos'], Caja: ['Ventas'], Ajustes: ['Interfaz', 'Mi cuenta'],
+      Vender: ['Vender'], Pedidos: ['Pedidos'], Caja: ['Ventas'], Plataformas: ['Liquidaciones'], Ajustes: ['Interfaz', 'Mi cuenta'],
     });
+  });
+
+  // Liquidaciones cuelga de «ver ventas» (el mismo permiso del servidor); las otras tres de
+  // «configurar plataformas». Quien tiene solo el segundo no ve Liquidaciones.
+  it('solo «configurar plataformas» ve tres secciones, sin Liquidaciones', () => {
+    expect(ver(['platforms.configure'] as Permission[], false).Plataformas).toEqual(['Resumen', 'Menú y precios', 'Conexión']);
+  });
+
+  it('Plataformas va justo debajo de Menú', () => {
+    const ids = MENU_MODULES.map((m) => m.id);
+    expect(ids.indexOf('platforms')).toBe(ids.indexOf('menu') + 1);
   });
 
   // «Se acabó» (spec 084) cuelga de su propio permiso, no del de Almacén ni del de merma: un rol propio
@@ -89,11 +102,13 @@ describe('el menú en dos niveles', () => {
     expect(Math.abs(ids.indexOf('menu') - ids.indexOf('inventory'))).toBe(1);
   });
 
-  // Ningún destino nuevo: cada uno es una ruta que ya existe en App.tsx.
-  it('los destinos son las rutas de siempre', () => {
+  // Cada destino es una ruta de App.tsx; las de Plataformas son las cuatro secciones de la spec 107.
+  it('los destinos son las rutas de la app', () => {
     expect(MENU_MODULES.flatMap((m) => m.items.map((i) => i.to)).sort()).toEqual([
       '/almacen', '/apariencia', '/asistencia', '/caja', '/catalogo', '/cuenta', '/empleados', '/gastos',
-      '/impresion', '/integraciones', '/merma', '/negocio', '/pedidos', '/plataformas', '/pos', '/reportes', '/se-acabo', '/ventas',
+      '/impresion', '/integraciones', '/merma', '/negocio', '/pedidos',
+      '/plataformas/conexion', '/plataformas/liquidaciones', '/plataformas/menu', '/plataformas/resumen',
+      '/pos', '/reportes', '/se-acabo', '/ventas',
     ]);
   });
 
@@ -104,7 +119,9 @@ describe('el menú en dos niveles', () => {
     ['/caja/administrar', 'cash', '/caja'],
     ['/gastos', 'cash', '/gastos'],
     ['/catalogo/productos', 'menu', '/catalogo'],
-    ['/plataformas/3/emparejar', 'menu', '/plataformas'],
+    // Emparejar es parte de «Menú y precios».
+    ['/plataformas/3/emparejar', 'platforms', '/plataformas/menu'],
+    ['/plataformas/liquidaciones', 'platforms', '/plataformas/liquidaciones'],
     ['/merma', 'inventory', '/merma'],
     ['/se-acabo', 'inventory', '/se-acabo'],
     ['/apariencia', 'settings', '/apariencia'],

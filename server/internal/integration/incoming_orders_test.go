@@ -55,6 +55,7 @@ func nuevoEscenario(t *testing.T, nombre string, ahora time.Time) escenario {
 	svc := app.NewPedidosDePlataformaService(st,
 		fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": dec}}, signingKeyCipher,
 		"sandbox", func() time.Time { return ahora })
+	svc.WithOrderCanceller(app.NewOrdersService(st, func() time.Time { return ahora }).CancelarConDevolucion)
 	return escenario{st, empresa, usuario, conexion, dec, svc}
 }
 
@@ -146,8 +147,10 @@ func TestUnPedidoVencidoNiSuenaNiSeDecide(t *testing.T) {
 	if err != nil || len(p) != 1 || p[0].ID != vigente {
 		t.Fatalf("pendientes = %+v (%v): el vencido no debía listarse", p, err)
 	}
-	if _, err := e.svc.Aceptar(ctx, vencido, e.usuario); !errors.Is(err, domain.ErrPedidoYaDecidido) {
-		t.Fatalf("aceptar un vencido dio %v", err)
+	// Y lo dice: un Aceptar tardío respondía «otra tableta ya lo atendió» (pruebas con Uber del
+	// 2026-12-10), y quien opera no tenía cómo saber que el pedido se perdió.
+	if _, err := e.svc.Aceptar(ctx, vencido, e.usuario); !errors.Is(err, domain.ErrIncomingExpired) {
+		t.Fatalf("aceptar un vencido dio %v; quería ErrIncomingExpired", err)
 	}
 	if err := e.svc.Rechazar(ctx, vencido, e.usuario, "closed"); !errors.Is(err, domain.ErrPedidoYaDecidido) {
 		t.Fatalf("rechazar un vencido dio %v", err)
@@ -194,9 +197,10 @@ func TestLaCancelacionDeLaPlataformaApagaElPendiente(t *testing.T) {
 	if estado, _, _ := estadoDe(t, e.st, pend); estado != "cancelado" {
 		t.Fatalf("el pendiente quedó %q tras cancelarlo la plataforma", estado)
 	}
-	// LLEGA TARDE: la tableta ya lo había aceptado. No se pisa, y no es un error.
-	if r := recibir("evt-c2", "C-2"); r.Cambio {
-		t.Fatal("una cancelación tardía de un aceptado se contó como cambio")
+	// LLEGA DESPUÉS DE ACEPTADO: el entrante sigue aceptado (no se pisa la decisión) y lo que se
+	// cancela es su pedido del POS. «Por aceptar» no cambia.
+	if r := recibir("evt-c2", "C-2"); r.Cambio || r.CancelledOrderID == 0 {
+		t.Fatalf("una cancelación de un aceptado dio %+v: quería el pedido del POS cancelado y «Por aceptar» igual", r)
 	}
 	if estado, _, _ := estadoDe(t, e.st, acep); estado != "aceptado" {
 		t.Fatalf("una cancelación tardía pisó un aceptado: quedó %q", estado)

@@ -35,6 +35,33 @@ type decisorFalso struct {
 	// durante corre mientras la plataforma «responde»: simula lo que otra tableta o un aviso hacen
 	// entre la lectura del pedido y su update.
 	durante func()
+	// listos cuenta los avisos de «listo» (spec 109); listoFalla es lo que responde la plataforma.
+	listos     atomic.Int32
+	listoFalla error
+	// seguimiento es el detalle que devuelve la consulta del repartidor; consultas, cuántas hubo.
+	seguimiento      []byte
+	seguimientoFalla error
+	consultas        atomic.Int32
+	// mientrasListo corre dentro del aviso de «listo»: simula una llamada lenta.
+	mientrasListo func()
+}
+
+func (d *decisorFalso) MarkReady(ctx context.Context, tienda, pedidoID string) error {
+	d.listos.Add(1)
+	if d.mientrasListo != nil {
+		d.mientrasListo()
+	}
+	return d.listoFalla
+}
+func (d *decisorFalso) FetchTracking(ctx context.Context, tienda, pedidoID string) ([]byte, error) {
+	d.consultas.Add(1)
+	if d.seguimientoFalla != nil {
+		return nil, d.seguimientoFalla
+	}
+	if d.seguimiento == nil {
+		return nil, domain.ErrPlatformFeatureUnsupported
+	}
+	return d.seguimiento, nil
 }
 
 func (d *decisorFalso) TraerDetalleDePedido(ctx context.Context, liga string) ([]byte, error) {
@@ -150,6 +177,9 @@ func avisoDePedido(eventID, tienda string) []byte {
 	})
 	return cuerpo
 }
+
+// uberSandboxConfig prende la puerta de Uber: con UBER_EATS_ENV vacío responde 404 (spec 106).
+var uberSandboxConfig = config.Config{UberEatsEnv: "sandbox"}
 
 func servicioDePedidos(st *store.Store) *app.PedidosDePlataformaService {
 	return app.NewPedidosDePlataformaService(st,
@@ -299,22 +329,78 @@ func TestElMismoAvisoCincoVecesEsUnPedido(t *testing.T) {
 	}
 }
 
-// UN AVISO DE OTRO AMBIENTE NO SE PROCESA. Mezclar un pedido real con datos de prueba es el tipo de
-// error que nadie detecta hasta que alguien cobra algo que no existió.
-func TestUnAvisoDeProduccionNoEntraAlAmbienteDePruebas(t *testing.T) {
+// UN AVISO FIRMADO NO SE PIERDE POR SU ENCABEZADO DE AMBIENTE (spec 106). El 2026-12-09 api-dev
+// (sandbox) rechazó con 400 un aviso auténtico cuyo X-Environment no decía «sandbox», y Uber, que no
+// reintenta un 4xx, perdió el primer pedido de prueba. Esta prueba afirmaba lo contrario —que un
+// aviso «de producción» no entraba a pruebas— y era justo el defecto.
+func TestSignedNoticeWithUnexpectedEnvironmentIsNotLost(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	empresa := makeCompany(t, st, "empresa-ambiente")
 	tiendaConLlave(t, st, empresa, "tienda-amb", "llave-del-ambiente-de-pruebas")
 	svc := servicioDePedidos(st)
 
-	cuerpo := avisoDePedido("evt-prod", "tienda-amb")
-	_, err := svc.RecibirAviso(context.Background(), "Uber Eats", app.AvisoEntrante{
-		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, "llave-del-ambiente-de-pruebas"),
-		Ambiente: "production",
-	})
+	for i, ambiente := range []string{"production", "Sandbox-v2"} {
+		cuerpo := avisoDePedido("evt-amb-"+itoa(i), "tienda-amb")
+		recibido, err := svc.RecibirAviso(context.Background(), "Uber Eats", app.AvisoEntrante{
+			Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, "llave-del-ambiente-de-pruebas"),
+			Ambiente: ambiente,
+		})
+		if err != nil {
+			t.Fatalf("aviso firmado rechazado por ambiente (%q): %v — Uber no reintenta y el pedido se pierde", ambiente, err)
+		}
+		// Los dos avisos son del mismo pedido (ped-1): solo el primero lo crea.
+		if (i == 0 && !recibido.PedidoNuevo) || !recibido.EnvironmentUnknown {
+			t.Fatalf("ambiente %q: pedido nuevo = %v, ambiente desconocido = %v", ambiente, recibido.PedidoNuevo, recibido.EnvironmentUnknown)
+		}
+	}
+}
+
+// PRODUCCIÓN NUNCA ACEPTA UN AVISO QUE SE DECLARA DE SANDBOX, y lo rechaza ANTES de guardarlo o
+// procesarlo. Un valor desconocido sí entra: la firma y la tienda ya lo atan a esta base.
+func TestProductionRejectsSandboxNoticesAndKeepsUnknownOnes(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	empresa := makeCompany(t, st, "empresa-prod-amb")
+	conexion := tiendaConLlave(t, st, empresa, "tienda-prod", "llave-de-produccion-de-prueba")
+	prod := app.NewPedidosDePlataformaService(st,
+		fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleDeUnPedido)}}}, signingKeyCipher,
+		"production", clock)
+	firmar := func(id string) ([]byte, string) {
+		c := avisoDePedido(id, "tienda-prod")
+		return c, domain.FirmarParaPrueba(c, "llave-de-produccion-de-prueba")
+	}
+
+	cuerpo, firma := firmar("evt-de-sandbox")
+	recibido, err := prod.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: cuerpo, Firma: firma, Ambiente: " SANDBOX "})
 	if !errors.Is(err, domain.ErrAmbienteEquivocado) {
-		t.Fatalf("un aviso de producción entró al ambiente de pruebas: %v", err)
+		t.Fatalf("producción aceptó un aviso de sandbox: %v", err)
+	}
+	if recibido.Empresa != empresa || recibido.Conexion != conexion {
+		t.Fatalf("el rechazo no dice de quién era (empresa %d, conexión %d): el registro quedaría sin empresa", recibido.Empresa, recibido.Conexion)
+	}
+	var eventos, pedidos int
+	if err := st.Pool.QueryRow(ctx, `select (select count(*) from platform_webhook_events),
+		(select count(*) from platform_incoming_orders)`).Scan(&eventos, &pedidos); err != nil {
+		t.Fatal(err)
+	}
+	if eventos != 0 || pedidos != 0 {
+		t.Fatalf("el aviso de sandbox dejó %d eventos y %d pedidos en producción", eventos, pedidos)
+	}
+
+	cuerpo, firma = firmar("evt-raro")
+	recibido, err = prod.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: cuerpo, Firma: firma, Ambiente: "staging-x"})
+	if err != nil || !recibido.PedidoNuevo || !recibido.EnvironmentUnknown {
+		t.Fatalf("un aviso firmado con ambiente desconocido no entró a producción: err=%v nuevo=%v desconocido=%v", err, recibido.PedidoNuevo, recibido.EnvironmentUnknown)
+	}
+
+	// Sin firma válida, el encabezado no cambia nada: el mismo rechazo para todos.
+	for _, amb := range []string{"", "sandbox", "production", "zzz"} {
+		cuerpo, _ := firmar("evt-falso")
+		if _, err := prod.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: cuerpo, Firma: "00ff", Ambiente: amb}); !errors.Is(err, domain.ErrFirmaInvalida) {
+			t.Fatalf("un aviso sin firma válida con ambiente %q no se rechazó como no autenticado: %v", amb, err)
+		}
 	}
 }
 
@@ -377,7 +463,7 @@ func TestLaPuertaPublicaDelWebhook(t *testing.T) {
 
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
 	h := httpapi.NewHandlers(httpapi.Deps{
-		Cfg: config.Config{}, JWT: jm, Broker: realtime.NewBroker(),
+		Cfg: uberSandboxConfig, JWT: jm, Broker: realtime.NewBroker(),
 		PedidosPlataforma: servicioDePedidos(st),
 	})
 	r := httpapi.Router(config.Config{}, jm, h, st)
@@ -439,6 +525,35 @@ func TestLaPuertaPublicaDelWebhook(t *testing.T) {
 		}
 	})
 
+	// FIRMA ANTES QUE AMBIENTE (spec 106): sin firma válida, el encabezado no cambia ni un byte de la
+	// respuesta. Antes, «otro ambiente» salía con 400 antes de mirar la firma: un oráculo gratis.
+	t.Run("sin firma valida la respuesta es la misma diga lo que diga el ambiente", func(t *testing.T) {
+		var primera string
+		for _, amb := range []string{"", "sandbox", "production", "zzz"} {
+			w := pegar(bueno, "00ff", amb)
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("ambiente %q: code = %d, se esperaba 401", amb, w.Code)
+			}
+			if primera == "" {
+				primera = w.Body.String()
+			} else if w.Body.String() != primera {
+				t.Fatalf("ambiente %q cambió la respuesta: %q vs %q", amb, w.Body.String(), primera)
+			}
+		}
+	})
+
+	t.Run("con la integración de Uber apagada la puerta no existe", func(t *testing.T) {
+		hOff := httpapi.NewHandlers(httpapi.Deps{Cfg: config.Config{}, JWT: jm, PedidosPlataforma: servicioDePedidos(st)})
+		rOff := httpapi.Router(config.Config{}, jm, hOff, st)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/uber-eats", bytes.NewReader(bueno))
+		req.Header.Set("X-Uber-Signature", domain.FirmarParaPrueba(bueno, llave))
+		w := httptest.NewRecorder()
+		rOff.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("code = %d, se esperaba 404 con UBER_EATS_ENV vacío", w.Code)
+		}
+	})
+
 	t.Run("una plataforma que no conocemos no existe como ruta", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/rappi", bytes.NewReader(bueno))
 		w := httptest.NewRecorder()
@@ -452,7 +567,7 @@ func TestLaPuertaPublicaDelWebhook(t *testing.T) {
 	// pedido se pierda en silencio.
 	t.Run("un detalle que no se pudo traer contesta 5xx para que reintenten", func(t *testing.T) {
 		hRoto := httpapi.NewHandlers(httpapi.Deps{
-			Cfg: config.Config{}, JWT: jm,
+			Cfg: uberSandboxConfig, JWT: jm,
 			PedidosPlataforma: app.NewPedidosDePlataformaService(st,
 				fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{falla: errors.New("caída")}}}, signingKeyCipher,
 				"sandbox", clock),
@@ -1032,7 +1147,7 @@ func TestUnPedidoRecibidoAvisaASuEmpresa(t *testing.T) {
 
 	jm := auth.NewManager(secretoDelNegocioEnPruebas, nil)
 	h := httpapi.NewHandlers(httpapi.Deps{
-		Cfg: config.Config{}, JWT: jm, Broker: broker,
+		Cfg: uberSandboxConfig, JWT: jm, Broker: broker,
 		PedidosPlataforma: servicioDePedidos(st),
 	})
 	r := httpapi.Router(config.Config{}, jm, h, st)
@@ -1086,5 +1201,187 @@ func TestUnPedidoRecibidoAvisaASuEmpresa(t *testing.T) {
 	}
 	if n := recibidos(suyo); n != 0 {
 		t.Fatalf("sonaron %d eventos de más: reintento, aviso repetido del pedido u otro tipo", n)
+	}
+}
+
+// detalleConOpcionesAnidadas tiene la forma del primer pedido real de la plataforma de punta a
+// punta: un platillo con dos opciones y otro con una opción repetida y otra que trae su propia
+// opción. El precio del platillo YA incluye sus opciones (100 = 75 + 25 de «Grande").
+const detalleConOpcionesAnidadas = `{
+  "id":"ped-anidado","display_id":"N3S7","placed_at":"2026-12-10T18:04:00Z","type":"DELIVERY",
+  "eater":{"first_name":"Ana"},
+  "payment":{"charges":{"total":{"amount":24900}}},
+  "cart":{"items":[
+    {"id":"taro","title":"Bubble tea Taro","quantity":1,"price":{"unit_price":{"amount":10000}},
+     "selected_modifier_groups":[
+       {"selected_items":[{"id":"grande","title":"Grande","quantity":1,"price":{"unit_price":{"amount":2500}}}]},
+       {"selected_items":[{"id":"az50","title":"50%","quantity":1,"price":{"unit_price":{"amount":0}}}]}]},
+    {"id":"alitas","title":"Alitas 6 pzas","quantity":1,"price":{"unit_price":{"amount":14900}},
+     "selected_modifier_groups":[
+       {"selected_items":[
+         {"id":"bufalo","title":"Búfalo","quantity":2,"price":{"unit_price":{"amount":0}}},
+         {"id":"bbq","title":"BBQ","quantity":1,"price":{"unit_price":{"amount":0}}}]},
+       {"selected_items":[
+         {"id":"chico","title":"Bubble tea chico","quantity":1,"price":{"unit_price":{"amount":2000}},
+          "selected_modifier_groups":[
+            {"selected_items":[{"id":"az25","title":"25%","quantity":1,"price":{"unit_price":{"amount":0}}}]}]}]}]}]}}`
+
+// LAS OPCIONES DE UN PEDIDO DE PLATAFORMA LLEGAN COMPLETAS A LA TARJETA Y A COCINA.
+//
+// El primer pedido real destapó dos huecos: la tarjeta por aceptar mostraba el primer platillo sin
+// ninguna opción, y al aceptar la nota del renglón (lo que pintan «En preparación» y la comanda)
+// perdía la opción de una opción. El total no cambia: el precio del platillo ya incluye las suyas.
+func TestPlatformOrderOptionsReachTheCardAndTheKitchenComplete(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	const llave = "llave-para-opciones-anidadas"
+	empresa := makeCompany(t, st, "empresa-anidadas")
+	usuario := makeUserIn(t, st, empresa, "cajera-anidadas", "cajero")
+	tiendaConLlave(t, st, empresa, "tienda-anidadas", llave)
+	clientes := fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleConOpcionesAnidadas)}}}
+	// El aviso entra como en los demás tests; lo que ve y acepta la tableta va como la API, bajo RLS.
+	webhook := app.NewPedidosDePlataformaService(st, clientes, signingKeyCipher, "sandbox", clock)
+	appSt := appRoleStore(t)
+	svc := app.NewPedidosDePlataformaService(appSt, clientes, signingKeyCipher, "sandbox", clock)
+
+	cuerpo := avisoDePedido("evt-anidadas", "tienda-anidadas")
+	if _, err := webhook.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{
+		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, llave), Ambiente: "sandbox",
+	}); err != nil {
+		t.Fatalf("recibir: %v", err)
+	}
+
+	ctxT, soltar, err := appSt.AcquireTenant(ctx, empresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer soltar()
+
+	pendientes, err := svc.Pendientes(ctxT)
+	if err != nil || len(pendientes) != 1 {
+		t.Fatalf("pendientes = %d, err = %v", len(pendientes), err)
+	}
+	lineas := pendientes[0].Lines
+	if len(lineas) != 2 {
+		t.Fatalf("el pedido trae 2 platillos y la tarjeta tiene %d", len(lineas))
+	}
+	if len(lineas[0].Options) != 2 {
+		t.Fatalf("la tarjeta por aceptar muestra el Taro con %d opciones; el cliente eligió Grande y 50%%", len(lineas[0].Options))
+	}
+	if o := lineas[1].Options; len(o) != 3 || len(o[2].Options) != 1 || o[2].Options[0].ExternalName != "25%" {
+		t.Fatalf("la tarjeta por aceptar perdió la opción anidada de las alitas: %+v", o)
+	}
+
+	vista, err := svc.Aceptar(ctxT, pendientes[0].ID, usuario)
+	if err != nil {
+		t.Fatalf("aceptar: %v", err)
+	}
+	var total string
+	if err := st.Pool.QueryRow(ctx, `select total::text from orders where id = $1`, vista.ID).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != "249.00" {
+		t.Fatalf("total = %s: la plataforma cobró 249.00 y el precio del platillo ya incluye sus opciones", total)
+	}
+	rows, err := st.Pool.Query(ctx, `select product_name, coalesce(notes, '') from order_lines where order_id = $1 order by id`, vista.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notas := map[string]string{}
+	for rows.Next() {
+		var nombre, nota string
+		if err := rows.Scan(&nombre, &nota); err != nil {
+			t.Fatal(err)
+		}
+		notas[nombre] = nota
+	}
+	rows.Close()
+	if got, want := notas["Bubble tea Taro"], "Grande (+$25.00) · 50%"; got != want {
+		t.Fatalf("la comanda del Taro dice %q, quería %q", got, want)
+	}
+	if got, want := notas["Alitas 6 pzas"], "2× Búfalo · BBQ · Bubble tea chico (25%) (+$20.00)"; got != want {
+		t.Fatalf("la comanda de las alitas dice %q, quería %q: cocina no sabe cuánta azúcar lleva el bubble tea", got, want)
+	}
+}
+
+const detalleConInstruccion = `{
+  "id":"ped-instr","display_id":"35A34","placed_at":"2026-09-17T18:04:00Z","type":"DELIVERY",
+  "eater":{"first_name":"Ana"},
+  "payment":{"charges":{"total":{"amount":14000}}},
+  "cart":{"items":[
+    {"id":"taro","title":"Bubble tea Taro","quantity":1,"special_instructions":"sin popote",
+     "price":{"unit_price":{"amount":11000}},
+     "selected_modifier_groups":[{"selected_items":[{"id":"med","title":"Mediano","quantity":1,"price":{"unit_price":{"amount":0}}}]}]},
+    {"id":"agua","title":"Agua natural","quantity":1,"price":{"unit_price":{"amount":3000}}}]}}`
+
+// LA INSTRUCCIÓN ESPECIAL DE UN PLATILLO («sin popote») LLEGA A LA TARJETA, A «EN PREPARACIÓN» Y A
+// LA COMANDA, y el tablero trae el número que el cliente ve en Uber. Antes la instrucción se perdía
+// en silencio y las tarjetas solo mostraban el folio interno.
+func TestPlatformOrderInstructionAndCustomerNumberReachTheBoard(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	const llave = "llave-para-instrucciones"
+	empresa := makeCompany(t, st, "empresa-instrucciones")
+	usuario := makeUserIn(t, st, empresa, "cajera-instrucciones", "cajero")
+	tiendaConLlave(t, st, empresa, "tienda-instrucciones", llave)
+	clientes := fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleConInstruccion)}}}
+	webhook := app.NewPedidosDePlataformaService(st, clientes, signingKeyCipher, "sandbox", clock)
+	appSt := appRoleStore(t)
+	svc := app.NewPedidosDePlataformaService(appSt, clientes, signingKeyCipher, "sandbox", clock)
+
+	cuerpo := avisoDePedido("evt-instrucciones", "tienda-instrucciones")
+	if _, err := webhook.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{
+		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, llave), Ambiente: "sandbox",
+	}); err != nil {
+		t.Fatalf("recibir: %v", err)
+	}
+	ctxT, soltar, err := appSt.AcquireTenant(ctx, empresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer soltar()
+
+	pendientes, err := svc.Pendientes(ctxT)
+	if err != nil || len(pendientes) != 1 {
+		t.Fatalf("pendientes = %d, err = %v", len(pendientes), err)
+	}
+	if got := pendientes[0].Lines[0].Instruction; got != "sin popote" {
+		t.Fatalf("la tarjeta por aceptar no trae la instrucción del cliente: %q", got)
+	}
+	if got := pendientes[0].Lines[1].Instruction; got != "" {
+		t.Fatalf("el agua no pidió nada y trae %q", got)
+	}
+
+	vista, err := svc.Aceptar(ctxT, pendientes[0].ID, usuario)
+	if err != nil {
+		t.Fatalf("aceptar: %v", err)
+	}
+	var nota string
+	if err := st.Pool.QueryRow(ctx, `select coalesce(notes, '') from order_lines where order_id = $1 and product_name = 'Bubble tea Taro'`, vista.ID).Scan(&nota); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Mediano · Nota: sin popote"; nota != want {
+		t.Fatalf("la comanda dice %q, quería %q: cocina no ve la instrucción", nota, want)
+	}
+
+	tablero, err := app.NewOrdersService(appSt, clock).Board(ctxT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var visto bool
+	for _, o := range tablero {
+		if o.ID == vista.ID {
+			visto = true
+			if o.PlatformDisplayID != "35A34" || o.PlatformName != "Uber Eats" {
+				t.Fatalf("el tablero muestra %q / %q; el cliente ve «35A34» en Uber Eats", o.PlatformDisplayID, o.PlatformName)
+			}
+		}
+	}
+	if !visto {
+		t.Fatal("el pedido aceptado no está en el tablero")
 	}
 }

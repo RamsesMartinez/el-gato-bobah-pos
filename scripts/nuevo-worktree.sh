@@ -4,7 +4,8 @@
 #   bash scripts/nuevo-worktree.sh 041 subidas-sin-corte
 #
 # Deja: la carpeta ../egb-041-subidas-sin-corte con la rama 041-subidas-sin-corte desde develop,
-# su infraestructura propia (proyecto de compose egb41, puertos 55NN/56NN/64NN/80NN/30NN; ver
+# su infraestructura propia (proyecto de compose egb41, puertos 55NN/56NN/64NN/80NN/30NN con los dos
+# últimos dígitos del número; ver
 # `make worktree-env`), su deploy/.env con contraseñas nuevas, las dependencias del front y
 # `make start` corriendo en segundo plano hasta que /readyz responde.
 #
@@ -54,7 +55,10 @@ echo "▶ Dependencias del front (node_modules no viaja con el worktree)"
 
 echo "▶ make start en segundo plano (log: $LOG)"
 nohup make start > "$LOG" 2>&1 &
-API_PORT=$((8000 + N))
+# El puerto lo decide worktree-env (con los dos últimos dígitos del número): calcularlo aquí otra
+# vez esperaba a la 106 en :8106 mientras su API respondía en :8006.
+API_PORT="$(sed -n 's/^BACKEND_PORT=//p' .env.worktree.local)"
+WEB_PORT="$(sed -n 's/^FRONTEND_PORT=//p' .env.worktree.local)"
 for _ in $(seq 1 60); do
   if curl -fs "localhost:$API_PORT/readyz" >/dev/null 2>&1; then break; fi
   sleep 2
@@ -79,7 +83,7 @@ printf '%s\n%s\n%s\n%s\n' "$ADMIN_PW" "$ADMIN_PW" "$PIN" "$PIN" | make -s reset-
 cat <<EOF
 ✅ Listo: $DEST
    API  http://localhost:$API_PORT   (readyz ok)
-   Web  http://localhost:$((3000 + N))
+   Web  http://localhost:$WEB_PORT
    Entrar: usuario admin · empresa $(grep '^COMPANY_SLUG=' deploy/.env | cut -d= -f2) · contraseña $ADMIN_PW · PIN $PIN
            (no se guardan en ningún archivo; si los pierdes: make reset-admin)
    Detener: (cd $DEST && make stop)   · log: $LOG

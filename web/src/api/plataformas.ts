@@ -22,7 +22,7 @@ export type ClaseDeFallo =
 
 /** Cómo se le dice a cada fallo en pantalla. El operador no lee `failureKind`. */
 export const TEXTO_DE_FALLO: Record<ClaseDeFallo, string> = {
-  sin_credenciales: 'No se puede leer el menú hasta conectar con la plataforma (en «Conexión con las plataformas»).',
+  sin_credenciales: 'No se puede leer el menú hasta conectar con la plataforma (en «Conexión»).',
   auth_rechazada: 'La plataforma no aceptó el acceso.',
   tiempo_agotado: 'La plataforma tardó demasiado en responder.',
   respuesta_invalida: 'La plataforma respondió algo que no se pudo leer.',
@@ -47,6 +47,8 @@ export interface ConexionDePlataforma {
   platformName: string;
   externalStoreId: string;
   label: string;
+  /** La sucursal de la tienda (spec 107). Opcional: una versión anterior del servidor no la manda. */
+  branchName?: string;
   active: boolean;
   /** Si el despliegue tiene credenciales para esa plataforma. Nunca viaja el secreto ni parte de él. */
   credentialsConfigured: boolean;
@@ -118,6 +120,32 @@ export interface TiendaDePlataforma {
 }
 
 const RAIZ = '/admin/platform-menus';
+
+/** Un precio que copió la plataforma para ESA tienda (spec 107). Texto decimal con dos cifras. */
+export interface PrecioDeTienda {
+  productId: number;
+  name: string;
+  basePrice: string;
+  price: string;
+  syncedAt: string;
+}
+
+export interface PrecioDeOpcionDeTienda {
+  optionId: number;
+  name: string;
+  basePrice: string;
+  priceDelta: string;
+  syncedAt: string;
+}
+
+export interface PreciosDeLaTienda {
+  /** Opcionales para que el compilador obligue a la guarda: un arreglo ausente tumba la pantalla. */
+  products?: PrecioDeTienda[];
+  options?: PrecioDeOpcionDeTienda[];
+}
+
+/** Los precios que la tienda copió de su plataforma. Solo se leen: los pone la plataforma. */
+export const preciosDeLaTienda = (id: number) => api.get<PreciosDeLaTienda>(`${RAIZ}/connections/${id}/prices`);
 
 export const listarConexiones = () =>
   api.get<{ connections: ConexionDePlataforma[] }>(`${RAIZ}/connections`).then((r) => r.connections);

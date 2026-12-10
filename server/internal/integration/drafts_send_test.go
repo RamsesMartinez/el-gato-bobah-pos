@@ -141,17 +141,22 @@ func TestTwoTabletsSendTheSameAccount(t *testing.T) {
 	}
 }
 
+// Con la caja cerrada la cuenta se manda a cocina igual (spec 108): el pedido nace sin turno.
 func TestSendWithoutOpenRegister(t *testing.T) {
 	t.Parallel()
 	k := newDraftsKit(t)
 	cafe := makeProduct(t, k.st, "Café sin caja", pesos("30"), false)
 	v := k.newDraft(t, addOf(cafe, "1"))
-	if _, err := k.drafts.Send(k.ctx, v.ID, k.user); !errors.Is(err, domain.ErrNoOpenRegister) {
-		t.Fatalf("= %v, quería NO_OPEN_REGISTER", err)
+	res, err := k.drafts.Send(k.ctx, v.ID, k.user)
+	if err != nil {
+		t.Fatalf("mandar la cuenta con la caja cerrada: %v", err)
 	}
-	got, _ := k.drafts.Get(k.ctx, v.ID)
-	if got.Status != domain.DraftCapturing || len(got.Lines) != 1 {
-		t.Fatalf("la cuenta quedó %s con %d renglones: un envío rechazado no la toca", got.Status, len(got.Lines))
+	var sesion *int64
+	if err := k.st.Pool.QueryRow(context.Background(), `select register_session_id from orders where id = $1`, res.Order.ID).Scan(&sesion); err != nil {
+		t.Fatal(err)
+	}
+	if sesion != nil {
+		t.Fatalf("la cuenta mandada sin caja debe quedar sin turno, quedó en el %d", *sesion)
 	}
 }
 

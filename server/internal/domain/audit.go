@@ -58,6 +58,7 @@ var auditActions = []struct {
 	// Spec 101: en «avisar», se cerró con la entrada de quien abrió todavía abierta (no se tocó).
 	{AuditCashClosedWithOpenerClockedIn, AuditGroupCash},
 	{AuditSettingsCashCloseOpenerMode, AuditGroupCash},
+	{AuditSettingsChargeWithoutRegister, AuditGroupCash},
 	{"cash.movement", AuditGroupCash},
 	{"cash.movement_corrected", AuditGroupCash},
 	// #290: correcciones de un corte cerrado (spec 082, fase 3).
@@ -170,6 +171,8 @@ var auditActions = []struct {
 	// Reenviar un reporte por correo (spec 103): datos del negocio que salen a un correo; va con caja,
 	// donde vive el reporte más reenviado (el resumen del cierre).
 	{AuditReportResent, AuditGroupCash},
+	// El sonido del aviso de pedido entrante (spec 112): configuración, con los precios, como el resto.
+	{AuditSettingsIncomingSound, AuditGroupPrice},
 }
 
 const (
@@ -278,6 +281,8 @@ const (
 	// AuditSettingsCashCloseOpenerMode: cambió lo que hace el cierre si quien abrió no marcó su
 	// salida (spec 101): avisar o bloquear.
 	AuditSettingsCashCloseOpenerMode AuditAction = "settings.cash_close_opener_mode"
+	// AuditSettingsChargeWithoutRegister: el negocio empezó o dejó de cobrar sin abrir caja (spec 110).
+	AuditSettingsChargeWithoutRegister AuditAction = "settings.charge_without_register"
 	// AuditCashClosedWithOpenerClockedIn: en «avisar», la caja se cerró con la entrada de quien la
 	// abrió todavía abierta; el sujeto es esa persona y su entrada no se tocó.
 	AuditCashClosedWithOpenerClockedIn AuditAction = "cash.closed_with_opener_clocked_in"
@@ -294,6 +299,8 @@ const (
 	AuditSettingsWasteThreshold AuditAction = "settings.waste_threshold"
 	// AuditSettingsCountLimits: cambiaron los límites del conteo (máximo y cifra para confirmar).
 	AuditSettingsCountLimits AuditAction = "settings.count_limits_changed"
+	// AuditSettingsIncomingSound: cambió cómo suena el aviso de pedido entrante (spec 112).
+	AuditSettingsIncomingSound AuditAction = "settings.incoming_sound"
 )
 
 const (

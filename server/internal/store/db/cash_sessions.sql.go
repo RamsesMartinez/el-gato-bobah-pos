@@ -81,6 +81,8 @@ update order_refunds r
    and o.branch_id = c.branch_id
    and r.register_session_id is null
    and r.cash_movement_id is null
+   -- Spec 110: la devolución hecha sin abrir caja no resta de ningún esperado: su cobro tampoco entró.
+   and not r.without_register
    and r.created_at >= coalesce((select max(p.closed_at) from register_sessions p
                                   where p.register_id = s.register_id and p.id <> s.id), '-infinity'::timestamptz)
 `
@@ -504,6 +506,26 @@ func (q *Queries) LockOpenSessionForShare(ctx context.Context, id int64) (int64,
 	var id_2 int64
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const lockPrimaryRegisterForShare = `-- name: LockPrimaryRegisterForShare :one
+select r.id from cash_registers r
+where r.is_primary and r.is_active and r.branch_id = current_branch_id()
+limit 1
+for share
+`
+
+// La caja principal de la sucursal, con candado compartido, para crear un pedido SIN turno (spec 108).
+// La apertura toma esta misma fila `for update` (GetCashRegisterForUpdate): o la apertura confirma
+// primero y el pedido, al volver a leer, ve su turno; o el pedido confirma primero y la apertura lo
+// ve al reclamar. Sin esto, un pedido que se escribe mientras otra tableta abre caja quedaba fuera de
+// los dos. El MISMO predicado que GetOpenPrimarySession: si la principal cambia mientras se espera,
+// Postgres reevalúa el `where` y no devuelve fila, y quien llama no sigue sin candado.
+func (q *Queries) LockPrimaryRegisterForShare(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, lockPrimaryRegisterForShare)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockSessionForClose = `-- name: LockSessionForClose :one

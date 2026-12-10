@@ -58,6 +58,8 @@ type IncomingOrder struct {
 	Total         decimal.Decimal `json:"total"`
 	PlacedAt      *time.Time      `json:"placedAt"`
 	DecideBefore  *time.Time      `json:"decideBefore"`
+	// Sound es el sonido propio de su plataforma (spec 112); se omite cuando suena el base.
+	Sound *string `json:"sound,omitempty"`
 	// Lines nunca es nil: un slice nil sale como `null` y la pantalla hace `.map()` al pintar.
 	Lines []IncomingLine `json:"lines"`
 }
@@ -68,8 +70,10 @@ type IncomingLine struct {
 	Quantity  decimal.Decimal `json:"quantity"`
 	UnitPrice decimal.Decimal `json:"unitPrice"`
 	// Matched: si tiene pareja en el catálogo. `false` no impide aceptar: el cliente ya pagó.
-	Matched bool           `json:"matched"`
-	Options []IncomingLine `json:"options"`
+	Matched bool `json:"matched"`
+	// Instruction es lo que el cliente pidió para este platillo («sin popote»); vacía si no pidió nada.
+	Instruction string         `json:"instruction,omitempty"`
+	Options     []IncomingLine `json:"options"`
 }
 
 // SortByUrgency ordena para decidir: con plazo primero, el que vence antes arriba; sin plazo
@@ -123,3 +127,16 @@ func (r IncomingRejectReason) Label() string { return incomingRejectReasons[r].l
 
 // PlatformCode es el código que admite la plataforma de reparto.
 func (r IncomingRejectReason) PlatformCode() string { return incomingRejectReasons[r].platformCode }
+
+// Cómo terminó un pedido de plataforma que no se entregó («Pedidos › Cerrados»). Van en inglés
+// porque viajan como dato a la tableta, que los traduce.
+const (
+	// IncomingOutcomeExpired: nadie lo decidió a tiempo y la plataforma lo canceló sola.
+	IncomingOutcomeExpired = "expired"
+	// IncomingOutcomeRejected: se rechazó desde el POS.
+	IncomingOutcomeRejected = "rejected"
+	// IncomingOutcomeCancelled: el cliente o la plataforma lo canceló antes de decidir.
+	IncomingOutcomeCancelled = "cancelled"
+	// IncomingOutcomeCancelledAfterAccept: se aceptó y luego se canceló su pedido del POS.
+	IncomingOutcomeCancelledAfterAccept = "cancelled_after_accept"
+)

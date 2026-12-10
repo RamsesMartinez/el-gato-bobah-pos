@@ -198,35 +198,30 @@ func (s *PlatformPricesService) pertenecePlataforma(ctx context.Context, platfor
 	return nil
 }
 
-// productManaged rechaza tocar a mano un precio que pone la plataforma conectada (0077). Vive en el
-// servidor y no solo en la pantalla: una tableta con la pantalla vieja lo intentaría igual.
+// productManaged rechaza tocar a mano un precio que pone una tienda conectada (spec 107: el precio
+// efectivo viene de una tienda de la sucursal). Vive en el servidor y no solo en la pantalla: una
+// tableta con la pantalla vieja lo intentaría igual. Es el mismo predicado que pinta el candado.
 func (s *PlatformPricesService) productManaged(ctx context.Context, productID int64, platformID int16) error {
-	src, err := s.store.QC(ctx).GetProductPlatformPriceSource(ctx, db.GetProductPlatformPriceSourceParams{
+	managed, err := s.store.QC(ctx).ProductHasBranchStorePrice(ctx, db.ProductHasBranchStorePriceParams{
 		ProductID: productID, PlatformID: platformID,
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
-	if src == "platform" {
+	if managed {
 		return domain.ErrPlatformPriceManaged
 	}
 	return nil
 }
 
 func (s *PlatformPricesService) optionManaged(ctx context.Context, optionID int64, platformID int16) error {
-	src, err := s.store.QC(ctx).GetOptionPlatformPriceSource(ctx, db.GetOptionPlatformPriceSourceParams{
+	managed, err := s.store.QC(ctx).OptionHasBranchStorePrice(ctx, db.OptionHasBranchStorePriceParams{
 		OptionID: optionID, PlatformID: platformID,
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
-	if src == "platform" {
+	if managed {
 		return domain.ErrPlatformPriceManaged
 	}
 	return nil

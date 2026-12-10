@@ -13,6 +13,8 @@ export interface RenglonEntrante {
   unitPrice: string;
   /** Si tiene pareja en el catálogo. `false` no impide aceptar: el cliente ya pagó. */
   matched: boolean;
+  /** Lo que el cliente pidió para este platillo, con sus palabras («sin popote»). */
+  instruction?: string;
   /** Opcional a propósito: obliga a la guarda aunque el servidor prometa un arreglo. */
   options?: RenglonEntrante[];
 }
@@ -32,6 +34,8 @@ export interface PedidoEntrante {
   placedAt: string | null;
   /** Cuándo vence, en instante absoluto del servidor. Nulo si el origen no tiene plazo. */
   decideBefore: string | null;
+  /** El sonido propio de su plataforma (spec 112); ausente = el base de la empresa. */
+  sound?: string;
   /** Opcional a propósito: un `null` por un camino nuevo tumba la pantalla con la API en 200. */
   lines?: RenglonEntrante[];
 }

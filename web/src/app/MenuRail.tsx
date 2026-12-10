@@ -1,7 +1,7 @@
 import { Box, Flex, HStack, Portal, Text, VStack } from '@chakra-ui/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LuChevronRight } from 'react-icons/lu';
-import { NavLink, useLocation } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import { BORDER_W, RADIUS, TAP_LG } from '../theme/ui';
 import { useUiStore } from '../stores/ui';
 import { moduleOf, PRIMARY_MODULES, type MenuModule, type ModuleId } from './nav';
@@ -29,8 +29,13 @@ function WasteBadge({ n }: { n: number }) {
 
 type Placement = { top: number } | { bottom: number };
 
+// RAIL_BUTTON_H es el alto de cada módulo en el riel angosto. Era 72 px; con Plataformas como noveno
+// módulo (spec 107) los nueve no cabían a 1280×854 sin desplazar, y el módulo nuevo quedaba debajo
+// del pliegue. 64 px sigue muy por encima de los 44 px de un toque.
+export const RAIL_BUTTON_H = 64;
+
 // MenuRail es el menú lateral en dos niveles (spec 085, maqueta C ajustada). En el equipo del
-// mostrador cada módulo es un botón de 72 px; el que tiene varios destinos abre un panel junto al
+// mostrador cada módulo es un botón de RAIL_BUTTON_H; el que tiene varios destinos abre un panel junto al
 // riel y el que tiene uno solo abre directo. En pantalla ancha se ve todo, sin panel.
 export function MenuRail({ modules, wide, pendingWaste }: { modules: MenuModule[]; wide: boolean; pendingWaste: number }) {
   return wide
@@ -119,7 +124,7 @@ function NarrowRail({ modules, pendingWaste }: { modules: MenuModule[]; pendingW
           </>
         );
         const look = {
-          w: '100%', minH: '72px', px: 1, gap: 1.5, borderRadius: RADIUS, position: 'relative' as const,
+          w: '100%', minH: `${RAIL_BUTTON_H}px`, px: 1, gap: 1.5, borderRadius: RADIUS, position: 'relative' as const,
           flexDirection: 'column' as const, alignItems: 'center', justifyContent: 'center', color: 'white',
           bg: highlighted ? 'colorPalette.600' : 'transparent',
           _hover: { bg: highlighted ? 'colorPalette.600' : 'whiteAlpha.200' },
@@ -176,6 +181,7 @@ function NarrowRail({ modules, pendingWaste }: { modules: MenuModule[]; pendingW
               <VStack as="ul" listStyleType="none" m={0} p={0} gap={1} align="stretch" overflowY="auto" minH={0}>
                 {opened.items.map((it) => (
                   <li key={it.to}><PanelLink to={it.to} label={it.label} icon={it.icon}
+                    current={current?.itemTo === it.to}
                     badge={it.to === WASTE_ITEM ? pendingWaste : 0} onPick={pick} /></li>
                 ))}
               </VStack>
@@ -187,19 +193,22 @@ function NarrowRail({ modules, pendingWaste }: { modules: MenuModule[]; pendingW
   );
 }
 
-function PanelLink({ to, label, icon: Icon, badge, onPick }: {
-  to: string; label: string; icon: MenuModule['icon']; badge: number; onPick?: () => void;
+function PanelLink({ to, label, icon: Icon, badge, onPick, current }: {
+  to: string; label: string; icon: MenuModule['icon']; badge: number; onPick?: () => void; current?: boolean;
 }) {
+  // Una ruta que vive dentro del destino sin llevar su prefijo (Emparejar dentro de «Menú y
+  // precios», spec 107) no la marca NavLink: se marca a mano.
+  const El = current ? Link : NavLink;
   return (
     <HStack
       asChild w="100%" minH={TAP_LG} px={3} gap={3} borderRadius={RADIUS} color="fg"
       _hover={{ bg: 'bg.muted' }}
       css={{ '&[aria-current=page]': { bg: 'colorPalette.600', color: 'white', fontWeight: '700' } }}
     >
-      <NavLink to={to} onClick={onPick}>
+      <El to={to} onClick={onPick} aria-current={current ? 'page' : undefined}>
         <Box position="relative"><Icon size={18} />{badge > 0 && <WasteBadge n={badge} />}</Box>
         <Text fontSize="sm" fontWeight="inherit">{label}</Text>
-      </NavLink>
+      </El>
     </HStack>
   );
 }

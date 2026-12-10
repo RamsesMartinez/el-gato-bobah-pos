@@ -119,6 +119,10 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					r.Get("/companies", h.PlatformCompanies)
 					r.Get("/usage", h.PlatformUsage)
 					r.Get("/touches", h.PlatformTouches)
+					// El registro de avisos de plataformas (spec 106): solo lectura.
+					r.Get("/webhooks", h.PlatformWebhooks)
+					r.Get("/webhooks/branches", h.PlatformWebhookBranches)
+					r.Get("/webhooks/{id}", h.PlatformWebhook)
 				})
 			})
 		}
@@ -269,6 +273,12 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Get("/platform/pending", h.PlatformPendingOrders)
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Post("/platform/{id}/accept", h.AcceptPlatformOrder)
 					}
+					// El sonido del aviso (spec 112): lo lee quien oye la alarma y quien lo configura; lo
+					// cambia solo quien configura el negocio.
+					if h.incomingSound != nil {
+						r.With(RequireAnyPermission(h.permissions, domain.PermOrdersAcceptIncoming, domain.PermBusinessConfigure)).Get("/incoming/sound", h.IncomingSound)
+						r.With(RequirePermission(h.permissions, domain.PermBusinessConfigure)).Put("/incoming/sound", h.SetIncomingSound)
+					}
 					if h.incomingOrders != nil {
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Get("/incoming", h.IncomingOrders)
 						r.With(RequirePermission(h.permissions, domain.PermOrdersAcceptIncoming)).Post("/incoming/{source}/{id}/accept", h.AcceptIncomingOrder)
@@ -285,6 +295,8 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// pedido que cerró otro usuario (068). Devolver dinero de uno es la misma capacidad
 					// que devolver un pago: saca dinero cobrado del corte.
 					r.With(RequirePermission(h.permissions, domain.PermOrdersDeliveredView)).Get("/delivered", h.DeliveredOrders)
+					// Vive en la misma pestaña que los entregados, con el mismo permiso.
+					r.With(RequirePermission(h.permissions, domain.PermOrdersDeliveredView)).Get("/platform-not-delivered", h.PlatformOrdersNotDelivered)
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsVoid)).Post("/{id}/refund", h.RefundOrder)
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsVoid)).Get("/{id}/refund-info", h.RefundInfo) // mismo gate que /refund
 					// Cancelar UN renglón no mueve dinero por sí solo —baja el total de un pedido que
@@ -437,6 +449,8 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 				r.With(RequirePermission(h.permissions, domain.PermCashConfigure)).Put("/settings/cash-close", h.SetCashCloseSettings)
 				// Qué hace el cierre si quien abrió no marcó su salida (spec 101): configurar la caja.
 				r.With(RequirePermission(h.permissions, domain.PermCashConfigure)).Put("/settings/cash-close/opener-clock-out", h.SetCashCloseOpenerMode)
+				// Cobrar sin abrir caja (spec 110): configurar la caja.
+				r.With(RequirePermission(h.permissions, domain.PermCashConfigure)).Put("/settings/charge-without-register", h.SetChargeWithoutRegister)
 				// Corregir una salida: reverso + salida nueva. Gerente o admin.
 				r.With(RequirePermission(h.permissions, domain.PermCashAdjustCount)).Post("/cash-movements/{id}/correct", h.CorrectCashOut)
 				// El catálogo de denominaciones: lo pide la hoja de conteo, que abre el mismo que
@@ -473,6 +487,9 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// mezclarlas ahí pondría la comisión al lado del total de ventas, que es
 					// exactamente la invitación a restarlas que esta feature evita.
 					r.Get("/platform-settlements/summary", h.PlatformSettlementSummary)
+					// La lista de Liquidaciones del módulo de Plataformas (spec 107): mismo gate que las
+					// cifras, porque es el mismo dinero visto renglón por renglón.
+					r.Get("/platform-settlements", h.ListPlatformSettlements)
 				})
 				// Gestión del catálogo de cajas (alta/renombrar/activar) = configuración → admin/gerente.
 				r.With(RequirePermission(h.permissions, domain.PermCashConfigure)).Group(func(r chi.Router) {
@@ -777,6 +794,7 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					r.Route("/connections/{id}", func(r chi.Router) {
 						r.Delete("/", h.DeletePlatformConnection)
 						r.Get("/links/count", h.CountPlatformLinks)
+						r.Get("/prices", h.PlatformStorePrices)
 						// Limitado por usuario con su PROPIO contador: cada lectura baja 211 KB de
 						// un tercero y escribe 222 filas, y el menú de un restaurante cambia en
 						// semanas. Una ráfaga solo puede ser un bucle en la pantalla.

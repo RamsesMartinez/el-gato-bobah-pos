@@ -117,6 +117,15 @@ func Error(w http.ResponseWriter, err error) {
 	// «Se acabó» (spec 084): la pantalla decide por el código qué mostrar.
 	case errors.Is(err, domain.ErrReportLimit):
 		status, code = http.StatusTooManyRequests, "REPORT_LIMIT"
+	// La plataforma no confirmó la decisión: la tableta no la confunde con un fallo del POS.
+	case errors.Is(err, domain.ErrPlatformDidNotConfirm):
+		status, code = http.StatusConflict, "PLATFORM_DID_NOT_CONFIRM"
+	// Vencido o cancelado allá: antes que el genérico, porque lo envuelven (pruebas con Uber,
+	// 2026-12-10: un Aceptar tardío decía «otra tableta ya lo atendió»).
+	case errors.Is(err, domain.ErrIncomingExpired):
+		status, code = http.StatusConflict, "INCOMING_EXPIRED"
+	case errors.Is(err, domain.ErrIncomingCancelledByPlatform):
+		status, code = http.StatusConflict, "INCOMING_CANCELLED"
 	// Dos tabletas decidiendo el mismo pedido entrante: la que pierde recibe 409 y la pantalla dice
 	// que otra ya lo atendió. Sin este caso caía a 500, y quien operaba veía un error del sistema
 	// por algo que es el funcionamiento normal con varias tabletas.
@@ -317,6 +326,14 @@ func Error(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "EXPENSE_IN_CLOSED_COUNT"
 	case errors.Is(err, domain.ErrPaymentInClosedCount):
 		status, code = http.StatusConflict, "PAYMENT_IN_CLOSED_COUNT"
+	// Cobrar sin abrir caja (spec 110): antes de ErrConflict, que los envuelve.
+	case errors.Is(err, domain.ErrChargesWithoutRegister):
+		status, code = http.StatusConflict, "CHARGES_WITHOUT_REGISTER"
+	case errors.Is(err, domain.ErrRegisterOpenForSetting):
+		// La pantalla pinta el mensaje tal cual: sin el prefijo de la cadena de errores, solo qué caja
+		// cerrar.
+		status, code = http.StatusConflict, "CASH_SESSION_OPEN"
+		msg = strings.TrimPrefix(msg, domain.ErrRegisterOpenForSetting.Error()+": ")
 	case errors.Is(err, domain.ErrRegisterNotCounted):
 		status, code = http.StatusConflict, "REGISTER_NOT_COUNTED"
 	case errors.Is(err, domain.ErrRegisterHasOpenShift):

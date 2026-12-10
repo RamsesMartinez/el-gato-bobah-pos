@@ -34,6 +34,13 @@ type DecisorDePedidos interface {
 	AceptarPedido(ctx context.Context, tienda, pedidoID, referenciaPropia string) error
 	RechazarPedido(ctx context.Context, tienda, pedidoID, motivo, explicacion string) error
 	ClaseDeFallo(err error) domain.ClaseDeFallo
+	// MarkReady le avisa a la plataforma que el pedido está listo para recoger (spec 109).
+	// domain.ErrPlatformFeatureUnsupported si la plataforma no lo ofrece desde aquí;
+	// domain.ErrPlatformRejectedPermanently si reintentar no lo arregla.
+	MarkReady(ctx context.Context, store, orderID string) error
+	// FetchTracking devuelve el detalle crudo del pedido para seguir la entrega, o
+	// domain.ErrPlatformFeatureUnsupported.
+	FetchTracking(ctx context.Context, store, orderID string) ([]byte, error)
 }
 
 // AvisoEntrante es lo que la puerta pública entrega al servicio: los bytes crudos y sus cabeceras.
@@ -73,6 +80,10 @@ type PedidosDePlataformaService struct {
 // respuesta llama por teléfono al local. Se descuenta un margen para que el reloj de la pantalla no
 // prometa tiempo que ya no existe.
 const PlazoParaDecidir = 11*time.Minute + 30*time.Second
+
+// decisionTimeout acota cuánto espera la confirmación de la plataforma con la transacción del
+// pedido abierta: más que eso es una plataforma caída, y el pedido sigue pendiente para reintentar.
+const decisionTimeout = 10 * time.Second
 
 func NewPedidosDePlataformaService(s *store.Store, clients PlatformClients, c Cipher, ambiente string, now func() time.Time) *PedidosDePlataformaService {
 	if now == nil {
@@ -210,11 +221,29 @@ func (s *PedidosDePlataformaService) RetirarLlaveAnterior(ctx context.Context, p
 type sobreDelAviso struct {
 	EventType string `json:"event_type"`
 	EventID   string `json:"event_id"`
+	// EventTime en segundos Unix. Crudo y no numérico: el sobre se lee para TODOS los avisos, y un
+	// campo estricto que no cuadrara (texto, decimales) rechazaría también los avisos de pedido.
+	// Solo el aviso de entrega lo interpreta, y si no se entiende vale la hora de recepción.
+	EventTime json.RawMessage `json:"event_time"`
 	Meta      struct {
 		StoreID    string `json:"user_id"`
 		ResourceID string `json:"resource_id"`
+		// Lo que trae `delivery.state_changed` (spec 111): la tienda en `store_id` —y a veces
+		// nula—, el pedido en `order_id` y el estado del repartidor en `status`.
+		DeliveryStoreID string `json:"store_id"`
+		OrderID         string `json:"order_id"`
+		Status          string `json:"status"`
 	} `json:"meta"`
 	ResourceHref string `json:"resource_href"`
+}
+
+// tienda es el id de la tienda del sobre: los avisos de pedido lo traen en `user_id` y los de
+// entrega en `store_id`.
+func (s sobreDelAviso) tienda() string {
+	if s.Meta.StoreID != "" {
+		return s.Meta.StoreID
+	}
+	return s.Meta.DeliveryStoreID
 }
 
 // AvisoRecibido dice qué dejó un aviso, para que quien lo recibió avise a las tabletas.
@@ -223,9 +252,28 @@ type AvisoRecibido struct {
 	// PedidoNuevo es falso en un reintento, en un segundo aviso del mismo pedido y en cualquier
 	// aviso que no sea de pedido: ninguno de ésos trae nada que la tableta no tenga ya.
 	PedidoNuevo bool
-	// Cambio: lo que la tableta pinta cambió —llegó un pedido o la plataforma canceló uno pendiente—.
-	// Una cancelación tardía de un pedido ya aceptado no cambia nada.
+	// Cambio: lo que pinta «Por aceptar» cambió —llegó un pedido o la plataforma canceló uno pendiente—.
 	Cambio bool
+	// CancelledOrderID: el pedido del POS que se canceló porque la plataforma canceló un aceptado;
+	// el tablero tiene que enterarse y quien opera, verlo.
+	CancelledOrderID int64
+	CancelledOrder   CancelledPlatformOrder
+
+	// Lo que sigue lo usa el registro de avisos (spec 106), y viene lleno TAMBIÉN cuando hay error:
+	// un aviso rechazado por ambiente ya sabe de qué empresa era.
+	Conexion  int64
+	EventType string
+	StoreID   string
+	// KnownStore: el sobre nombra una tienda conectada aquí (hubo candidata activa), autentique o no.
+	KnownStore bool
+	// Authenticated: la firma validó con la llave de una tienda de esta base.
+	Authenticated bool
+	// EnvironmentUnknown: se procesó con un X-Environment que no es el de este sistema.
+	EnvironmentUnknown bool
+	// Duplicate: ya se había procesado; se confirma sin volver a hacer nada.
+	Duplicate bool
+	// FailureKind: la clase del fallo cuando no se pudo procesar.
+	FailureKind string
 }
 
 // RecibirAviso es el camino completo de un aviso: autenticar, resolver de quién es, traer el
@@ -239,29 +287,52 @@ type AvisoRecibido struct {
 // DEVUELVE ERROR CUANDO NO SE PUDO PROCESAR, y eso es lo que hace que la plataforma reintente. Un
 // aviso confirmado que en realidad falló es un pedido perdido en silencio: el cliente espera comida
 // que nadie está haciendo.
+//
+// LA FIRMA VA ANTES QUE EL AMBIENTE (spec 106). Al revés, un aviso auténtico se rechazaba por un
+// encabezado que no va firmado —así se perdió el primer pedido de prueba el 2026-12-09— y un aviso
+// falso recibía una respuesta distinta según el encabezado que trajera.
 func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataforma string, in AvisoEntrante) (AvisoRecibido, error) {
-	if in.Ambiente != "" && !equalFold(in.Ambiente, s.ambiente) {
-		return AvisoRecibido{}, fmt.Errorf("%w: llegó de %q y aquí es %q", domain.ErrAmbienteEquivocado, in.Ambiente, s.ambiente)
-	}
 	var sobre sobreDelAviso
 	if err := json.Unmarshal(in.Crudo, &sobre); err != nil {
 		return AvisoRecibido{}, fmt.Errorf("%w: el cuerpo no es JSON", domain.ErrValidation)
 	}
-	if sobre.EventID == "" || sobre.Meta.StoreID == "" {
-		return AvisoRecibido{}, fmt.Errorf("%w: el aviso no trae identificador ni tienda", domain.ErrValidation)
+	r := AvisoRecibido{EventType: sobre.EventType, StoreID: sobre.tienda()}
+	verifica := func(l domain.LlavesDeFirma) bool { return l.Verifican(in.Crudo, in.Firma) }
+	var conexion, empresa int64
+	var err error
+	switch {
+	case sobre.EventID == "":
+		return r, fmt.Errorf("%w: el aviso no trae identificador", domain.ErrValidation)
+	case domain.ValidExternalStoreID(sobre.tienda()):
+		var known bool
+		conexion, empresa, known, err = s.resolverTienda(ctx, plataforma, sobre.tienda(), verifica)
+		r.KnownStore = known
+	case domain.ClasificarAviso(sobre.EventType) == domain.AvisoEstadoDeEntrega && domain.ValidExternalStoreID(sobre.Meta.OrderID):
+		// Uber manda el aviso de entrega con `store_id` nulo (medido el 2026-12-10): la empresa
+		// sale del pedido, que ya está registrado aquí. KnownStore se queda en falso: no nombra
+		// tienda, y el presupuesto del registro lo trata como anónimo hasta que autentique.
+		r.StoreID = ""
+		conexion, empresa, err = s.resolverPorPedido(ctx, plataforma, sobre.Meta.OrderID, verifica)
+	default:
+		return r, fmt.Errorf("%w: el aviso no trae tienda válida", domain.ErrValidation)
 	}
-
-	conexion, empresa, err := s.resolverTienda(ctx, plataforma, sobre.Meta.StoreID, func(l domain.LlavesDeFirma) bool {
-		return l.Verifican(in.Crudo, in.Firma)
-	})
 	if err != nil {
-		return AvisoRecibido{}, err
+		return r, err
+	}
+	r.Empresa, r.Conexion, r.Authenticated = empresa, conexion, true
+
+	// Antes de guardar nada: un aviso de sandbox no deja ni el evento en producción.
+	switch domain.ClassifyEnvironment(s.ambiente, in.Ambiente) {
+	case domain.EnvRejected:
+		return r, fmt.Errorf("%w: llegó de %q y aquí es %q", domain.ErrAmbienteEquivocado, in.Ambiente, s.ambiente)
+	case domain.EnvUnknown:
+		r.EnvironmentUnknown = true
 	}
 
 	// A partir de aquí TODO corre con el tenant fijado en la empresa que la firma identificó.
 	ctx, soltar, err := s.store.AcquireTenant(ctx, empresa)
 	if err != nil {
-		return AvisoRecibido{}, fmt.Errorf("tomar la conexión de la empresa: %w", err)
+		return r, fmt.Errorf("tomar la conexión de la empresa: %w", err)
 	}
 	defer soltar()
 
@@ -269,12 +340,13 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	// proceso se muere a media llamada, el aviso ya está en disco y el reintento lo encuentra.
 	eventoID, repetido, err := s.recordWebhookEvent(ctx, sobre.EventID, sobre.EventType, conexion, in.Crudo)
 	if err != nil {
-		return AvisoRecibido{}, err
+		return r, err
 	}
 	if repetido {
 		// Ya procesado (o otra petición lo procesa ahora). Se CONFIRMA igual: no confirmarlo haría
 		// que la plataforma lo reintente para siempre.
-		return AvisoRecibido{Empresa: empresa}, nil
+		r.Duplicate = true
+		return r, nil
 	}
 
 	efecto, claseDeFallo, err := s.procesar(ctx, plataforma, conexion, sobre)
@@ -282,16 +354,22 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	var fallo *string
 	if err != nil {
 		desenlace, fallo = "fallido", ptr(string(claseDeFallo))
+		r.FailureKind = string(claseDeFallo)
 	}
 	if e := s.store.QC(ctx).MarkWebhookEventDone(ctx, db.MarkWebhookEventDoneParams{
 		ID: eventoID, Outcome: &desenlace, FailureKind: fallo,
 	}); e != nil {
-		return AvisoRecibido{}, fmt.Errorf("cerrar el aviso: %w", e)
+		return r, fmt.Errorf("cerrar el aviso: %w", e)
 	}
 	if err != nil {
-		return AvisoRecibido{}, err
+		return r, err
 	}
-	return AvisoRecibido{Empresa: empresa, PedidoNuevo: efecto.nuevo, Cambio: efecto.nuevo || efecto.cancelado}, nil
+	r.PedidoNuevo, r.Cambio = efecto.nuevo, efecto.nuevo || efecto.cancelado
+	r.CancelledOrder = efecto.cancelled
+	if !efecto.cancelled.NotApplied {
+		r.CancelledOrderID = efecto.cancelled.ID
+	}
+	return r, nil
 }
 
 // recordWebhookEvent guarda el aviso crudo ANTES de llamar a la plataforma, en su propia transacción: si
@@ -345,25 +423,60 @@ func (s *PedidosDePlataformaService) recordWebhookEvent(ctx context.Context, eve
 // capturan la MISMA del mismo tablero. Ahí quien se lleva el pedido lo decidiría el orden físico de
 // las filas, que cambia con un VACUUM, y el pedido y su dinero entrarían a la empresa equivocada sin
 // que nada falle. Una ambigüedad no se arregla reintentando: elegir a ciegas es peor que no elegir.
-func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, plataforma, tienda string, verifica func(domain.LlavesDeFirma) bool) (int64, int64, error) {
+//
+// `known` dice si la tienda es una conectada aquí (hubo candidata activa), autentique o no: el
+// registro de avisos le da su propio presupuesto, para que un barrido no desplace el aviso real de
+// una tienda con la llave rotada. No sale en la respuesta: el 401 sigue siendo el mismo.
+func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, plataforma, tienda string, verifica func(domain.LlavesDeFirma) bool) (conexion, empresa int64, known bool, _ error) {
 	candidatas, err := s.store.Q.CandidatasDelAviso(ctx, db.CandidatasDelAvisoParams{
 		ExternalStoreID: tienda, PlatformName: plataforma,
 	})
 	if err != nil {
-		return 0, 0, fmt.Errorf("buscar la tienda del aviso: %w", err)
+		return 0, 0, false, fmt.Errorf("buscar la tienda del aviso: %w", err)
 	}
+	return s.elegirDuenia(ctx, plataforma, candidatas, verifica)
+}
 
+// resolverPorPedido es resolverTienda para el aviso que no trae tienda: las candidatas salen del
+// pedido ya registrado (vista `order_notice_candidates`, mismo corte que la de tiendas: sin
+// empresa fijada y sin llaves) y la firma decide igual.
+//
+// UN PEDIDO QUE NO CONOCEMOS RESPONDE LO MISMO QUE UNA FIRMA INVÁLIDA, y no 200. Lo mismo, porque
+// distinguirlos diría qué ids de pedido existen aquí. Y no 200 porque el caso real de un pedido
+// desconocido con firma buena es la carrera: el aviso de entrega llegó antes de que su pedido se
+// registrara (su `orders.notification` falló y se está reintentando). Con el 4xx la plataforma lo
+// reintenta y el reintento sí lo encuentra; un 200 lo tiraría. Si nunca aparece, la plataforma se
+// rinde sola y la consulta del seguimiento (spec 109) sigue de respaldo.
+func (s *PedidosDePlataformaService) resolverPorPedido(ctx context.Context, plataforma, pedido string, verifica func(domain.LlavesDeFirma) bool) (conexion, empresa int64, _ error) {
+	filas, err := s.store.Q.OrderNoticeCandidates(ctx, db.OrderNoticeCandidatesParams{
+		ExternalOrderID: pedido, PlatformName: plataforma,
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("buscar el pedido del aviso: %w", err)
+	}
+	candidatas := make([]db.CandidatasDelAvisoRow, len(filas))
+	for i, f := range filas {
+		candidatas[i] = db.CandidatasDelAvisoRow(f)
+	}
+	conexion, empresa, _, err = s.elegirDuenia(ctx, plataforma, candidatas, verifica)
+	return conexion, empresa, err
+}
+
+// elegirDuenia verifica la firma contra la llave de cada candidata activa y se queda con la única
+// que valida.
+func (s *PedidosDePlataformaService) elegirDuenia(ctx context.Context, plataforma string, candidatas []db.CandidatasDelAvisoRow, verifica func(domain.LlavesDeFirma) bool) (conexion, empresa int64, known bool, _ error) {
 	var duenias []db.CandidatasDelAvisoRow
 	for _, c := range candidatas {
 		if !c.IsActive {
 			continue
 		}
+		known = true
 		llaves, err := s.llavesDe(ctx, c.CompanyID, c.ConnectionID)
 		if err != nil {
 			// Una candidata cuya llave no se puede leer NO se salta en silencio: podría ser la
 			// dueña, y saltarla convertiría un problema de permisos en un «firma inválida» que
 			// manda a quien depure a buscar en el lugar equivocado.
-			return 0, 0, fmt.Errorf("leer la llave de la conexión %d: %w", c.ConnectionID, err)
+			return 0, 0, known, fmt.Errorf("leer la llave de la conexión %d: %w", c.ConnectionID, err)
 		}
 		if verifica(llaves) {
 			duenias = append(duenias, c)
@@ -372,18 +485,18 @@ func (s *PedidosDePlataformaService) resolverTienda(ctx context.Context, platafo
 
 	switch len(duenias) {
 	case 1:
-		return duenias[0].ConnectionID, duenias[0].CompanyID, nil
+		return duenias[0].ConnectionID, duenias[0].CompanyID, known, nil
 	case 0:
 		// MISMO ERROR para «no conocemos esa tienda» y «la firma no cuadra», a propósito:
 		// distinguirlos le diría a quien prueba a ciegas cuándo va acertando el identificador de
 		// una tienda real.
-		return 0, 0, domain.ErrFirmaInvalida
+		return 0, 0, known, domain.ErrFirmaInvalida
 	default:
 		// Se responde lo MISMO que a una firma inválida —no se delata que la tienda existe ni que
 		// hay dos— pero queda el evento de seguridad, que es lo único que permite notarlo.
 		logging.SecurityEvent(ctx, "webhook_tienda_ambigua",
 			"platform", plataforma, "candidatas", len(duenias))
-		return 0, 0, fmt.Errorf("%w: %d empresas validan ese aviso", domain.ErrFirmaInvalida, len(duenias))
+		return 0, 0, known, fmt.Errorf("%w: %d empresas validan ese aviso", domain.ErrFirmaInvalida, len(duenias))
 	}
 }
 
@@ -441,20 +554,16 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 	case domain.AvisoPedidoNuevo:
 		nuevo, clase, err := s.registrarPedido(ctx, plataforma, conexion, sobre)
 		return noticeEffect{nuevo: nuevo}, clase, err
+	case domain.AvisoEstadoDeEntrega:
+		if err := s.applyDeliveryNotice(ctx, conexion, sobre); err != nil {
+			return noticeEffect{}, domain.FalloRespuestaInvalida, err
+		}
+		return noticeEffect{}, "", nil
 	case domain.AvisoPedidoCancelado:
-		// La plataforma canceló. Sin esto el pedido se quedaba pendiente para siempre, y con la
-		// alerta continua (093) eso es una tableta sonando por un pedido que ya no existe. Si una
-		// tableta lo aceptó un instante antes, la consulta no lo pisa (cero filas, sin error).
-		if sobre.Meta.ResourceID == "" {
-			return noticeEffect{}, "", nil
-		}
-		n, err := s.store.QC(ctx).CancelIncomingOrder(ctx, db.CancelIncomingOrderParams{
-			ConnectionID: conexion, ExternalOrderID: sobre.Meta.ResourceID,
-		})
-		if err != nil {
-			return noticeEffect{}, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido: %w", err)
-		}
-		return noticeEffect{cancelado: n > 0}, "", nil
+		// La plataforma canceló. Sin esto el pedido pendiente sonaba para siempre (093), y el
+		// aceptado seguía en cocina y se cobraba al entregarlo.
+		changed, cancelled, clase, err := s.cancelPlatformOrder(ctx, conexion, plataforma, sobre.Meta.ResourceID, UberCancelledReason)
+		return noticeEffect{cancelado: changed && cancelled.ID == 0, cancelled: cancelled}, clase, err
 	default:
 		// Se confirma y no se procesa. Los demás tipos llegan en fases posteriores; no confirmarlos
 		// haría que la plataforma los reintente para siempre.
@@ -462,8 +571,41 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 	}
 }
 
+// applyDeliveryNotice guarda el estado del repartidor que trae `delivery.state_changed`, con el
+// mismo mapeo que la consulta del seguimiento. Un estado que el POS no conoce, un pedido que aquí no
+// está aceptado o un aviso más viejo que lo guardado se confirman sin cambiar nada: reintentarlos no
+// los arregla, y la consulta sigue de respaldo.
+func (s *PedidosDePlataformaService) applyDeliveryNotice(ctx context.Context, conexion int64, sobre sobreDelAviso) error {
+	state, ok := domain.UberDeliveryState(sobre.Meta.Status)
+	if !ok || !domain.ValidExternalStoreID(sobre.Meta.OrderID) {
+		return nil
+	}
+	_, err := s.store.QC(ctx).ApplyDeliveryNotice(ctx, db.ApplyDeliveryNoticeParams{
+		DeliveryState:   db.PlatformDeliveryState(state),
+		EventAt:         domain.DeliveryNoticeTime(eventSeconds(sobre.EventTime), s.ahora()),
+		ConnectionID:    conexion,
+		ExternalOrderID: sobre.Meta.OrderID,
+	})
+	if err != nil {
+		return fmt.Errorf("guardar el estado de la entrega: %w", err)
+	}
+	return nil
+}
+
+// eventSeconds lee `event_time` como número; lo que no lo sea vale 0, que DeliveryNoticeTime
+// convierte en la hora de recepción.
+func eventSeconds(raw json.RawMessage) float64 {
+	var f float64
+	_ = json.Unmarshal(raw, &f)
+	return f
+}
+
 // noticeEffect es lo que un aviso cambió de lo que pinta la tableta.
-type noticeEffect struct{ nuevo, cancelado bool }
+type noticeEffect struct {
+	nuevo, cancelado bool
+	// cancelled: el pedido del POS que se canceló porque la plataforma canceló un aceptado.
+	cancelled CancelledPlatformOrder
+}
 
 func (s *PedidosDePlataformaService) registrarPedido(ctx context.Context, plataforma string, conexion int64, sobre sobreDelAviso) (nuevo bool, _ domain.ClaseDeFallo, _ error) {
 	decisor, err := s.orderDeciderFor(ctx, plataforma)
@@ -561,7 +703,7 @@ func insertarRenglones(ctx context.Context, q *db.Queries, pedido int64, padre i
 			IncomingOrderID: pedido, ParentLineID: padreID,
 			ExternalItemID: r.ItemID, ExternalName: r.Nombre,
 			Quantity: r.Cantidad, UnitPrice: r.PrecioUnitario, ProductID: producto,
-			ModifierOptionID: opcion,
+			ModifierOptionID: opcion, SpecialInstructions: opt(r.Instruccion),
 		})
 		if err != nil {
 			return err
@@ -599,20 +741,6 @@ func textoDe(p *string) string {
 	return *p
 }
 
-func equalFold(a, b string) bool {
-	return len(a) == len(b) && (a == b || lower(a) == lower(b))
-}
-
-func lower(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'A' && b[i] <= 'Z' {
-			b[i] += 32
-		}
-	}
-	return string(b)
-}
-
 // PedidoPendiente es lo que la tableta pinta para decidir.
 type PedidoPendiente struct {
 	ID           int64              `json:"id"`
@@ -624,6 +752,8 @@ type PedidoPendiente struct {
 	CustomerName string             `json:"customerName"`
 	Total        decimal.Decimal    `json:"total"`
 	Lines        []RenglonPendiente `json:"lines"`
+	// Sound: el sonido propio de su plataforma (spec 112); nil = el base de la empresa.
+	Sound *string `json:"sound,omitempty"`
 }
 
 // RenglonPendiente es un platillo del pedido. `Matched` es lo que la pantalla usa para señalar lo
@@ -635,6 +765,10 @@ type RenglonPendiente struct {
 	ProductID    *int64             `json:"productId"`
 	Matched      bool               `json:"matched"`
 	Options      []RenglonPendiente `json:"options"`
+	// Instruction es lo que el cliente pidió para este platillo, con sus palabras.
+	Instruction string `json:"instruction,omitempty"`
+	// modifierOptionID es la opción del catálogo emparejada: al aceptar, descuenta el almacén.
+	modifierOptionID *int64
 }
 
 // Pendientes son los pedidos que esperan decisión, con sus renglones.
@@ -655,7 +789,7 @@ func (s *PedidosDePlataformaService) Pendientes(ctx context.Context) ([]PedidoPe
 			ID: f.ID, PlatformName: f.PlatformName, DisplayID: textoDe(f.DisplayID),
 			PlacedAt: cuando(f.PlacedAt), DecideBefore: cuando(f.DecideBefore),
 			ServiceType: string(f.ServiceType), CustomerName: textoDe(f.CustomerName),
-			Total: valor(f.Total),
+			Total: valor(f.Total), Sound: f.IncomingSound,
 			Lines: []RenglonPendiente{},
 		})
 	}
@@ -666,36 +800,48 @@ func (s *PedidosDePlataformaService) Pendientes(ctx context.Context) ([]PedidoPe
 	if err != nil {
 		return nil, fmt.Errorf("listar los renglones: %w", err)
 	}
-	// Se arma el árbol en un paso: los renglones vienen ordenados con los padres primero
-	// (`parent_line_id nulls first`), así que al llegar a una opción su padre ya está colocado.
-	porID := map[int64]*PedidoPendiente{}
+	arbol := incomingLinesTree(renglones)
 	for i := range out {
-		porID[out[i].ID] = &out[i]
-	}
-	indice := map[int64]*RenglonPendiente{}
-	for _, r := range renglones {
-		nuevo := RenglonPendiente{
-			ExternalName: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
-			ProductID: r.ProductID, Matched: r.ProductID != nil,
-			Options: []RenglonPendiente{},
+		if ls, ok := arbol[out[i].ID]; ok {
+			out[i].Lines = ls
 		}
-		if r.ParentLineID == nil {
-			p := porID[r.IncomingOrderID]
-			if p == nil {
-				continue
-			}
-			p.Lines = append(p.Lines, nuevo)
-			indice[r.ID] = &p.Lines[len(p.Lines)-1]
-			continue
-		}
-		padre := indice[*r.ParentLineID]
-		if padre == nil {
-			continue
-		}
-		padre.Options = append(padre.Options, nuevo)
-		indice[r.ID] = &padre.Options[len(padre.Options)-1]
 	}
 	return out, nil
+}
+
+// incomingLinesTree cuelga cada opción de su renglón padre, por pedido, a cualquier profundidad (la
+// opción de una opción: el azúcar del bubble tea que viene dentro de un combo).
+//
+// Se arma por valor, de las hojas hacia arriba. Guardar punteros a elementos de un slice al que se
+// le sigue haciendo append los deja apuntando al arreglo viejo cuando se realoja: así el primer
+// platillo de cada pedido perdía todas sus opciones en la tarjeta por aceptar.
+func incomingLinesTree(renglones []db.ListLinesOfIncomingOrdersRow) map[int64][]RenglonPendiente {
+	hijos := map[int64][]db.ListLinesOfIncomingOrdersRow{}
+	for _, r := range renglones {
+		if r.ParentLineID != nil {
+			hijos[*r.ParentLineID] = append(hijos[*r.ParentLineID], r)
+		}
+	}
+	var armar func(r db.ListLinesOfIncomingOrdersRow) RenglonPendiente
+	armar = func(r db.ListLinesOfIncomingOrdersRow) RenglonPendiente {
+		n := RenglonPendiente{
+			ExternalName: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
+			ProductID: r.ProductID, Matched: r.ProductID != nil, modifierOptionID: r.ModifierOptionID,
+			Instruction: textoDe(r.SpecialInstructions),
+			Options:     make([]RenglonPendiente, 0, len(hijos[r.ID])),
+		}
+		for _, h := range hijos[r.ID] {
+			n.Options = append(n.Options, armar(h))
+		}
+		return n
+	}
+	out := map[int64][]RenglonPendiente{}
+	for _, r := range renglones {
+		if r.ParentLineID == nil {
+			out[r.IncomingOrderID] = append(out[r.IncomingOrderID], armar(r))
+		}
+	}
+	return out
 }
 
 func cuando(t pgtype.Timestamptz) *time.Time {
@@ -756,15 +902,6 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 	if err != nil {
 		return PedidoAceptado{}, err
 	}
-	if err := decider.AceptarPedido(ctx, ent.ExternalStoreID, ent.ExternalOrderID, ""); err != nil {
-		// La plataforma NO confirmó: no se crea nada. Aceptar aquí y no allá es la peor
-		// combinación posible — la cocina prepara y la plataforma cancela. Se registra la CLASE del
-		// fallo y nunca el mensaje crudo, que puede traer datos del cliente.
-		slog.WarnContext(ctx, "platform_decision_failed", "action", "accept", "platform", ent.PlatformName,
-			"incoming_id", incomingID, "failure", decider.ClaseDeFallo(err))
-		return PedidoAceptado{}, fmt.Errorf("%w: %s no confirmó la aceptación", domain.ErrConflict, ent.PlatformName)
-	}
-
 	orderLines, err := s.store.QC(ctx).ListLinesOfIncomingOrders(ctx, []int64{incomingID})
 	if err != nil {
 		return PedidoAceptado{}, fmt.Errorf("leer los renglones: %w", err)
@@ -815,7 +952,12 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 		if err != nil {
 			return err
 		}
+		sinCaja, err := takenWithoutRegister(ctx, q, session)
+		if err != nil {
+			return err
+		}
 		ord, err := insertOrderWithReference(ctx, q, db.CreateOrderParams{
+			WithoutRegister:    sinCaja,
 			ClientUuid:         uuid.New(),
 			BusinessDate:       date,
 			ServiceType:        ent.ServiceType,
@@ -863,10 +1005,11 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 			metodo int16
 			monto  decimal.Decimal
 		}{{cashMethod, money.cash}, {payMethod, online}}
-		for i, p := range payments {
-			// Sin efectivo se registra el pago en línea siempre (aun en cero), como antes de DiDi; con
-			// efectivo, solo los montos positivos.
-			if !p.monto.IsPositive() && (i == 0 || money.cash.IsPositive()) {
+		for _, p := range payments {
+			// Solo montos positivos. Un pedido de $0 (un regalo, un 2x1) no tiene cobro que registrar:
+			// el pago en cero lo rechaza el check de order_payments, y el Aceptar respondía 500 para
+			// siempre (pruebas con Uber del 2026-12-10). Nace saldado igual.
+			if !p.monto.IsPositive() {
 				continue
 			}
 			if err := q.CreatePlatformOrderPayment(ctx, db.CreatePlatformOrderPaymentParams{
@@ -892,10 +1035,13 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 		created = PedidoAceptado{ID: ord.ID, Number: int(ord.DailyNumber), Reference: ord.Reference, PlatformRef: ent.ExternalOrderID}
 		// El autor es la plataforma, no la persona de la tableta: el pedido y su cobro los hizo el
 		// cliente en la aplicación.
-		for _, ev := range []domain.AuditEvent{
+		events := []domain.AuditEvent{
 			{Action: "order.created", After: map[string]any{"total": total, "platformRef": ent.ExternalOrderID, "acceptedBy": userID, "autoAccepted": automatic}},
-			{Action: "payment.charged", After: map[string]any{"methodId": payMethod, "amount": total, "reference": ent.ExternalOrderID, "cash": money.cash, "cashMethodId": cashMethod}},
-		} {
+		}
+		if total.IsPositive() {
+			events = append(events, domain.AuditEvent{Action: "payment.charged", After: map[string]any{"methodId": payMethod, "amount": total, "reference": ent.ExternalOrderID, "cash": money.cash, "cashMethodId": cashMethod}})
+		}
+		for _, ev := range events {
 			oid, branch := ord.ID, ord.BranchID
 			ev.ActorKind, ev.ActorLabel = domain.ActorPlatform, ent.PlatformName
 			if ev.ActorLabel == "" {
@@ -905,6 +1051,25 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 			if err := recordAudit(ctx, q, ev); err != nil {
 				return err
 			}
+		}
+		// LA PLATAFORMA SE ENTERA AL FINAL, DENTRO DE LA TRANSACCIÓN. Se le confirmaba
+		// antes de registrar: si el registro fallaba, allá quedaba aceptado, el cliente esperaba su
+		// comida y ninguna tableta lo tenía. Así, lo que el POS no pudo registrar nunca se confirma,
+		// y si la plataforma no confirma, la transacción se deshace entera.
+		//
+		// ponytail: la transacción queda abierta mientras la plataforma responde (acotado a
+		// decisionTimeout), con los renglones de existencias del pedido tomados. Si eso llega a
+		// frenar ventas de mostrador en hora pico, el camino es confirmar después del commit con una
+		// compensación (cancelar el pedido del POS si la plataforma no confirma).
+		decisionCtx, cancel := context.WithTimeout(ctx, decisionTimeout)
+		defer cancel()
+		if err := decider.AceptarPedido(decisionCtx, ent.ExternalStoreID, ent.ExternalOrderID, ""); err != nil {
+			// La plataforma NO confirmó: no queda nada. Aceptar aquí y no allá es la peor
+			// combinación posible — la cocina prepara y la plataforma cancela. Se registra la CLASE
+			// del fallo y nunca el mensaje crudo, que puede traer datos del cliente.
+			slog.WarnContext(ctx, "platform_decision_failed", "action", "accept", "platform", ent.PlatformName,
+				"incoming_id", incomingID, "failure", decider.ClaseDeFallo(err))
+			return fmt.Errorf("%w: %s no confirmó la aceptación", domain.ErrPlatformDidNotConfirm, ent.PlatformName)
 		}
 		return nil
 	})
@@ -949,10 +1114,13 @@ func incomingOrderMoney(ent db.GetIncomingOrderRow) (orderMoney, error) {
 // pedido que la plataforma ya canceló sola es mandar una decisión que no va a ningún lado.
 func (s *PedidosDePlataformaService) sigueDecidible(ent db.GetIncomingOrderRow) error {
 	if ent.State != db.PlatformOrderStatePendiente {
+		if ent.State == db.PlatformOrderStateCancelado {
+			return domain.ErrIncomingCancelledByPlatform
+		}
 		return fmt.Errorf("%w (está %s)", domain.ErrPedidoYaDecidido, ent.State)
 	}
 	if !domain.IsPending(string(ent.State), cuando(ent.DecideBefore), s.ahora()) {
-		return fmt.Errorf("%w (venció el plazo)", domain.ErrPedidoYaDecidido)
+		return domain.ErrIncomingExpired
 	}
 	return nil
 }
@@ -979,7 +1147,7 @@ func (s *PedidosDePlataformaService) Rechazar(ctx context.Context, entranteID, u
 	if err := decisor.RechazarPedido(ctx, ent.ExternalStoreID, ent.ExternalOrderID, razon.PlatformCode(), razon.Label()); err != nil {
 		slog.WarnContext(ctx, "platform_decision_failed", "action", "reject", "platform", ent.PlatformName,
 			"incoming_id", entranteID, "failure", decisor.ClaseDeFallo(err))
-		return fmt.Errorf("%w: %s no confirmó el rechazo", domain.ErrConflict, ent.PlatformName)
+		return fmt.Errorf("%w: %s no confirmó el rechazo", domain.ErrPlatformDidNotConfirm, ent.PlatformName)
 	}
 	motivoGuardado := string(razon)
 	filas, err := s.store.QC(ctx).DenyIncomingOrder(ctx, db.DenyIncomingOrderParams{
@@ -1045,6 +1213,68 @@ func ReclamarPedidosDePlataformaHuerfanos(ctx context.Context, q *db.Queries, se
 	return nil
 }
 
+// ReclaimOrphanOrders le da turno a todo lo que se tomó sin caja y le toca al turno que se abre: los
+// pedidos de plataforma con su regla de siempre (mismo día) y los de mostrador de la sucursal desde el
+// último cierre (spec 108). Va dentro de la transacción de la apertura.
+//
+// Los nombres se llevan en memoria: el índice único de nombres es por turno y los pedidos sin turno
+// no lo tenían encima, así que dos pueden traer el mismo (la API anterior, pasar productos o una
+// plataforma no toman el candado de nombres). El repetido cambia de número; la apertura solo truena si
+// un mismo nombre ya va en su vuelta 99.
+//
+// Se lista hasta que no quede ninguno: «Pasar» desde un pedido sin turno crea otro sin turno con el
+// primero bloqueado; reclamar el primero espera a que confirme, y solo una segunda lista ve el nuevo.
+func ReclaimOrphanOrders(ctx context.Context, q *db.Queries, sessionID int64, fecha pgtype.Date) error {
+	if err := ReclamarPedidosDePlataformaHuerfanos(ctx, q, sessionID, fecha); err != nil {
+		return err
+	}
+	used, err := folioNamesUsedInSession(ctx, q, sessionID)
+	if err != nil {
+		return err
+	}
+	for {
+		orphans, err := q.ListOrphanCounterOrders(ctx, sessionID)
+		if err != nil {
+			return fmt.Errorf("buscar pedidos de mostrador sin turno: %w", err)
+		}
+		if len(orphans) == 0 {
+			return nil
+		}
+		if used, err = claimCounterOrphans(ctx, q, sessionID, orphans, used); err != nil {
+			return err
+		}
+	}
+}
+
+// claimCounterOrphans le da turno a una tanda de pedidos de mostrador sin turno, renumerando el nombre
+// que ya esté en el turno. Devuelve los nombres usados con los de la tanda.
+func claimCounterOrphans(ctx context.Context, q *db.Queries, sessionID int64, orphans []db.ListOrphanCounterOrdersRow, used []string) ([]string, error) {
+	for _, o := range orphans {
+		if o.FolioName != nil {
+			name := *o.FolioName
+			if contiene(used, name) {
+				name = domain.SiguienteFolioLibre(domain.FolioAnimal(name), used)
+				if name == "" {
+					return nil, fmt.Errorf("%w: se acabaron los nombres del turno", domain.ErrConflict)
+				}
+				if err := q.RenameOrderFolio(ctx, db.RenameOrderFolioParams{FolioName: &name, ID: o.ID}); err != nil {
+					return nil, fmt.Errorf("renombrar el pedido %d: %w", o.ID, err)
+				}
+			}
+			used = append(used, name)
+		}
+		if err := q.ClaimPlatformOrder(ctx, db.ClaimPlatformOrderParams{ID: o.ID, RegisterSessionID: &sessionID}); err != nil {
+			return nil, fmt.Errorf("darle turno al pedido %d: %w", o.ID, err)
+		}
+		if err := q.ClaimPlatformOrderPayments(ctx, db.ClaimPlatformOrderPaymentsParams{
+			OrderID: o.ID, RegisterSessionID: &sessionID,
+		}); err != nil {
+			return nil, fmt.Errorf("darle turno al pago del pedido %d: %w", o.ID, err)
+		}
+	}
+	return used, nil
+}
+
 // plataformaDeLaConexion devuelve la plataforma y la sucursal de la tienda que recibió el pedido.
 func (s *PedidosDePlataformaService) plataformaDeLaConexion(ctx context.Context, conexion int64) (int16, int64, error) {
 	c, err := s.store.QC(ctx).GetPlatformConnection(ctx, conexion)
@@ -1061,58 +1291,146 @@ func (s *PedidosDePlataformaService) plataformaDeLaConexion(ctx context.Context,
 // (0077) con el nombre que mandó la plataforma: rechazar un pedido pagado por un hueco de nuestra
 // contabilidad interna no es defendible, y sin producto el renglón no sigue el camino de los demás.
 //
-// Las opciones van en la NOTA del renglón: `order_line_modifiers` exige una opción del catálogo y
-// la de la plataforma puede no tenerla. Así cocina lee lo que el cliente pidió.
+// LAS OPCIONES EMPAREJADAS VAN A `order_line_modifiers`, como en el mostrador: es lo que leen el
+// ticket, los reportes de opciones vendidas y la salud de inventario. Entran SIN PRECIO PROPIO
+// (`price_delta` 0) porque el precio del platillo que manda la plataforma ya las incluye: con su
+// precio del catálogo, cualquier recálculo del renglón las cobraría dos veces. Su costo sí es copia
+// del vigente, y el del renglón suma el del platillo y el de sus opciones.
+//
+// Lo que no tiene pareja se queda en la NOTA: `order_line_modifiers.modifier_option_id` exige una
+// opción del catálogo. El árbol completo sigue en `platform_incoming_order_lines`, así que pasarlo
+// después cuesta lo mismo que hoy (principio VIII).
 //
 // Y descuenta el almacén como el mostrador: el platillo emparejado y sus opciones emparejadas. El
 // genérico no lleva composición y no descuenta; una opción emparejada sobre él sí.
 func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph, pedido, generico, actor int64, renglones []db.ListLinesOfIncomingOrdersRow) error {
-	opciones := map[int64][]domain.PlatformLineOption{}
-	extras := map[int64][]domain.SaleOption{}
-	for _, r := range renglones {
-		if r.ParentLineID != nil {
-			opciones[*r.ParentLineID] = append(opciones[*r.ParentLineID], domain.PlatformLineOption{
-				Name: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
+	arbol := incomingLinesTree(renglones)
+	snap, err := loadPlatformLineSnapshots(ctx, q, renglones)
+	if err != nil {
+		return err
+	}
+	// En el orden de la consulta y no en el del mapa: el id de cada renglón es el orden en que la
+	// comanda los imprime.
+	for _, raiz := range renglones {
+		if raiz.ParentLineID != nil {
+			continue
+		}
+		platillos := arbol[raiz.IncomingOrderID]
+		delete(arbol, raiz.IncomingOrderID)
+		for _, r := range platillos {
+			producto := r.ProductID
+			if producto == nil {
+				producto = &generico
+			}
+			emparejadas, paraNota := domain.SplitPlatformOptions(opcionesDeNota(r.Options))
+			var nota *string
+			if n := domain.PlatformLineNote(paraNota, r.Instruction); n != "" {
+				nota = &n
+			}
+			costo := snap.productCost[*producto]
+			for _, o := range emparejadas {
+				op, ok := snap.options[o.OptionID]
+				if !ok {
+					// La FK del renglón entrante garantiza que existe; sin ella se guardaría una opción sin nombre.
+					return fmt.Errorf("la opción %d del pedido no está en el catálogo", o.OptionID)
+				}
+				costo = costo.Add(op.CurrentCost.Mul(decimal.NewFromInt(int64(o.Qty))))
+			}
+			lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{
+				OrderID:     pedido,
+				ProductID:   producto,
+				ProductName: r.ExternalName,
+				Quantity:    r.Quantity,
+				UnitPrice:   r.UnitPrice,
+				UnitCost:    domain.Round2(costo),
+				LineTotal:   r.Quantity.Mul(r.UnitPrice).Round(2),
+				Notes:       nota,
 			})
-			// ponytail: la cantidad de la opción se toma por unidad del platillo, como en el
-			// mostrador. Sin un pedido real de la plataforma con cantidad > 1 no está comprobado.
-			if r.ModifierOptionID != nil {
-				extras[*r.ParentLineID] = append(extras[*r.ParentLineID], domain.SaleOption{
-					OptionID: *r.ModifierOptionID, Qty: r.Quantity,
-				})
+			if err != nil {
+				return err
+			}
+			for _, o := range emparejadas {
+				op := snap.options[o.OptionID]
+				if err := q.CreateOrderLineModifier(ctx, db.CreateOrderLineModifierParams{
+					OrderLineID: lineID, ModifierOptionID: o.OptionID,
+					GroupTitle: op.GroupTitle, OptionName: op.Name, Quantity: o.Qty,
+					PriceDelta: decimal.Zero, UnitCost: op.CurrentCost,
+				}); err != nil {
+					return err
+				}
+			}
+			venta := domain.SaleLine{ProductID: *producto, Qty: r.Quantity, Options: extrasEmparejados(r.Options, decimal.NewFromInt(1))}
+			if err := descontarRenglon(ctx, q, graph, pedido, lineID, actor, venta); err != nil {
+				return err
 			}
 		}
 	}
+	return nil
+}
+
+// platformLineSnapshots es lo que el catálogo dice HOY de lo emparejado en un pedido: se copia en
+// sus renglones y deja de cambiar cuando cambie el catálogo.
+type platformLineSnapshots struct {
+	productCost map[int64]decimal.Decimal
+	options     map[int64]db.ListOptionSnapshotsForPlatformLinesRow
+}
+
+func loadPlatformLineSnapshots(ctx context.Context, q *db.Queries, renglones []db.ListLinesOfIncomingOrdersRow) (platformLineSnapshots, error) {
+	var productos, opciones []int64
 	for _, r := range renglones {
-		if r.ParentLineID != nil {
-			continue
+		if r.ProductID != nil {
+			productos = append(productos, *r.ProductID)
 		}
-		producto := r.ProductID
-		if producto == nil {
-			producto = &generico
-		}
-		var nota *string
-		if n := domain.PlatformLineNotes(opciones[r.ID]); n != "" {
-			nota = &n
-		}
-		lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{
-			OrderID:     pedido,
-			ProductID:   producto,
-			ProductName: r.ExternalName,
-			Quantity:    r.Quantity,
-			UnitPrice:   r.UnitPrice,
-			LineTotal:   r.Quantity.Mul(r.UnitPrice).Round(2),
-			Notes:       nota,
-		})
-		if err != nil {
-			return err
-		}
-		venta := domain.SaleLine{ProductID: *producto, Qty: r.Quantity, Options: extras[r.ID]}
-		if err := descontarRenglon(ctx, q, graph, pedido, lineID, actor, venta); err != nil {
-			return err
+		if r.ModifierOptionID != nil {
+			opciones = append(opciones, *r.ModifierOptionID)
 		}
 	}
-	return nil
+	out := platformLineSnapshots{productCost: map[int64]decimal.Decimal{}, options: map[int64]db.ListOptionSnapshotsForPlatformLinesRow{}}
+	costs, err := q.ListProductCostsForPlatformLines(ctx, productos)
+	if err != nil {
+		return out, fmt.Errorf("costo de los platillos: %w", err)
+	}
+	for _, c := range costs {
+		out.productCost[c.ID] = c.CurrentCost
+	}
+	opts, err := q.ListOptionSnapshotsForPlatformLines(ctx, opciones)
+	if err != nil {
+		return out, fmt.Errorf("opciones del catálogo: %w", err)
+	}
+	for _, o := range opts {
+		out.options[o.ID] = o
+	}
+	return out, nil
+}
+
+// opcionesDeNota pasa las opciones del árbol, con las anidadas y su pareja, al dominio.
+func opcionesDeNota(opts []RenglonPendiente) []domain.PlatformLineOption {
+	out := make([]domain.PlatformLineOption, 0, len(opts))
+	for _, o := range opts {
+		out = append(out, domain.PlatformLineOption{
+			Name: o.ExternalName, Quantity: o.Quantity, UnitPrice: o.UnitPrice,
+			Options: opcionesDeNota(o.Options), OptionID: o.modifierOptionID,
+		})
+	}
+	return out
+}
+
+// extrasEmparejados junta las opciones emparejadas con el catálogo, a cualquier profundidad, como
+// extras por unidad del platillo. La anidada se multiplica por la cantidad de su opción padre:
+// dos bubble teas chicos con perla son dos perlas por platillo.
+//
+// ponytail: la cantidad de la opción se toma por unidad del platillo, como en el mostrador. Sin un
+// pedido real de la plataforma con cantidad > 1 no está comprobado.
+func extrasEmparejados(opts []RenglonPendiente, factor decimal.Decimal) []domain.SaleOption {
+	var out []domain.SaleOption
+	for _, o := range opts {
+		qty := o.Quantity.Mul(factor)
+		if o.modifierOptionID != nil {
+			out = append(out, domain.SaleOption{OptionID: *o.modifierOptionID, Qty: qty})
+		}
+		out = append(out, extrasEmparejados(o.Options, qty)...)
+	}
+	return out
 }
 
 func ptrUUID(u uuid.UUID) *uuid.UUID { return &u }

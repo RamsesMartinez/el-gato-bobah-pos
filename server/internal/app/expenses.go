@@ -652,7 +652,13 @@ func paymentRegisterState(ctx context.Context, q *db.Queries, registerID int64) 
 		}
 		return nil, nil, err
 	}
-	reg := &domain.PaymentRegister{CountsCash: cr.CountsCash}
+	// Con el negocio cobrando sin abrir caja (spec 110) ninguna caja se cuenta: el efectivo sale fuera
+	// de corte sin preguntar y no queda pendiente de una apertura que no va a llegar.
+	off, err := q.GetChargeWithoutRegister(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	reg := &domain.PaymentRegister{CountsCash: domain.EffectiveCountsCash(cr.CountsCash, off)}
 	var open *int64
 	sess, err := q.GetOpenSessionByRegister(ctx, registerID)
 	switch {
@@ -883,6 +889,9 @@ func (s *BackofficeService) SetPaymentInCount(ctx context.Context, expenseID, pa
 		reg, open, err := paymentRegisterState(ctx, q, registerID)
 		if err != nil {
 			return err
+		}
+		if !reg.CountsCash {
+			return fmt.Errorf("%w: el negocio cobra sin abrir caja; ningún pago entra al arqueo", domain.ErrValidation)
 		}
 		if open != nil {
 			if _, err := q.LockOpenSessionForShare(ctx, *open); err != nil {

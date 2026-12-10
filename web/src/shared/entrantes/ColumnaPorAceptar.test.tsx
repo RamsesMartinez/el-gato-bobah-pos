@@ -37,7 +37,7 @@ const pedido = (id: number, extra: Partial<PedidoEntrante> = {}): PedidoEntrante
   source: 'platform', id, sourceName: 'Uber Eats', displayId: `F${id}`, customerName: `Cliente ${id}`, customerPhone: '',
   address: '', serviceType: 'domicilio', total: '312.00', placedAt: new Date().toISOString(),
   decideBefore: new Date(Date.now() + 8.5 * 60000).toISOString(),
-  lines: [linea('Taro grande', { quantity: '2', options: [linea('Perlas')] }), linea('Crepa de Nutella'), linea('Matcha mediano')],
+  lines: [linea('Taro grande', { quantity: '2', options: [linea('Perlas', { unitPrice: '0.00' })] }), linea('Crepa de Nutella'), linea('Matcha mediano')],
   ...extra,
 });
 
@@ -95,15 +95,29 @@ describe('ColumnaPorAceptar (M-PorAceptar, B2)', () => {
     expect(within(tarjeta('Cliente 2')).getByRole('button', { name: /1 producto · 1 no está en el menú/ })).toBeInTheDocument();
   });
 
-  // Hasta 3 renglones abiertos: con más, los botones se iban de los primeros 300 px a 1024×600.
-  it('abierto muestra hasta 3 renglones y «+N más»', async () => {
-    const muchos = ['A', 'B', 'C', 'D', 'E'].map((n) => linea(`Producto ${n}`));
+  // UN PEDIDO GRANDE NO SACA LOS BOTONES DE LA PANTALLA (caso 9: 9 renglones a 1024×600, Aceptar y
+  // Rechazar quedaban fuera de vista con el reloj corriendo). Los renglones van en una lista con su
+  // propio alto máximo y los botones quedan FUERA de ella, al pie de la tarjeta.
+  it('con muchos renglones todos están en una lista acotada y los botones quedan fuera de ella', () => {
+    const muchos = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((n) => linea(`Producto ${n}`));
     montar([pedido(1, { lines: muchos })]);
     const t = tarjeta('Cliente 1');
-    expect(within(t).getByText('Producto C')).toBeInTheDocument();
-    expect(within(t).queryByText('Producto D')).not.toBeInTheDocument();
-    await userEvent.click(within(t).getByRole('button', { name: '+2 más' }));
-    expect(within(t).getByText('Producto E')).toBeInTheDocument();
+    const lista = within(t).getByRole('list');
+    expect(within(lista).getByText('Producto I')).toBeInTheDocument();
+    expect(within(t).queryByRole('button', { name: /más/ })).not.toBeInTheDocument();
+    const estilo = getComputedStyle(lista);
+    expect(estilo.overflowY).toBe('auto');
+    expect(estilo.maxHeight).toMatch(/dvh/);
+    expect(lista).not.toContainElement(within(t).getByRole('button', { name: 'Aceptar' }));
+    expect(lista).not.toContainElement(within(t).getByRole('button', { name: 'Rechazar' }));
+  });
+
+  // LA INSTRUCCIÓN DEL CLIENTE SE VE ANTES DE ACEPTAR (caso 2: «sin popote» no llegaba a ninguna parte).
+  it('muestra la instrucción especial de un platillo y no la inventa en los demás', () => {
+    montar([pedido(1, { lines: [linea('Taro grande', { instruction: 'sin popote' }), linea('Agua natural')] })]);
+    const t = tarjeta('Cliente 1');
+    expect(within(t).getByText('Nota: sin popote')).toBeInTheDocument();
+    expect(within(t).getAllByText(/^Nota:/)).toHaveLength(1);
   });
 
   // ORIGEN SIN PLAZO (el pedido web): hace cuánto llegó, y sus datos de contacto.

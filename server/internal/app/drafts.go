@@ -279,7 +279,7 @@ func (s *DraftsService) createAccount(ctx context.Context, q *db.Queries, cmd Cr
 	if err != nil {
 		return uuid.UUID{}, false, err
 	}
-	nombre, esquema, err := bindDraftName(ctx, q, cmd.FolioName)
+	nombre, esquema, err := bindDraftName(ctx, q, cmd.FolioName, s.orders.today(ctx))
 	if err != nil {
 		return uuid.UUID{}, false, err
 	}
@@ -366,17 +366,17 @@ func (s *DraftsService) createNewOfOrder(ctx context.Context, q *db.Queries, cmd
 // bindDraftName saca el nombre de la bolsa para una cuenta que nace (research R-3).
 //
 // Es el MISMO predicado que la pantalla y que el pedido que se crea por otro camino
-// (domain.AvailableNames): lo usado en el turno abierto, si hay, más los nombres de las cuentas
+// (domain.AvailableNames): lo usado en el turno abierto (o en los pedidos sin turno, spec 108), más los nombres de las cuentas
 // vivas, leídos aquí, dentro de la transacción. Gana el propuesto por la pantalla si está libre.
 // Si otra tableta se lo lleva en el mismo instante, el único parcial de la tabla lo rechaza con
 // 23505 y Create reintenta todo con los vivos ya actualizados.
-func bindDraftName(ctx context.Context, q *db.Queries, propuesto string) (string, db.FolioScheme, error) {
-	var usados []string
-	if sess, err := q.GetOpenPrimarySession(ctx); err == nil {
-		if usados, err = folioNamesUsedInSession(ctx, q, sess.ID); err != nil {
-			return "", "", err
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+func bindDraftName(ctx context.Context, q *db.Queries, propuesto string, day pgtype.Date) (string, db.FolioScheme, error) {
+	sessionID, err := openPrimarySessionID(ctx, q)
+	if err != nil {
+		return "", "", err
+	}
+	usados, err := usedFolioNames(ctx, q, sessionID, day)
+	if err != nil {
 		return "", "", err
 	}
 	esquema, err := esquemaDeFolio(ctx, q)
@@ -1484,13 +1484,7 @@ func (s *DraftsService) sendAccount(ctx context.Context, d db.GetDraftRow, lines
 		DiscountSetBy: d.DiscountSetBy, PlatformRefSetBy: d.PlatformRefSetBy,
 		PlatformPortalTotal: d.PlatformPortalTotal, DiscountAbsorbedBy: d.DiscountAbsorbedBy,
 	}
-	sess, err := s.store.QC(ctx).GetOpenPrimarySession(ctx)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, false, domain.ErrNoOpenRegister
-		}
-		return nil, false, err
-	}
+	// Sin caja abierta la cuenta va a cocina igual y el pedido nace sin turno (spec 108).
 	plan, err := s.orders.prepareCreate(ctx, cmd)
 	if err != nil {
 		return nil, false, err
@@ -1522,7 +1516,7 @@ func (s *DraftsService) sendAccount(ctx context.Context, d db.GetDraftRow, lines
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		} else {
-			if orderID, err = s.orders.createInTx(ctx, q, plan, sess.ID); err != nil {
+			if orderID, err = s.orders.createInTx(ctx, q, plan); err != nil {
 				return err
 			}
 			created = true

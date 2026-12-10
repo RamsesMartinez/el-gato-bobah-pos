@@ -49,6 +49,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'stock.counted': 'Cerró un conteo',
   'settings.costing_method': 'Cambió el costeo del almacén',
   'settings.cash_close_opener_mode': 'Cambió qué hace el cierre si quien abrió no marcó su salida',
+  'settings.charge_without_register': 'Cambió «Cobrar sin abrir caja»',
   'waste.recorded': 'Se echó a perder',
   'waste.approved': 'Aprobó lo que se echó a perder',
   'waste.rejected': 'Rechazó lo que se echó a perder',
@@ -130,6 +131,7 @@ const FIELDS: Array<[string, string, boolean]> = [
   ['reason', 'Motivo', false],
   ['mode', 'Qué resta', false],
   ['openerClockOutMode', 'Si quien abrió no marcó su salida', false],
+  ['chargeWithoutRegister', 'Cobrar sin abrir caja', false],
 ];
 
 type ChangeData = Record<string, unknown> | null | undefined;
@@ -140,6 +142,7 @@ function formatValue(v: unknown, isMoney: boolean, key: string): string {
   if (v === null || v === undefined || v === '') return '—';
   if (key === 'mode') return MODE_LABELS[String(v)] ?? String(v);
   if (key === 'openerClockOutMode') return CLOSE_MODE_LABELS[String(v)] ?? String(v);
+  if (typeof v === 'boolean') return v ? 'Sí' : 'No';
   return isMoney ? money(String(v)) : String(v);
 }
 

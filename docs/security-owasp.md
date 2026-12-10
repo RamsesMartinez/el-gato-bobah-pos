@@ -164,7 +164,7 @@ negocio no es una comprobación en el código, y esa es toda la decisión:
 |-------|---------|---------------|------|
 | A01 | Las credenciales no se cruzan | `platform_operators` es otra tabla, **sin `company_id`**: el login del negocio consulta `users` y ahí no está. | `consola_separada_test.go` |
 | A01/A02 | Los tokens no se cruzan | **Dos secretos de firma**. Un token de la consola no valida en el negocio porque la firma no coincide, no porque alguien lo revise. `config.Validate` no arranca si `PLATFORM_JWT_SECRET` falta, es débil o **es igual a `JWT_SECRET`**. | `auth/plataforma_test.go`, `config_test.go` |
-| A01 | La consola no alcanza la operación | Rol `gatobobah_platform` con `select` **solo** sobre `companies` y `platform_operators`. Un endpoint que por descuido consultara `orders` falla con `42501`. **Nunca `BYPASSRLS`**; la consola ve todas las empresas por una política de RLS acotada a `select`. | `consola_sin_permisos_test.go`, `migracion_consola_test.go` |
+| A01 | La consola no alcanza la operación | Rol `gatobobah_platform` con `select` **solo** sobre `companies`, `platform_operators`, los dos agregados de medición (`usage_daily`, `usage_touches_daily`) y el registro de avisos (`platform_webhook_deliveries`, spec 106). La lista exacta la vigila `TestTheConsoleGrantsAreExactlyTheDocumentedOnes`. Un endpoint que por descuido consultara `orders` falla con `42501`. **Nunca `BYPASSRLS`**; la consola ve todas las empresas por una política de RLS acotada a `select`. | `consola_sin_permisos_test.go`, `migracion_consola_test.go` |
 | A05 | El rol correcto, comprobado al arrancar | `store.AssertPlatformGrants`: aborta si el rol es superusuario o si un `select` canario sobre `orders` **no** falla con `42501`. Cierra el `PLATFORM_DATABASE_URL` copiado de `DATABASE_URL`. | `migracion_consola_test.go` |
 | A07 | No se puede enumerar operadores | Usuario inexistente, contraseña equivocada y operador desactivado: misma respuesta y **misma latencia** (bcrypt de descarte, y el `is_active` se revisa DESPUÉS del hash). | `consola_separada_test.go` |
 | A01 | Desactivar corta el acceso ya | El middleware relee al operador en cada request; no se espera a que caduque el token. | `consola_separada_test.go` |
@@ -294,6 +294,33 @@ cortar YA, además se reinicia la API (`docker compose restart api` en la VM). L
 | El token nunca en logs; `api_token_rejected` con la razón solo en el log; un evento `mcp.tool_called` por llamada | Rastro completo sin regalar la credencial | `TestMCPLogsNeverContainTheToken`, `TestMCPExpenses` › «bitácora: la llamada y el gasto dicen que vino del agente…», `TestMCPReads` › «token de otra empresa no ve el gasto de A» (la bitácora guarda el 404 real) |
 | Crear un token pide la contraseña (no el PIN), con bloqueo por intentos y `rateLimitUser` | Un PIN visto en la tableta compartida no alcanza para llevarse una llave de 180 días | `TestIntegrationsTokensHTTP` |
 | Hook de pre-commit contra el patrón del token | Un token pegado en el repositorio público | `scripts/tests/sin-tokens-mcp-test.sh` |
+
+## El registro de avisos de plataformas (spec 106) — qué se guarda de una puerta pública
+
+Cada petición a `POST /api/v1/webhooks/{uber-eats|didi}` deja un renglón en
+`platform_webhook_deliveries`, aceptada o rechazada. Existe porque el 2026-12-09 un aviso auténtico de
+Uber se rechazó con 400 por su encabezado de ambiente, Uber no reintenta un 4xx, y no quedó nada de lo
+que llegó.
+
+| OWASP | Decisión | Qué la impone | Test |
+|---|---|---|---|
+| A01 | **La consola lee el cuerpo completo de todos los avisos, incluidos los datos del cliente final de DiDi** (nombre, dirección), de todas las empresas. Es acceso permitido al staff que opera el producto: decisión del dueño del 2026-12-09 | Política `platform_reads_every_delivery` (`for select to gatobobah_platform using (true)`) y `grant select` solo sobre esa tabla | `TestTheConsoleReadsEveryDeliveryAndWritesNone`, `TestTheConsoleGrantsAreExactlyTheDocumentedOnes` |
+| A01 | El POS no lee lo de otra empresa ni lo que no tiene empresa | `tenant_isolation` (`for select to gatobobah_app`, con `nullif`); un rechazado sin empresa tiene `company_id` nulo y `null = x` no es verdadero. El POS no tiene pantalla ni endpoint para esto | `TestWebhookDeliveriesAreIsolatedInTheThreeCases` |
+| A01 | Nadie altera la auditoría | Ningún rol de servicio tiene `update` ni `delete`; el POS solo inserta lo suyo o lo sin empresa | `TestTheAppRoleRecordsDeliveriesOnlyForItselfOrForNobody` |
+| A02 | La firma nunca se guarda | Solo `has_signature`: con la firma, quien lea la consola repetiría el aviso | `TestEveryWebhookIsRecorded` (busca cada firma en el renglón entero) |
+| A09 | Nada del cuerpo al journal ni al correo | El registro de peticiones nunca vuelca el cuerpo de un aviso, tampoco en 5xx ni en `debug` (antes de la 106 un aviso que fallaba escribía el nombre del cliente de DiDi en cada reintento); el error del insert se loguea con su SQLSTATE, nunca con el detalle de Postgres | `TestRequestLoggerNeverLogsWebhookBodies`, `TestEveryWebhookIsRecorded` |
+| A04 | Lo no autenticado va con topes | Lo que el límite por IP corta (429) no se guarda. Lo no autenticado: cuerpo de 8 KB, 30 cuerpos/min y 20 MB/día, 60 renglones/min y 5,000/día por proceso; una tienda conectada tiene presupuesto propio (20 renglones/min, 1,000/día por tienda, 20 MB/día de cuerpos). «Autenticado» es un hecho del servicio (la firma validó), no algo que se deduzca de la razón: un fallo antes de la firma también sale como «no se pudo procesar». El excedente se cuenta en `webhook_audit_dropped`. La llave del limitador agrupa IPv6 por /64; la bitácora sigue guardando la IP completa | `webhook_budget_test.go`, `TestRateLimitKeyGroupsIPv6By64`, `TestTheStoredIPv6IsTheFullAddress` |
+| A03 | Texto del atacante | `CleanText` quita `\0`, caracteres de control y de formato Unicode antes de guardar; la consola pinta el cuerpo como texto de React, nunca como HTML | `TestCleanText`, `Avisos.test.tsx` |
+| A09 | Qué correos salen | Solo lo que exige firma válida: rechazo por ambiente y ambiente desconocido. Un rechazo sin autenticar no manda correo (lo fabrica cualquiera y agotaría la cuota de la cuenta que también manda los restablecimientos de contraseña); queda en el registro y en `webhook_no_autenticado` | `TestOnlyAuthenticatedRejectionsSendEmail` |
+| A04 | Firma antes que ambiente | Un aviso sin firma válida recibe el mismo 401 diga lo que diga `X-Environment`. **La regla de ambiente no es un control de autenticación**: el encabezado no va firmado; protege de un mal enrutamiento. La barrera real contra un aviso de sandbox en producción es que la tienda de prueba no esté conectada en producción | `TestLaPuertaPublicaDelWebhook`, `TestProductionRejectsSandboxNoticesAndKeepsUnknownOnes` |
+
+**Conocido y sin cerrar (previo a la 106):** una tienda conectada cuesta un descifrado de su llave
+(Cloud KMS en producción) por cada aviso que la nombra, y una desconocida no; el 401 es el mismo pero la
+latencia distingue si la tienda es nuestra, y cada intento con un identificador público gasta cuota de
+KMS. Se cierra con la llave descifrada en caché por conexión, o igualando la rama sin candidatas.
+
+Los respaldos de producción llevan ahora dos copias de los cuerpos aceptados (ésta y
+`platform_webhook_events`). El respaldo anónimo trunca las dos.
 
 ## Checklist de lanzamiento en el VPS (operador)
 

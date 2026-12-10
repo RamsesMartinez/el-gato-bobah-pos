@@ -24,6 +24,13 @@ func (s *CashShiftService) OpenSession(ctx context.Context, registerID int64, cm
 	if err != nil {
 		return nil, err
 	}
+	// Con el negocio cobrando sin abrir caja (spec 110) ninguna caja abre turno, y se dice por qué.
+	// La transacción lo vuelve a revisar con candado.
+	if off, err := s.store.QC(ctx).GetChargeWithoutRegister(ctx); err != nil {
+		return nil, err
+	} else if off {
+		return nil, domain.ErrChargesWithoutRegister
+	}
 	// Antes que el conteo: a quien abre una caja que no se cuenta no se le pide motivo ni piezas.
 	// La transacción lo vuelve a revisar con la caja tomada.
 	if !reg.CountsCash {
@@ -93,6 +100,14 @@ func (s *CashShiftService) OpenSession(ctx context.Context, registerID int64, cm
 		}
 		if !cr.CountsCash {
 			return domain.ErrRegisterNotCounted
+		}
+		// El ajuste DESPUÉS de la caja y con candado compartido (spec 110): quien lo enciende lo toma
+		// `for update` antes de buscar cajas abiertas, así que o ya confirmó y aquí se ve, o espera a
+		// que este turno exista y entonces se niega a encenderse.
+		if off, err := q.LockChargeWithoutRegister(ctx); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		} else if off {
+			return domain.ErrChargesWithoutRegister
 		}
 		// LA HORA DE APERTURA (spec 048, R13), con la caja tomada: lo que se valida es lo que queda.
 		// Sin hora explicita, la apertura incluye sola los gastos sin corte desde el último cierre
@@ -177,7 +192,8 @@ func (s *CashShiftService) OpenSession(ctx context.Context, registerID int64, cm
 			//
 			// Va DENTRO de esta transacción a propósito: si la apertura se deshace, los pedidos tienen
 			// que quedar huérfanos otra vez y no colgando de un turno que no existe.
-			if err := ReclamarPedidosDePlataformaHuerfanos(ctx, q, abierta.ID,
+			// Y LOS DE MOSTRADOR TOMADOS CON LA CAJA CERRADA (spec 108), con la misma razón.
+			if err := ReclaimOrphanOrders(ctx, q, abierta.ID,
 				pgtype.Date{Time: s.businessDate(ctx), Valid: true}); err != nil {
 				return err
 			}
@@ -535,9 +551,13 @@ func (s *CashShiftService) SellingRegisterOpen(ctx context.Context) (bool, error
 // operación prefiere una fecha corrida a una caja parada, y convertir un descuido administrativo en
 // un cobro imposible es peor que el descuido.
 func (s *CashShiftService) EstadoDeCaja(ctx context.Context) (EstadoDeCajaView, error) {
+	off, err := s.store.QC(ctx).GetChargeWithoutRegister(ctx)
+	if err != nil {
+		return EstadoDeCajaView{}, err
+	}
 	sess, err := s.store.QC(ctx).GetOpenPrimarySession(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return EstadoDeCajaView{}, nil
+		return EstadoDeCajaView{ChargeWithoutRegister: off}, nil
 	}
 	if err != nil {
 		return EstadoDeCajaView{}, err

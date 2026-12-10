@@ -125,15 +125,17 @@ returning id;
 -- name: InsertIncomingOrderLine :one
 insert into platform_incoming_order_lines (
   incoming_order_id, parent_line_id, external_item_id, external_name,
-  quantity, unit_price, product_id, modifier_option_id
-) values ($1, $2, $3, $4, $5, $6, $7, $8)
+  quantity, unit_price, product_id, modifier_option_id, special_instructions
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 returning id;
 
 -- name: ListPendingIncomingOrders :many
 -- Lo que pinta el aviso de la tableta. Ordenado por urgencia: el más cerca de expirar primero, que
 -- es el único orden que le sirve a quien tiene que decidir.
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
-       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total
+       o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
+       -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
+       p.incoming_sound
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -149,7 +151,7 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
 -- Los renglones de varios pedidos de un golpe. Uno por pedido sería N+1 sobre la consulta que la
 -- tableta repite cada pocos segundos.
 select id, incoming_order_id, parent_line_id, external_item_id, external_name,
-       quantity, unit_price, product_id, modifier_option_id
+       quantity, unit_price, product_id, modifier_option_id, special_instructions
   from platform_incoming_order_lines
  where incoming_order_id = any(sqlc.arg(ids)::bigint[])
  order by incoming_order_id, parent_line_id nulls first, id;
@@ -164,7 +166,7 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
  where o.id = $1;
 
 -- name: GetIncomingOrderByExternalID :one
-select id, connection_id, state, order_id
+select id, connection_id, state, order_id, decided_by, coalesce(display_id, external_order_id)::text as display_id
   from platform_incoming_orders
  where connection_id = $1 and external_order_id = $2;
 
@@ -200,6 +202,8 @@ select o.id
  where o.register_session_id is null
    and o.delivery_platform_id is not null
    and o.business_date = $1
+   -- Spec 110: lo aceptado mientras el negocio cobraba sin abrir caja no entra a ningún corte.
+   and not o.without_register
    -- Solo los de la sucursal del turno (0076): el turno de una sucursal no se queda con los
    -- pedidos que llegaron a la tienda de otra.
    and o.branch_id = (select r.branch_id from register_sessions rs
@@ -292,3 +296,104 @@ insert into platform_incoming_orders (connection_id, external_order_id, service_
 values ($1, $2, 'domicilio', 'cancelado', now())
 on conflict (company_id, connection_id, external_order_id) do nothing
 returning id;
+
+-- name: ListPlatformOrdersNotDelivered :many
+-- Lo que entró de una plataforma y no se entregó, para «Pedidos › Cerrados»: rechazado, cancelado
+-- antes de decidir, vencido sin decidir y cancelado después de aceptado. Sin esto, el pedido que la
+-- plataforma canceló o dejó vencer desaparecía de la tableta sin rastro.
+--
+-- El VENCIDO no tiene estado propio: la plataforma no avisa cuando vence (medido con Uber el
+-- 2026-12-10), así que se deriva del plazo con la hora del servicio (@now), la misma con la que
+-- `domain.IsPending` decide si todavía se acepta. Guardarlo exigiría un proceso que lo marque.
+--
+-- La fila sin hora del pedido es la cancelación que llegó antes que su aviso (InsertCancelledIncomingOrder):
+-- no tiene nada que mostrar.
+select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display_id,
+       o.customer_name, o.total, o.placed_at, o.deny_reason,
+       (case
+          when o.state in ('pendiente', 'expirado') then 'expired'
+          when o.state = 'rechazado' then 'rejected'
+          when o.state = 'cancelado' then 'cancelled'
+          else 'cancelled_after_accept'
+        end)::text as outcome,
+       coalesce(ord.cancel_reason, '')::text as order_cancel_reason,
+       coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at)::timestamptz as closed_at
+  from platform_incoming_orders o
+  join platform_connections c on c.id = o.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+  left join orders ord on ord.id = o.order_id
+ where o.placed_at is not null
+   -- `expirado` existe en el enum y hoy nada lo escribe; si algo lo escribe, sigue saliendo aquí.
+   and (o.state in ('rechazado', 'cancelado', 'expirado')
+        or (o.state = 'pendiente' and o.decide_before <= @now::timestamptz)
+        or (o.state = 'aceptado' and ord.status = 'cancelada'))
+   and coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at) >= @since::timestamptz
+ order by closed_at desc, o.id desc
+ limit 200;
+
+-- name: ListOptionSnapshotsForPlatformLines :many
+-- Lo que se copia en las opciones del renglón al aceptar: nombre y grupo del catálogo y su costo
+-- vigente, como el mostrador.
+select mo.id, mo.name::text as name, mg.name::text as group_title, mo.current_cost
+  from modifier_options mo
+  join modifier_groups mg on mg.id = mo.group_id
+ where mo.id = any(sqlc.arg(ids)::bigint[]);
+
+-- name: ListProductCostsForPlatformLines :many
+-- El costo vigente de los platillos emparejados: el renglón de plataforma lo copia, como el mostrador.
+select id, current_cost from products where id = any(sqlc.arg(ids)::bigint[]);
+
+-- name: PlatformThatCollectedOrder :one
+-- La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
+-- sin fila si se capturó en el POS.
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+  from platform_incoming_orders i
+  join platform_connections c on c.id = i.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where i.order_id = sqlc.arg(order_id)::bigint
+ order by i.id
+ limit 1;
+
+-- name: ListOrphanCounterOrders :many
+-- Los pedidos de MOSTRADOR (no llegaron por la API de una plataforma) tomados sin turno en la sucursal
+-- del turno que se abre, desde el último cierre de su caja principal (sin cierre: las últimas 24 h).
+-- Spec 108. Sin filtro de día, a diferencia de ListOrphanPlatformOrders: un pedido de mostrador sin
+-- turno nunca se cobró (cobrar exige caja), así que no trae dinero de otro día.
+--
+-- EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN FolioNamesUsedWithoutShift, y se editan juntos (allá el porqué
+-- de los 5 minutos).
+select o.id, o.folio_name
+  from orders o
+ where o.register_session_id is null
+   and o.branch_id = (select r.branch_id from register_sessions rs
+                        join cash_registers r on r.id = rs.register_id
+                       where rs.id = sqlc.arg('session_id'))
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   -- Spec 110: lo tomado o cobrado mientras el negocio cobraba sin abrir caja no entra a ningún corte.
+   and not o.without_register
+   and o.opened_at > coalesce(
+     (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
+       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
+     now() - interval '24 hours')
+ order by o.opened_at;
+
+-- name: ClaimCounterOrder :execrows
+-- Le da al pedido de mostrador sin turno el turno en el que se cobra (spec 108): la red de lo que la
+-- apertura no alcanzó. Los de plataforma por API se quedan con su regla.
+update orders o
+   set register_session_id = sqlc.arg('session_id')
+ where o.id = sqlc.arg('id') and o.register_session_id is null
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   -- Spec 110: un pedido con algo cobrado sin abrir caja se queda fuera de todo corte; lo que se cobre
+   -- de él con caja entra al corte como dinero, sin traer la venta completa.
+   and not o.without_register;
+
+-- name: OrderNoticeCandidates :many
+-- Lo mismo que CandidatasDelAviso, pero por el pedido: un `delivery.state_changed` de Uber llega sin
+-- tienda y solo con el id del pedido (spec 111). Corre sin empresa fijada por la misma razón, contra
+-- una vista con dueño propio que no trae ninguna llave. Varias filas solo si el mismo id de pedido
+-- está en dos conexiones; quién se lo queda lo decide la firma, como con la tienda.
+select connection_id, company_id, is_active
+  from order_notice_candidates
+ where external_order_id = $1 and lower(platform_name) = lower(sqlc.arg(platform_name)::text)
+ order by connection_id;

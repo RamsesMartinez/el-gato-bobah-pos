@@ -89,3 +89,48 @@ func TestLaConsolaNoPuedeEscribirNadaDeUnCliente(t *testing.T) {
 		t.Fatal("el update rechazado sí escribió")
 	}
 }
+
+// LA LISTA EXACTA DE LO QUE LA CONSOLA PUEDE LEER, PREGUNTÁNDOLE AL CATÁLOGO (spec 106).
+//
+// Las pruebas de arriba nombran tablas a mano, y una tabla nueva con un `grant` de más no aparece en
+// ninguna lista. Este recorrido sí: cualquier privilegio de gatobobah_platform fuera de este
+// conjunto —una tabla más, un `insert`, un permiso de columna— lo pone en rojo. Ampliarlo es una
+// decisión que se escribe aquí y en docs/security-owasp.md.
+func TestTheConsoleGrantsAreExactlyTheDocumentedOnes(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	permitido := map[string]bool{
+		"companies SELECT": true, "platform_operators SELECT": true, "usage_daily SELECT": true,
+		"usage_touches_daily SELECT": true, "platform_webhook_deliveries SELECT": true,
+	}
+	rows, err := st.Pool.Query(ctx, `
+		select table_name || ' ' || privilege_type from information_schema.role_table_grants
+		 where grantee = 'gatobobah_platform' and table_schema = 'public'
+		union
+		select distinct table_name || ' ' || privilege_type || ' (columna)' from information_schema.column_privileges
+		 where grantee = 'gatobobah_platform' and table_schema = 'public'
+		   and (table_name || ' ' || privilege_type) not in (
+		       select table_name || ' ' || privilege_type from information_schema.role_table_grants
+		        where grantee = 'gatobobah_platform' and table_schema = 'public')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	visto := map[string]bool{}
+	for rows.Next() {
+		var g string
+		if err := rows.Scan(&g); err != nil {
+			t.Fatal(err)
+		}
+		visto[g] = true
+		if !permitido[g] {
+			t.Errorf("la consola tiene un permiso no documentado: %s", g)
+		}
+	}
+	for g := range permitido {
+		if !visto[g] {
+			t.Errorf("la consola perdió un permiso que necesita: %s", g)
+		}
+	}
+}

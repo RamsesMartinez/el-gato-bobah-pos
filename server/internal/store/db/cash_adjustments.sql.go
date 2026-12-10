@@ -37,6 +37,18 @@ func (q *Queries) GetCashTolerance(ctx context.Context) (decimal.Decimal, error)
 	return tolerance, err
 }
 
+const getChargeWithoutRegister = `-- name: GetChargeWithoutRegister :one
+select coalesce((select charge_without_register from business_settings), false)::boolean as enabled
+`
+
+// Si la empresa cobra sin abrir caja (spec 110). Sin fila de ajustes, como el default: no.
+func (q *Queries) GetChargeWithoutRegister(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, getChargeWithoutRegister)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
 const insertSessionAdjustment = `-- name: InsertSessionAdjustment :one
 insert into cash_session_adjustments (session_id, kind, before_amount, after_amount, reason, note, reverses_id, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -172,6 +184,32 @@ func (q *Queries) ListSessionAdjustments(ctx context.Context, sessionID int64) (
 	return items, nil
 }
 
+const lockChargeWithoutRegister = `-- name: LockChargeWithoutRegister :one
+select charge_without_register from business_settings for share
+`
+
+// El mismo ajuste con candado compartido, para las transacciones que deciden con él (cobro sin turno,
+// apertura, devolución): cambiarlo espera a que terminen, y ellas no ven uno a medio confirmar.
+func (q *Queries) LockChargeWithoutRegister(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, lockChargeWithoutRegister)
+	var charge_without_register bool
+	err := row.Scan(&charge_without_register)
+	return charge_without_register, err
+}
+
+const lockChargeWithoutRegisterForUpdate = `-- name: LockChargeWithoutRegisterForUpdate :one
+select charge_without_register from business_settings for update
+`
+
+// El candado del cambio: lo toma ANTES de mirar si hay cajas abiertas, así una apertura que corre a la
+// vez o confirmó antes (y aquí se ve) o espera y ve el ajuste encendido.
+func (q *Queries) LockChargeWithoutRegisterForUpdate(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, lockChargeWithoutRegisterForUpdate)
+	var charge_without_register bool
+	err := row.Scan(&charge_without_register)
+	return charge_without_register, err
+}
+
 const lockSessionForAdjustment = `-- name: LockSessionForAdjustment :one
 
 select id, status, float_left, register_id from register_sessions where id = $1 for update
@@ -227,6 +265,23 @@ type SetCashToleranceParams struct {
 
 func (q *Queries) SetCashTolerance(ctx context.Context, arg SetCashToleranceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setCashTolerance, arg.Tolerance, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setChargeWithoutRegister = `-- name: SetChargeWithoutRegister :execrows
+update business_settings set charge_without_register = $1, updated_at = now(), updated_by = $2
+`
+
+type SetChargeWithoutRegisterParams struct {
+	Enabled   bool   `json:"enabled"`
+	UpdatedBy *int64 `json:"updated_by"`
+}
+
+func (q *Queries) SetChargeWithoutRegister(ctx context.Context, arg SetChargeWithoutRegisterParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setChargeWithoutRegister, arg.Enabled, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

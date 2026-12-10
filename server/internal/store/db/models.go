@@ -411,6 +411,52 @@ func (ns NullPaymentKind) Value() (driver.Value, error) {
 	return string(ns.PaymentKind), nil
 }
 
+type PlatformDeliveryState string
+
+const (
+	PlatformDeliveryStateUnassigned PlatformDeliveryState = "unassigned"
+	PlatformDeliveryStateToPickup   PlatformDeliveryState = "to_pickup"
+	PlatformDeliveryStateAtPickup   PlatformDeliveryState = "at_pickup"
+	PlatformDeliveryStateToDropoff  PlatformDeliveryState = "to_dropoff"
+	PlatformDeliveryStateDelivered  PlatformDeliveryState = "delivered"
+	PlatformDeliveryStateFailed     PlatformDeliveryState = "failed"
+)
+
+func (e *PlatformDeliveryState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PlatformDeliveryState(s)
+	case string:
+		*e = PlatformDeliveryState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PlatformDeliveryState: %T", src)
+	}
+	return nil
+}
+
+type NullPlatformDeliveryState struct {
+	PlatformDeliveryState PlatformDeliveryState `json:"platform_delivery_state"`
+	Valid                 bool                  `json:"valid"` // Valid is true if PlatformDeliveryState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPlatformDeliveryState) Scan(value interface{}) error {
+	if value == nil {
+		ns.PlatformDeliveryState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PlatformDeliveryState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPlatformDeliveryState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PlatformDeliveryState), nil
+}
+
 type PlatformItemKind string
 
 const (
@@ -540,6 +586,51 @@ func (ns NullPlatformReadStatus) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.PlatformReadStatus), nil
+}
+
+type PlatformReadyState string
+
+const (
+	PlatformReadyStatePending     PlatformReadyState = "pending"
+	PlatformReadyStateSent        PlatformReadyState = "sent"
+	PlatformReadyStateFailed      PlatformReadyState = "failed"
+	PlatformReadyStateUnsupported PlatformReadyState = "unsupported"
+	PlatformReadyStateCancelled   PlatformReadyState = "cancelled"
+)
+
+func (e *PlatformReadyState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PlatformReadyState(s)
+	case string:
+		*e = PlatformReadyState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PlatformReadyState: %T", src)
+	}
+	return nil
+}
+
+type NullPlatformReadyState struct {
+	PlatformReadyState PlatformReadyState `json:"platform_ready_state"`
+	Valid              bool               `json:"valid"` // Valid is true if PlatformReadyState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPlatformReadyState) Scan(value interface{}) error {
+	if value == nil {
+		ns.PlatformReadyState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PlatformReadyState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPlatformReadyState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PlatformReadyState), nil
 }
 
 type ProductType string
@@ -978,6 +1069,10 @@ type BusinessSetting struct {
 	ExpectedWastePct          *decimal.Decimal   `json:"expected_waste_pct"`
 	ExpectedWasteDeducts      bool               `json:"expected_waste_deducts"`
 	CloseOpenerClockOutMode   string             `json:"close_opener_clock_out_mode"`
+	ChargeWithoutRegister     bool               `json:"charge_without_register"`
+	IncomingSound             string             `json:"incoming_sound"`
+	IncomingSoundEveryS       int16              `json:"incoming_sound_every_s"`
+	IncomingSoundVolume       int16              `json:"incoming_sound_volume"`
 }
 
 type CandidatasDelAviso struct {
@@ -1146,6 +1241,7 @@ type DeliveryPlatform struct {
 	Name           string          `json:"name"`
 	IsActive       bool            `json:"is_active"`
 	PriceMarkupPct decimal.Decimal `json:"price_markup_pct"`
+	IncomingSound  *string         `json:"incoming_sound"`
 }
 
 type Expense struct {
@@ -1512,6 +1608,7 @@ type Order struct {
 	PlatformPortalTotal    *decimal.Decimal   `json:"platform_portal_total"`
 	DiscountAbsorbedBy     *string            `json:"discount_absorbed_by"`
 	Reference              *string            `json:"reference"`
+	WithoutRegister        bool               `json:"without_register"`
 }
 
 type OrderCounter struct {
@@ -1634,6 +1731,14 @@ type OrderLineMoveBatch struct {
 	MovedAt     time.Time `json:"moved_at"`
 }
 
+type OrderNoticeCandidate struct {
+	ConnectionID    int64  `json:"connection_id"`
+	CompanyID       int64  `json:"company_id"`
+	IsActive        bool   `json:"is_active"`
+	PlatformName    string `json:"platform_name"`
+	ExternalOrderID string `json:"external_order_id"`
+}
+
 type OrderPayment struct {
 	ID                  int64              `json:"id"`
 	OrderID             int64              `json:"order_id"`
@@ -1676,7 +1781,7 @@ type OrderPaymentVoid struct {
 	Amount            decimal.Decimal `json:"amount"`
 	TipAmount         decimal.Decimal `json:"tip_amount"`
 	Reference         *string         `json:"reference"`
-	RegisterSessionID int64           `json:"register_session_id"`
+	RegisterSessionID *int64          `json:"register_session_id"`
 	ReceivedBy        *int64          `json:"received_by"`
 	PaidAt            time.Time       `json:"paid_at"`
 	ClientUuid        *uuid.UUID      `json:"client_uuid"`
@@ -1704,6 +1809,7 @@ type OrderRefund struct {
 	TipAmount            decimal.Decimal `json:"tip_amount"`
 	CardRefundFolio      *string         `json:"card_refund_folio"`
 	CardRefundCapturedBy *int64          `json:"card_refund_captured_by"`
+	WithoutRegister      bool            `json:"without_register"`
 }
 
 type OrdersBusinessDateFix struct {
@@ -1763,36 +1869,50 @@ type PlatformCredential struct {
 }
 
 type PlatformIncomingOrder struct {
-	ID              int64              `json:"id"`
-	ConnectionID    int64              `json:"connection_id"`
-	ExternalOrderID string             `json:"external_order_id"`
-	DisplayID       *string            `json:"display_id"`
-	PlacedAt        pgtype.Timestamptz `json:"placed_at"`
-	DecideBefore    pgtype.Timestamptz `json:"decide_before"`
-	Total           *decimal.Decimal   `json:"total"`
-	State           PlatformOrderState `json:"state"`
-	SettledAt       pgtype.Timestamptz `json:"settled_at"`
-	DecidedBy       *int64             `json:"decided_by"`
-	DenyReason      *string            `json:"deny_reason"`
-	OrderID         *int64             `json:"order_id"`
-	ServiceType     ServiceType        `json:"service_type"`
-	CustomerName    *string            `json:"customer_name"`
-	RawDetail       *string            `json:"raw_detail"`
-	CreatedAt       time.Time          `json:"created_at"`
-	CompanyID       int64              `json:"company_id"`
+	ID                  int64                  `json:"id"`
+	ConnectionID        int64                  `json:"connection_id"`
+	ExternalOrderID     string                 `json:"external_order_id"`
+	DisplayID           *string                `json:"display_id"`
+	PlacedAt            pgtype.Timestamptz     `json:"placed_at"`
+	DecideBefore        pgtype.Timestamptz     `json:"decide_before"`
+	Total               *decimal.Decimal       `json:"total"`
+	State               PlatformOrderState     `json:"state"`
+	SettledAt           pgtype.Timestamptz     `json:"settled_at"`
+	DecidedBy           *int64                 `json:"decided_by"`
+	DenyReason          *string                `json:"deny_reason"`
+	OrderID             *int64                 `json:"order_id"`
+	ServiceType         ServiceType            `json:"service_type"`
+	CustomerName        *string                `json:"customer_name"`
+	RawDetail           *string                `json:"raw_detail"`
+	CreatedAt           time.Time              `json:"created_at"`
+	CompanyID           int64                  `json:"company_id"`
+	ReadyState          *PlatformReadyState    `json:"ready_state"`
+	ReadyRequestedAt    pgtype.Timestamptz     `json:"ready_requested_at"`
+	ReadySentAt         pgtype.Timestamptz     `json:"ready_sent_at"`
+	ReadyAttempts       int16                  `json:"ready_attempts"`
+	ReadyNextAt         pgtype.Timestamptz     `json:"ready_next_at"`
+	DeliveryState       *PlatformDeliveryState `json:"delivery_state"`
+	DeliveryStateAt     pgtype.Timestamptz     `json:"delivery_state_at"`
+	CourierName         *string                `json:"courier_name"`
+	CourierVehicle      *string                `json:"courier_vehicle"`
+	PickupEta           pgtype.Timestamptz     `json:"pickup_eta"`
+	PlatformCancelledAt pgtype.Timestamptz     `json:"platform_cancelled_at"`
+	TrackedAt           pgtype.Timestamptz     `json:"tracked_at"`
+	TrackingEndedAt     pgtype.Timestamptz     `json:"tracking_ended_at"`
 }
 
 type PlatformIncomingOrderLine struct {
-	ID               int64           `json:"id"`
-	IncomingOrderID  int64           `json:"incoming_order_id"`
-	ParentLineID     *int64          `json:"parent_line_id"`
-	ExternalItemID   string          `json:"external_item_id"`
-	ExternalName     string          `json:"external_name"`
-	Quantity         decimal.Decimal `json:"quantity"`
-	UnitPrice        decimal.Decimal `json:"unit_price"`
-	ProductID        *int64          `json:"product_id"`
-	CompanyID        int64           `json:"company_id"`
-	ModifierOptionID *int64          `json:"modifier_option_id"`
+	ID                  int64           `json:"id"`
+	IncomingOrderID     int64           `json:"incoming_order_id"`
+	ParentLineID        *int64          `json:"parent_line_id"`
+	ExternalItemID      string          `json:"external_item_id"`
+	ExternalName        string          `json:"external_name"`
+	Quantity            decimal.Decimal `json:"quantity"`
+	UnitPrice           decimal.Decimal `json:"unit_price"`
+	ProductID           *int64          `json:"product_id"`
+	CompanyID           int64           `json:"company_id"`
+	ModifierOptionID    *int64          `json:"modifier_option_id"`
+	SpecialInstructions *string         `json:"special_instructions"`
 }
 
 type PlatformItemExclusion struct {
@@ -1876,6 +1996,49 @@ type PlatformSettlement struct {
 	CapturedAt       time.Time        `json:"captured_at"`
 	UpdatedAt        time.Time        `json:"updated_at"`
 	CompanyID        int64            `json:"company_id"`
+}
+
+type PlatformStoreOptionPrice struct {
+	ConnectionID     int64           `json:"connection_id"`
+	ModifierOptionID int64           `json:"modifier_option_id"`
+	PriceDelta       decimal.Decimal `json:"price_delta"`
+	SyncedAt         time.Time       `json:"synced_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	CompanyID        int64           `json:"company_id"`
+}
+
+type PlatformStoreProductPrice struct {
+	ConnectionID int64           `json:"connection_id"`
+	ProductID    int64           `json:"product_id"`
+	Price        decimal.Decimal `json:"price"`
+	SyncedAt     time.Time       `json:"synced_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+	CompanyID    int64           `json:"company_id"`
+}
+
+type PlatformWebhookDelivery struct {
+	ID                 int64     `json:"id"`
+	ReceivedAt         time.Time `json:"received_at"`
+	Platform           string    `json:"platform"`
+	EventType          *string   `json:"event_type"`
+	ExternalStoreID    *string   `json:"external_store_id"`
+	CompanyID          *int64    `json:"company_id"`
+	BranchID           *int64    `json:"branch_id"`
+	BranchName         *string   `json:"branch_name"`
+	ConnectionID       *int64    `json:"connection_id"`
+	Outcome            string    `json:"outcome"`
+	Reason             *string   `json:"reason"`
+	FailureKind        *string   `json:"failure_kind"`
+	StatusCode         int16     `json:"status_code"`
+	EnvironmentHeader  *string   `json:"environment_header"`
+	EnvironmentUnknown bool      `json:"environment_unknown"`
+	ContentType        *string   `json:"content_type"`
+	UserAgent          *string   `json:"user_agent"`
+	HasSignature       bool      `json:"has_signature"`
+	BodyBytes          int32     `json:"body_bytes"`
+	BodyTruncated      bool      `json:"body_truncated"`
+	BodyOmitted        bool      `json:"body_omitted"`
+	Body               []byte    `json:"body"`
 }
 
 type PlatformWebhookEvent struct {

@@ -23,6 +23,10 @@ const DiDiConfirmWindow = 4*time.Minute + 30*time.Second
 // orderCancel no trae el motivo detallado.
 const DiDiCancelledReason = "Cancelado en DiDi"
 
+// UberCancelledReason es el motivo con el que queda cancelado un pedido aceptado que Uber Eats
+// canceló después (el cliente, el repartidor o la plataforma).
+const UberCancelledReason = "Cancelado en Uber Eats"
+
 // DiDiWebhook es lo que la puerta pública entrega: los bytes crudos y sus cabeceras.
 type DiDiWebhook struct {
 	Raw         []byte
@@ -40,6 +44,17 @@ type DiDiWebhookResult struct {
 	Changed bool
 	// CancelledOrderID: el id del pedido del POS que se canceló, si había.
 	CancelledOrderID int64
+	// CancelledOrder: lo mismo, con lo que la tableta pinta en el aviso.
+	CancelledOrder CancelledPlatformOrder
+
+	// Para el registro de avisos (spec 106); vienen llenos también cuando hay error.
+	ConnectionID  int64
+	EventType     string
+	StoreID       string
+	KnownStore    bool
+	Authenticated bool
+	Duplicate     bool
+	FailureKind   string
 }
 
 // WithOrderCanceller conecta la cancelación de pedidos del POS (OrdersService.CancelarConDevolucion).
@@ -55,16 +70,21 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	if err != nil {
 		return DiDiWebhookResult{}, err
 	}
-	connID, company, err := s.resolverTienda(ctx, domain.DiDiPlatformName, notice.AppShopID, func(l domain.LlavesDeFirma) bool {
+	out := DiDiWebhookResult{EventType: notice.Type, StoreID: notice.AppShopID}
+	if !domain.ValidExternalStoreID(notice.AppShopID) {
+		return out, fmt.Errorf("%w: el aviso no trae una tienda válida", domain.ErrValidation)
+	}
+	connID, company, known, err := s.resolverTienda(ctx, domain.DiDiPlatformName, notice.AppShopID, func(l domain.LlavesDeFirma) bool {
 		return l.VerifyDiDi(in.Raw, in.Signature)
 	})
+	out.KnownStore = known
 	if err != nil {
-		return DiDiWebhookResult{}, err
+		return out, err
 	}
 
 	ctx, release, err := s.store.AcquireTenant(ctx, company)
 	if err != nil {
-		return DiDiWebhookResult{}, fmt.Errorf("tomar la conexión de la empresa: %w", err)
+		return out, fmt.Errorf("tomar la conexión de la empresa: %w", err)
 	}
 	defer release()
 
@@ -73,22 +93,24 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	cred, err := s.store.QC(ctx).GetPlatformCredentialByName(ctx, domain.DiDiPlatformName)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		// La base, no un ataque: se reintenta.
-		return DiDiWebhookResult{}, fmt.Errorf("leer las credenciales de DiDi: %w", err)
+		return out, fmt.Errorf("leer las credenciales de DiDi: %w", err)
 	}
 	if err != nil || cred.ClientID != notice.AppID {
 		logging.SecurityEvent(ctx, "webhook_app_ajena", "platform", domain.DiDiPlatformName)
-		return DiDiWebhookResult{}, domain.ErrFirmaInvalida
+		return out, domain.ErrFirmaInvalida
 	}
+	// La empresa se anota hasta aquí: un aviso con la app de otra empresa no es de ésta.
+	out.CompanyID, out.ConnectionID, out.Authenticated = company, connID, true
 
 	eventID, duplicate, err := s.recordWebhookEvent(ctx, notice.EventKey(), notice.Type, connID, in.Raw)
 	if err != nil {
-		return DiDiWebhookResult{}, err
+		return out, err
 	}
 	if duplicate {
-		return DiDiWebhookResult{CompanyID: company}, nil
+		out.Duplicate = true
+		return out, nil
 	}
 
-	out := DiDiWebhookResult{CompanyID: company}
 	outcome := "procesado"
 	var failKind domain.ClaseDeFallo
 	switch notice.Type {
@@ -96,7 +118,12 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 		out.IncomingID, failKind, err = s.saveDiDiOrder(ctx, connID, notice)
 		out.Changed = out.IncomingID > 0
 	case domain.DiDiOrderCancel:
-		out.Changed, out.CancelledOrderID, failKind, err = s.cancelDiDiOrder(ctx, connID, notice.OrderID)
+		var cancelled CancelledPlatformOrder
+		out.Changed, cancelled, failKind, err = s.cancelPlatformOrder(ctx, connID, domain.DiDiPlatformName, notice.OrderID, DiDiCancelledReason)
+		out.CancelledOrder = cancelled
+		if !cancelled.NotApplied {
+			out.CancelledOrderID = cancelled.ID
+		}
 	default:
 		// Solicitudes de cancelación o reembolso, pedido terminado, reparto y lo que DiDi agregue:
 		// se guardan crudas y se confirman. No confirmarlas haría que DiDi las reintente.
@@ -105,14 +132,15 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 	var failure *string
 	if err != nil {
 		outcome, failure = "fallido", ptr(string(failKind))
+		out.FailureKind = string(failKind)
 	}
 	if e := s.store.QC(ctx).MarkWebhookEventDone(ctx, db.MarkWebhookEventDoneParams{
 		ID: eventID, Outcome: &outcome, FailureKind: failure,
 	}); e != nil {
-		return DiDiWebhookResult{}, fmt.Errorf("cerrar el aviso: %w", e)
+		return out, fmt.Errorf("cerrar el aviso: %w", e)
 	}
 	if err != nil {
-		return DiDiWebhookResult{}, err
+		return out, err
 	}
 	return out, nil
 }
@@ -154,56 +182,79 @@ func (s *PedidosDePlataformaService) saveDiDiOrder(ctx context.Context, connID i
 	return id, "", nil
 }
 
-// cancelDiDiOrder aplica la cancelación de DiDi:
+// cancelPlatformOrder aplica la cancelación que avisó una plataforma (DiDi y Uber, la misma regla):
 //   - pendiente → cancelado (deja de sonar en las tabletas);
-//   - desconocido → fila cancelada sin datos, para que su orderNew tardío no se confirme;
-//   - aceptado → se cancela el pedido del POS con devolución por método. Si el POS no lo deja
-//     (entregado, entregas parciales, efectivo sin caja abierta), se queda como está y el log lo dice:
-//     reintentar no lo arregla.
-func (s *PedidosDePlataformaService) cancelDiDiOrder(ctx context.Context, connID int64, orderRef string) (changed bool, order int64, _ domain.ClaseDeFallo, _ error) {
+//   - desconocido → fila cancelada sin datos, para que su aviso de pedido tardío no se confirme;
+//   - aceptado → se cancela el pedido del POS con devolución por método: deja de ser venta y sale
+//     del tablero. Si el POS no lo deja (entregado, entregas parciales, efectivo sin caja abierta),
+//     se queda como está y el log lo dice: reintentar no lo arregla.
+//
+// Con Uber el aceptado se quedaba «En preparación» y se cobraba al entregarlo aunque el cliente ya
+// lo había cancelado (pruebas contra el sandbox, 2026-12-10).
+func (s *PedidosDePlataformaService) cancelPlatformOrder(ctx context.Context, connID int64, platform, orderRef, reason string) (changed bool, cancelled CancelledPlatformOrder, _ domain.ClaseDeFallo, _ error) {
 	if orderRef == "" {
-		return false, 0, "", nil
+		return false, CancelledPlatformOrder{}, "", nil
 	}
 	q := s.store.QC(ctx)
 	n, err := q.CancelIncomingOrder(ctx, db.CancelIncomingOrderParams{ConnectionID: connID, ExternalOrderID: orderRef})
 	if err != nil {
-		return false, 0, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido entrante: %w", err)
+		return false, CancelledPlatformOrder{}, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido entrante: %w", err)
 	}
 	if n > 0 {
-		return true, 0, "", nil
+		return true, CancelledPlatformOrder{}, "", nil
 	}
 	ent, err := q.GetIncomingOrderByExternalID(ctx, db.GetIncomingOrderByExternalIDParams{ConnectionID: connID, ExternalOrderID: orderRef})
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, err := q.InsertCancelledIncomingOrder(ctx, db.InsertCancelledIncomingOrderParams{ConnectionID: connID, ExternalOrderID: orderRef}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return false, 0, domain.FalloRespuestaInvalida, fmt.Errorf("registrar la cancelación adelantada: %w", err)
+			return false, CancelledPlatformOrder{}, domain.FalloRespuestaInvalida, fmt.Errorf("registrar la cancelación adelantada: %w", err)
 		}
-		return false, 0, "", nil
+		return false, CancelledPlatformOrder{}, "", nil
 	}
 	if err != nil {
-		return false, 0, domain.FalloRespuestaInvalida, fmt.Errorf("leer el pedido entrante: %w", err)
+		return false, CancelledPlatformOrder{}, domain.FalloRespuestaInvalida, fmt.Errorf("leer el pedido entrante: %w", err)
 	}
 	if ent.State != db.PlatformOrderStateAceptado || ent.OrderID == nil {
-		return false, 0, "", nil
+		return false, CancelledPlatformOrder{}, "", nil
 	}
 	if s.cancelOrder == nil {
-		return false, 0, domain.FalloMapeoImposible, errors.New("sin cancelación de pedidos conectada")
+		return false, CancelledPlatformOrder{}, domain.FalloMapeoImposible, errors.New("sin cancelación de pedidos conectada")
 	}
-	actor, err := s.configuredActor(ctx, domain.DiDiPlatformName)
-	if err != nil {
-		return false, 0, domain.FalloSinCredenciales, err
+	// Responde por la cancelación quien aceptó el pedido; el aceptado solo (DiDi) lo decidió quien
+	// capturó las credenciales, que es el mismo actor.
+	var actor int64
+	if ent.DecidedBy != nil {
+		actor = *ent.DecidedBy
+	} else if actor, err = s.configuredActor(ctx, platform); err != nil {
+		return false, CancelledPlatformOrder{}, domain.FalloSinCredenciales, err
 	}
-	err = s.cancelOrder(ctx, CancelacionCmd{OrderID: *ent.OrderID, Motivo: DiDiCancelledReason, ActorID: actor, Devolver: true})
+	err = s.cancelOrder(ctx, CancelacionCmd{OrderID: *ent.OrderID, Motivo: reason, ActorID: actor, Devolver: true, Platform: platform})
 	switch {
 	case err == nil:
-		return true, *ent.OrderID, "", nil
+		return true, CancelledPlatformOrder{ID: *ent.OrderID, Platform: platform, DisplayID: ent.DisplayID}, "", nil
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrValidation):
 		// Determinista: entregado, con entregas, efectivo sin caja, ya cancelado. Reintentar no lo
 		// cambia; queda en el log para quien administra.
-		slog.WarnContext(ctx, "didi_cancel_not_applied", "order_id", *ent.OrderID, "reason", err.Error())
-		return false, 0, "", nil
+		// Ya cancelado (un reintento del mismo aviso, o alguien lo canceló a mano): nada que avisar.
+		if o, gerr := q.GetOrder(ctx, *ent.OrderID); gerr == nil && o.Status == db.OrderStatusCancelada {
+			return false, CancelledPlatformOrder{}, "", nil
+		}
+		// Queda el log y la tableta avisa que hay que cancelarlo a mano: sin el aviso, el pedido
+		// seguiría en cocina y se cobraría al entregarlo, que es justo lo que esto viene a evitar.
+		slog.WarnContext(ctx, "platform_cancel_not_applied", "platform", platform, "order_id", *ent.OrderID, "reason", err.Error())
+		return false, CancelledPlatformOrder{ID: *ent.OrderID, Platform: platform, DisplayID: ent.DisplayID, NotApplied: true}, "", nil
 	default:
-		return false, 0, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido del POS: %w", err)
+		return false, CancelledPlatformOrder{}, domain.FalloRespuestaInvalida, fmt.Errorf("cancelar el pedido del POS: %w", err)
 	}
+}
+
+// CancelledPlatformOrder es el pedido del POS que se canceló porque la plataforma canceló un
+// aceptado: lo que la tableta necesita para avisarle a quien opera cuál dejar de preparar.
+type CancelledPlatformOrder struct {
+	ID        int64
+	Platform  string
+	DisplayID string
+	// NotApplied: el POS no lo pudo cancelar solo (entregado, con entregas): alguien tiene que verlo.
+	NotApplied bool
 }
 
 // configuredActor es quien capturó las credenciales de la plataforma: responde por lo que se

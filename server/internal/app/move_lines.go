@@ -236,7 +236,7 @@ func canGiveLines(o db.GetOrderForMoveRow) error {
 	switch {
 	case o.DeliveryPlatformID != nil:
 		return domain.ErrPlatformOrderNotSplittable
-	case o.SessionStatus != string(db.SessionStatusAbierta):
+	case !domain.OrderShiftLive(o.RegisterSessionID != nil, o.SessionStatus, string(o.Status)):
 		return domain.ErrOrderFromClosedShiftToMove
 	case !domain.OrderNotVoided(string(o.Status)):
 		return fmt.Errorf("%w: Ese pedido ya se cerró", domain.ErrConflict)
@@ -255,13 +255,21 @@ func canReceiveLines(from, to db.GetOrderForMoveRow, toPaid decimal.Decimal) err
 		return domain.ErrPlatformOrderNotSplittable
 	case domain.CanReceiveLines(domain.OrderForAdd{Status: string(to.Status), Paid: toPaid, Total: to.Total}) != nil:
 		return domain.ErrMoveTargetClosed
-	case to.RegisterSessionID == nil || from.RegisterSessionID == nil || *to.RegisterSessionID != *from.RegisterSessionID ||
-		!to.BusinessDate.Time.Equal(from.BusinessDate.Time):
+	// Dos pedidos sin turno (spec 108) son del mismo «turno»: los dos entran al que se abra.
+	case !sameShift(to.RegisterSessionID, from.RegisterSessionID) || !to.BusinessDate.Time.Equal(from.BusinessDate.Time):
 		return domain.ErrMoveTargetOtherShift
 	case to.DiscountTotal.IsPositive():
 		return domain.ErrMoveWithDiscount
 	}
 	return nil
+}
+
+// sameShift dice si dos pedidos son del mismo turno, contando como uno a los que aún no tienen.
+func sameShift(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // movePlan son las piezas a pasar ya validadas, y si con ellas el origen se queda sin productos.
@@ -357,7 +365,7 @@ func moveOne(ctx context.Context, q *db.Queries, p movePiece, fromID, toID int64
 // newOrderLike abre el pedido destino con el turno, el día, el servicio, la sucursal y quien abrió
 // el origen, con su propia referencia (spec 104). La llave del lote es la del pedido: un reenvío no abre otro.
 func newOrderLike(ctx context.Context, q *db.Queries, from db.GetOrderForMoveRow, key uuid.UUID) (int64, error) {
-	name, err := resolverFolio(ctx, q, CreateOrderCmd{}, *from.RegisterSessionID)
+	name, err := resolverFolio(ctx, q, CreateOrderCmd{}, from.RegisterSessionID, from.BusinessDate)
 	if err != nil {
 		return 0, err
 	}
@@ -368,6 +376,8 @@ func newOrderLike(ctx context.Context, q *db.Queries, from db.GetOrderForMoveRow
 		Subtotal: decimal.Zero, Total: decimal.Zero, DeliveryFee: decimal.Zero,
 		FolioName: strPtr(name), Status: db.OrderStatusAbierta,
 		DiscountTotal: decimal.Zero, DiscountSetBy: from.OpenedBy, BranchID: &branch,
+		// Lo que sale de un pedido «sin caja» (spec 110) tampoco entra a un corte.
+		WithoutRegister: from.WithoutRegister,
 	})
 	if err != nil {
 		return 0, err

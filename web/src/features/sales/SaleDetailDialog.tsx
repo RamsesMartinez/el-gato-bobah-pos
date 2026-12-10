@@ -9,7 +9,7 @@ import {
   DialogTitle, DialogCloseTrigger,
 } from '../../components/ui/dialog';
 import { useUiStore } from '../../stores/ui';
-import { LiquidacionSheet } from './LiquidacionSheet';
+import { LiquidacionSheet } from '../../shared/LiquidacionSheet';
 import { settlementsApi } from '../../api/settlements';
 import { money } from '../../utils/format';
 import { round2 } from '../../domain/cobro';
@@ -256,6 +256,7 @@ export function SaleDetailDialog({ venta: sale, isOpen, onClose }: {
         )}
         {sale.platform && (
           <LiquidacionSheet orderId={sale.id} plataforma={sale.platform}
+            folio={sale.platformOrderRef || orderRef(sale) || undefined} total={sale.total}
             isOpen={capturando} onClose={() => setCapturando(false)} />
         )}
       </DialogContent>

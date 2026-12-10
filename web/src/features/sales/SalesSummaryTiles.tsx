@@ -1,9 +1,8 @@
 import { Box, HStack, Text } from '@chakra-ui/react';
-import { LuCircleHelp } from 'react-icons/lu';
 
 import type { SalesSummary } from '../../api/sales';
 import type { PlatformMoney } from '../../api/settlements';
-import { Tooltip } from '../../components/ui/tooltip';
+import { CifrasDePlataforma } from '../../components/CifrasDePlataforma';
 import { money } from '../../utils/format';
 
 // El resumen de arriba de la pantalla.
@@ -70,17 +69,7 @@ export function SalesSummaryTiles({ resumen, plataformas, cargando }: {
         {plataformas && plataformas.llegoAlBanco.orders > 0 && (
           <>
             <Box alignSelf="stretch" borderLeftWidth="1px" mx={1} flexShrink={0} />
-            <CifraDePlataformaTile c={plataformas.vendido} label="Vendido por plataformas" />
-            <CifraDePlataformaTile c={plataformas.seQuedoLaPlataforma} label="Se quedó la plataforma" />
-            <CifraDePlataformaTile c={plataformas.llegoAlBanco} label="Llegó al banco" />
-            {plataformas.sinLiquidar.orders > 0 && (
-              <Tile label="Sin liquidar" valor={String(plataformas.sinLiquidar.orders)}
-                nota="falta su documento" />
-            )}
-            {plataformas.sinFolio.orders > 0 && (
-              <Tile label="Sin folio de plataforma" valor={String(plataformas.sinFolio.orders)}
-                nota="no se pueden conciliar" />
-            )}
+            <CifrasDePlataforma cifras={plataformas} />
           </>
         )}
       </HStack>
@@ -111,27 +100,6 @@ function Medio({ m }: { m: SalesSummary['byMethod'][number] }) {
       {rebotado > 0 && (
         <Text fontSize="2xs" color="fg.muted" whiteSpace="nowrap">ya restados {money(rebotado)} rebotados</Text>
       )}
-    </Box>
-  );
-}
-
-// El detalle de qué incluye y qué excluye va detrás de un ICONO DE AYUDA, no como texto fijo:
-// cuatro líneas de prosa por tarjeta en cada refresco gastan el alto que la tabla necesita, y es la
-// explicación de un cálculo — justo lo que la constitución manda guardar detrás de la ayuda.
-function CifraDePlataformaTile({ c, label }: { c: PlatformMoney['vendido']; label: string }) {
-  return (
-    <Box borderWidth="1px" borderRadius="lg" px={3} py={2} minW="150px" bg="bg.panel" flexShrink={0}>
-      <HStack gap={1} align="center">
-        <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">{label}</Text>
-        <Tooltip content={`Incluye: ${c.incluye}. Excluye: ${c.excluye}.`}>
-          <Box as="span" color="fg.muted" aria-label={`Qué incluye ${label}`}><LuCircleHelp size={12} /></Box>
-        </Tooltip>
-      </HStack>
-      <Text fontSize="xl" fontWeight="800" whiteSpace="nowrap">{money(c.amount)}</Text>
-      {/* El conteo SIEMPRE a la vista, no en el tooltip: es lo que impide restar las tres cifras. */}
-      <Text fontSize="2xs" color="fg.muted" whiteSpace="nowrap">
-        {c.orders} {c.orders === 1 ? 'pedido' : 'pedidos'}
-      </Text>
     </Box>
   );
 }

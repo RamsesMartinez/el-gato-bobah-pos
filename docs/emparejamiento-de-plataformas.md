@@ -180,10 +180,11 @@ almacén se descuenta componente por componente.
    descuenta nada (no tiene receta), y la leche deslactosada elegida como extra tampoco.
 3. **Una opción de Uber no tiene dónde ligarse**: el emparejamiento solo guarda `product_id`, no hay
    columna para una opción de modificador. Por eso el defecto 3 del §2 no es solo de pantalla.
-4. **No está confirmado cómo llega el detalle de un pedido**: el lector espera
-   `selected_modifier_groups_items`, la documentación dice `selected_modifier_groups`. Si es lo
-   segundo, hoy se pierden los extras de todo pedido de Uber. Se zanja con un pedido real de prueba
-   con un extra.
+4. **Forma del detalle de un pedido** (corregido el 2026-12-10): el lector buscaba
+   `selected_modifier_groups_items`, una llave que no existe. La referencia oficial entrega los
+   extras en `cart.items[].selected_modifier_groups[].selected_items[]`, y ahora se leen ahí.
+   Verificado solo con la documentación y con pruebas unitarias: el pedido real del sandbox trajo
+   `selected_modifier_groups: null`, así que falta ver uno con un extra.
 
 **Combos del POS hoy**: las tablas `combo_slots` existen y están vacías; los combos del menú real
 son productos simples con sus componentes como modificadores.

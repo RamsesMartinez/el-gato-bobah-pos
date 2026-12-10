@@ -46,7 +46,7 @@ insert into orders (client_uuid, business_date, daily_number, service_type, deli
                     folio_name, status, completed_at,
                     platform_order_ref, platform_ref_set_by, platform_ref_set_at,
                     discount_total, discount_set_by, discount_set_at, branch_id,
-                    platform_portal_total, discount_absorbed_by, reference)
+                    platform_portal_total, discount_absorbed_by, reference, without_register)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         @status, case when @status::order_status = 'entregada' then now() end,
         sqlc.narg('platform_order_ref'), sqlc.narg('platform_ref_set_by'), sqlc.narg('platform_ref_set_at'),
@@ -61,7 +61,9 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,@folio_name,
         -- referencia de la empresa no se inserta nada (sin fila de vuelta) y el servicio reintenta con
         -- otro; el árbitro es SOLO ese único, así que un reenvío con el mismo `client_uuid` sigue
         -- tronando como siempre y no se confunde con un choque de referencia.
-        @reference)
+        @reference,
+        -- Spec 110: tomado mientras el negocio cobra sin abrir caja; no entra a ningún corte.
+        @without_register::boolean)
 on conflict on constraint orders_reference_key do nothing
 returning *;
 
@@ -150,12 +152,23 @@ from order_payments where client_uuid = $1;
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
+       coalesce(pi.display_id, '')::text as platform_display_id,
+       pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
+       coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
+-- El pedido entrante del pedido (spec 109): el más reciente (`order_id` no es único; antes era un
+-- `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
+-- número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
+left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
+                          i.platform_cancelled_at
+                     from platform_incoming_orders i
+                    where i.order_id = o.id
+                    order by i.id desc limit 1) pi on true
 where o.status in ('abierta','lista')
 order by o.opened_at;
 
@@ -171,7 +184,8 @@ from order_lines where order_id = $1 order by id;
 select olm.order_line_id, olm.group_title, olm.option_name, olm.quantity, olm.price_delta
 from order_line_modifiers olm
 join order_lines ol on ol.id = olm.order_line_id
-where ol.order_id = $1;
+where ol.order_id = $1
+order by olm.id;
 
 -- name: ListOrderPayments :many
 select id, payment_method_id, amount, tip_amount, created_at from order_payments where order_id = $1 and bounced_at is null;
@@ -199,12 +213,23 @@ where id = $1;
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
+       coalesce(pi.display_id, '')::text as platform_display_id,
+       pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
+       coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
+-- El pedido entrante del pedido (spec 109): el más reciente (`order_id` no es único; antes era un
+-- `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
+-- número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
+left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
+                          i.platform_cancelled_at
+                     from platform_incoming_orders i
+                    where i.order_id = o.id
+                    order by i.id desc limit 1) pi on true
 -- Desde un INSTANTE, y mirando cuándo se COMPLETÓ.
 --
 -- Filtraba `business_date = <hoy según el reloj del servidor>`, que corre en UTC: en México la
@@ -562,10 +587,13 @@ from order_refunds where order_id = sqlc.arg('order_id');
 -- los del pedido. El turno va nulo solo si no había uno abierto y el dinero no salió del cajón; ésa
 -- la reclama el turno que se abra después.
 insert into order_refunds (order_id, order_line_id, payment_method_id, amount, tip_amount, reason, refunded_by,
-                           cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by)
+                           cash_movement_id, register_session_id, business_date, card_refund_folio, card_refund_captured_by,
+                           without_register)
 values (sqlc.arg(order_id), sqlc.narg(order_line_id), sqlc.arg(payment_method_id), sqlc.arg(amount), sqlc.arg(tip_amount),
         sqlc.arg(reason), sqlc.arg(refunded_by), sqlc.narg(cash_movement_id), sqlc.narg(register_session_id),
-        sqlc.arg(business_date), sqlc.narg(card_refund_folio), sqlc.narg(card_refund_captured_by))
+        sqlc.arg(business_date), sqlc.narg(card_refund_folio), sqlc.narg(card_refund_captured_by),
+        -- Spec 110: hecha sin abrir caja; ningún turno la reclama.
+        sqlc.arg(without_register))
 returning id;
 
 -- name: RecalcOrderRefundAmount :exec
@@ -810,7 +838,7 @@ group by pl.order_line_id;
 -- El pago a devolver con el estado de su turno. Se lee DESPUÉS de bloquear el pedido.
 select p.id, p.order_id, p.payment_method_id, p.amount, p.tip_amount, p.reference, p.register_session_id,
        p.received_by, p.created_at, p.client_uuid, p.split_part, p.split_of, p.payment_number, p.bounced_at,
-       coalesce(rs.status::text, '')::text as session_status,
+       p.business_date, coalesce(rs.status::text, '')::text as session_status,
        coalesce((select jsonb_agg(jsonb_build_object('lineId', pl.order_line_id, 'qty', pl.qty, 'amount', pl.amount)
                                   order by pl.order_line_id)
                    from order_payment_lines pl where pl.order_payment_id = p.id), '[]'::jsonb)::jsonb as covered
@@ -916,7 +944,8 @@ select order_id from order_payment_voids where original_payment_id = $1;
 -- hereda el pedido nuevo. Quien llama bloquea origen y destino en orden ascendente de id.
 select o.id, o.status, o.delivery_platform_id, o.register_session_id,
        coalesce(rs.status::text, '')::text as session_status,
-       o.business_date, o.service_type, o.opened_by, o.branch_id, o.discount_total, o.delivery_fee, o.total
+       o.business_date, o.service_type, o.opened_by, o.branch_id, o.discount_total, o.delivery_fee, o.total,
+       o.without_register
 from orders o
 left join register_sessions rs on rs.id = o.register_session_id
 where o.id = $1
@@ -1111,3 +1140,50 @@ left join products p on p.id = sm.product_id
 where sm.order_line_id = sqlc.arg(line_id)::bigint and sm.movement_type in ('venta', 'cancelacion') and sm.modifier_option_id is not null
 group by sm.modifier_option_id, sm.item_type, sm.ingredient_id, sm.product_id, i.name, p.name
 having sum(sm.quantity) <> 0;
+
+-- name: LockShiftlessFolioNames :exec
+-- Serializa la elección del nombre de los pedidos SIN turno de una sucursal (spec 108): el índice único
+-- de nombres es por turno y no ve los nulos, así que este candado es la única unicidad entre ellos. La
+-- llave lleva la empresa: los candados de transacción son de toda la base y no pasan por RLS.
+select pg_advisory_xact_lock(hashtextextended(
+  'folio:sin-turno:' || current_setting('app.company_id', true) || ':' || current_branch_id()::text, 0));
+
+-- name: FolioNamesUsedWithoutShift :many
+-- Los nombres de los pedidos SIN turno de la sucursal desde el último cierre de su caja principal (sin
+-- cierre: las últimas 24 h). Es el periodo que la siguiente apertura reclama; incluye los de
+-- plataforma, así que es un superconjunto de lo reclamado: de más solo descarta nombres.
+--
+-- EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN ListOrphanCounterOrders, y se editan juntos. Los 5 minutos
+-- antes del cierre: `opened_at` es la hora en que EMPEZÓ la transacción del pedido, y uno que empezó
+-- antes de que un cierre confirmara nace sin turno con una hora anterior al cierre. Solo mira pedidos
+-- sin turno, así que el margen no arrastra nada del turno cerrado.
+select o.folio_name::text from orders o
+where o.register_session_id is null and o.folio_name is not null
+  and o.branch_id = current_branch_id()
+  -- Spec 110: los tomados sin abrir caja no se reclaman nunca; contarlos agotaría los nombres.
+  and not o.without_register
+  and o.opened_at > coalesce(
+    (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
+      where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada') - interval '5 minutes',
+    now() - interval '24 hours');
+
+-- name: RenameOrderFolio :exec
+-- Cambia el nombre de un pedido sin turno que, al reclamarlo, chocaría con otro del turno (spec 108).
+update orders set folio_name = @folio_name where id = @id;
+
+-- name: FolioNamesUsedOnBusinessDay :many
+-- Los nombres de los pedidos sin turno de la sucursal en el día de negocio (spec 110). Cuando la
+-- empresa cobra sin abrir caja no hay cierres: el periodo de FolioNamesUsedWithoutShift crecería sin
+-- fin y los nombres no se repetirían nunca. El día hace de turno.
+select o.folio_name::text from orders o
+where o.register_session_id is null and o.folio_name is not null
+  and o.branch_id = current_branch_id()
+  and o.business_date = @business_date
+  -- Acota por hora para que el índice parcial de la 0142 (sucursal, hora) corte el barrido: con el
+  -- ajuste encendido TODOS los pedidos son sin turno. Un día de negocio no dura más de 36 h.
+  and o.opened_at > now() - interval '36 hours';
+
+-- name: MarkOrderWithoutRegister :exec
+-- Un cobro sin abrir caja (spec 110) deja el pedido fuera de todo corte: ninguna apertura ni cobro
+-- posterior lo reclama, aunque se haya tomado antes de encender el ajuste.
+update orders set without_register = true where id = @id and register_session_id is null;

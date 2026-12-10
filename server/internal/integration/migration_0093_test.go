@@ -50,7 +50,10 @@ func TestMigrationCatalogVersionsOnARealBackup(t *testing.T) {
 		t.Helper()
 		var n int
 		if err := st.Pool.QueryRow(ctx, `
-			select count(*) from pg_trigger where not tgisinternal and tgname like '%\_catalog\_version\_%'`).Scan(&n); err != nil {
+			select count(*) from pg_trigger where not tgisinternal and tgname like '%\_catalog\_version\_%'
+			   and tgrelid::regclass::text = any(array['categories', 'products', 'product_channels', 'channels',
+			       'product_modifier_groups', 'modifier_groups', 'modifier_options', 'delivery_platforms',
+			       'product_platform_prices', 'modifier_option_platform_prices'])`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

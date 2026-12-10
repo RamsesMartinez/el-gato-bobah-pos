@@ -1,5 +1,6 @@
 import { aperturaDelConteo } from './piezasDeCaja';
 import { cajasConTurno } from '../../shared/cajaDelGasto';
+import { useEstadoDeCaja } from '../../shared/cajaCerrada';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
@@ -50,12 +51,34 @@ import { ExpensesTable, MovementsPanel, TransferDialog } from './movimientos';
 import { Section, IngresosEgresosCard, VoidedPaymentsList, RefundsList } from './reporte';
 import { orderRef, type ConReferencia } from '../../utils/orderRef';
 
+// CobraSinAbrirCaja es la pestaña «Cajas» cuando el negocio cobra sin abrir caja (spec 110, maqueta
+// A): no hay caja que abrir ni corte que hacer. Cada enlace sale solo si el rol puede abrir su pantalla.
+function CobraSinAbrirCaja() {
+  const user = useSessionStore((s) => s.user);
+  const navigate = useNavigate();
+  return (
+    <VStack maxW="560px" mx="auto" my={10} gap={3} textAlign="center">
+      <Text fontSize="xl" fontWeight="800">Tu negocio cobra sin abrir caja</Text>
+      <Text color="fg.muted">
+        No hay caja que abrir ni corte que hacer. Las ventas, los cobros y los gastos quedan en Ventas, por día.
+      </Text>
+      <HStack gap={2} flexWrap="wrap" justify="center">
+        {can('sales.view', user) && <Button minH="44px" variant="outline" onClick={() => navigate('/ventas')}>Ir a Ventas</Button>}
+        {can('cash.configure', user) && (
+          <Button minH="44px" variant="outline" onClick={() => navigate('/caja/administrar')}>Cambiar el ajuste</Button>
+        )}
+      </HStack>
+    </VStack>
+  );
+}
+
 export function RegistersTab({ cajaId, onCaja, onCajaNoEncontrada, cerrando = false, onCerrando }: {
   cajaId: number | null; onCaja: (id: number) => void; onCajaNoEncontrada: () => void;
   cerrando?: boolean; onCerrando?: (id: number, v: boolean) => void;
 }) {
   const lado = useAnchoMinimo(ANCHO_2K);
   const { data, isLoading } = useQuery({ queryKey: ['cash', 'registers'], queryFn: backofficeApi.cashRegisters });
+  const estado = useEstadoDeCaja();
   // El resumen tras cerrar vive aquí y no en el panel: en 2K, salir del cierre cambia del panel único a
   // la cuadrícula, el panel se vuelve a montar y el resumen se perdía.
   const [closed, setClosed] = useState<CashSession | null>(null);
@@ -64,7 +87,11 @@ export function RegistersTab({ cajaId, onCaja, onCajaNoEncontrada, cerrando = fa
   // Selección derivada: sin elección explícita (o si la caja elegida desaparece) cae en la primera
   // (la primaria). Evita un useEffect+setState solo para inicializar el default.
 
-  if (isLoading) return <Center h="40vh"><Spinner size="xl" /></Center>;
+  // También espera la primera respuesta del estado de caja: pintar la lista y cambiarla un instante
+  // después por el aviso dejaría el dedo sobre un «Abrir caja» que desaparece. Si esa respuesta falla
+  // (sin red) no espera a los reintentos: la caja la decide el servidor al abrir.
+  if (isLoading || (estado.isLoading && estado.failureCount === 0)) return <Center h="40vh"><Spinner size="xl" /></Center>;
+  if (estado.data?.chargeWithoutRegister) return <CobraSinAbrirCaja />;
   if (registers.length === 0) return <Text color="fg.muted">No hay cajas configuradas. Créalas en «Administrar».</Text>;
 
   const openRegisters = registers.filter((r) => r.openSessionId !== null);

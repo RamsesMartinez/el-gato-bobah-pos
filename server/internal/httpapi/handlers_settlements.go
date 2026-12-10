@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"fmt"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -102,18 +104,14 @@ func (h *Handlers) GetSettlement(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, view)
 }
 
-// GET /platform-settlements/summary — las tres cifras del periodo.
+// GET /platform-settlements/summary — las cifras del periodo.
 //
 // Reusa el filtro de la pantalla de Ventas para que el rango se resuelva con las MISMAS reglas: un
-// preset desconocido o unas fechas que el preset no usa se rechazan igual aquí que allá.
-//
-// De ese filtro este endpoint usa SOLO EL RANGO. `status`, `serviceType`, `folioPlataforma`, `folio`,
-// `sort` y `dir` se validan y se ignoran, y se dice aquí porque un consumidor de la API asumiría
-// razonablemente que `serviceType` acota el corte de plataformas — y no lo hace. Las tres cifras son
-// del periodo completo: acotarlas por tipo de venta no significa nada cuando todo pedido de
-// plataforma es a domicilio por construcción.
+// preset desconocido o unas fechas que el preset no usa se rechazan igual aquí que allá. De ese
+// filtro usa el rango; además acepta `platformId` y `connectionId` (spec 107), que acotan con el
+// mismo predicado que la lista. Sin ellos son las cifras de todas las plataformas, como en Ventas.
 func (h *Handlers) PlatformSettlementSummary(w http.ResponseWriter, r *http.Request) {
-	f, err := h.filtroDeVentas(r)
+	f, err := h.settlementsFilterFromRequest(r, false)
 	if err != nil {
 		Error(w, err)
 		return
@@ -124,4 +122,54 @@ func (h *Handlers) PlatformSettlementSummary(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	JSON(w, http.StatusOK, view)
+}
+
+// GET /platform-settlements — los pedidos de una plataforma del periodo con su liquidación.
+func (h *Handlers) ListPlatformSettlements(w http.ResponseWriter, r *http.Request) {
+	f, err := h.settlementsFilterFromRequest(r, true)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	page, err := h.settlements.List(r.Context(), f)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, page)
+}
+
+// settlementsFilterFromRequest lee rango y página con las reglas de Ventas, más plataforma y tienda. Un
+// valor presente y malformado es 400; nunca se convierte en «todas».
+func (h *Handlers) settlementsFilterFromRequest(r *http.Request, list bool) (domain.SettlementsFilter, error) {
+	ventas, err := h.filtroDeVentas(r)
+	if err != nil {
+		return domain.SettlementsFilter{}, err
+	}
+	q, _ := url.ParseQuery(r.URL.RawQuery) // ya se parseó sin error en filtroDeVentas
+	plat, _, err := enteroDeQuery(q, "platformId", 1, math.MaxInt16)
+	if err != nil {
+		return domain.SettlementsFilter{}, err
+	}
+	conn, _, err := enteroDeQuery(q, "connectionId", 1, math.MaxInt64)
+	if err != nil {
+		return domain.SettlementsFilter{}, err
+	}
+	// enteroDeQuery ya lo acota a smallint; el chequeo explícito junto a la conversión es el que
+	// CodeQL reconoce (un platformId truncado respondería con el dinero de otra plataforma).
+	if plat < 0 || plat > math.MaxInt16 {
+		return domain.SettlementsFilter{}, fmt.Errorf("%w: plataforma fuera de rango", domain.ErrValidation)
+	}
+	f := domain.SettlementsFilter{Range: ventas.Range, PlatformID: int16(plat), ConnectionID: conn}
+	if list {
+		limit, offset, err := paginaDeQuery(q, 50)
+		if err != nil {
+			return domain.SettlementsFilter{}, err
+		}
+		f.Limit, f.Offset = limit, offset
+	}
+	if err := f.Validate(list); err != nil {
+		return domain.SettlementsFilter{}, err
+	}
+	return f, nil
 }

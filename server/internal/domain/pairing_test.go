@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -93,7 +92,7 @@ func TestPriceSync(t *testing.T) {
 		{Kind: LocalProducto, ID: 70}: {Price: price("60.00"), FromPlatform: true},
 	}
 
-	writes, err := PriceSync(items, links, current, 1, now)
+	writes, err := PriceSync(items, links, current, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +121,6 @@ func TestPriceSync(t *testing.T) {
 	}
 	if _, ok := byTarget[PriceTarget{Kind: LocalProducto, ID: 90}]; ok {
 		t.Fatalf("una propuesta sin confirmar no sincroniza precio")
-	}
-
-	if _, err := PriceSync(items, links, current, 2, now); !errors.Is(err, ErrSeveralStoresSamePlatform) {
-		t.Fatalf("con dos tiendas de la misma plataforma no se sincroniza: el precio es por plataforma y una pisaría a la otra; fue %v", err)
 	}
 }
 
@@ -156,5 +151,104 @@ func TestPlatformLineNotesListsWhatThePlatformSent(t *testing.T) {
 	}
 	if PlatformLineNotes(nil) != "" {
 		t.Fatalf("sin opciones no hay nota")
+	}
+}
+
+// La opción de una opción (el 25% de azúcar del bubble tea que viene con las alitas) se perdía en
+// la nota: cocina preparaba el bubble tea sin saber cuánta azúcar llevaba.
+func TestPlatformLineNotesKeepsTheOptionOfAnOption(t *testing.T) {
+	got := PlatformLineNotes([]PlatformLineOption{
+		{Name: "Búfalo", Quantity: price("2"), UnitPrice: price("0")},
+		{Name: "BBQ", Quantity: price("1"), UnitPrice: price("0")},
+		{Name: "Bubble tea chico", Quantity: price("1"), UnitPrice: price("20"), Options: []PlatformLineOption{
+			{Name: "25%", Quantity: price("1"), UnitPrice: price("0")},
+		}},
+	})
+	want := "2× Búfalo · BBQ · Bubble tea chico (25%) (+$20.00)"
+	if got != want {
+		t.Fatalf("la opción anidada debe llegar a cocina:\n quería %q\n fue    %q", want, got)
+	}
+}
+
+// La instrucción del cliente va en la nota del renglón, junto a las opciones: es lo que cocina lee
+// en «En preparación» y en la comanda.
+func TestPlatformLineNoteAppendsTheCustomerInstruction(t *testing.T) {
+	opts := []PlatformLineOption{{Name: "Mediano", Quantity: decimal.NewFromInt(1)}}
+	cases := []struct{ name, instruction, want string }{
+		{"con opciones", "sin popote", "Mediano · Nota: sin popote"},
+		{"solo instrucción", "sin popote", "Nota: sin popote"},
+		{"sin instrucción", "", "Mediano"},
+		{"espacios", "   ", "Mediano"},
+	}
+	for _, c := range cases {
+		o := opts
+		if c.name == "solo instrucción" {
+			o = nil
+		}
+		if got := PlatformLineNote(o, c.instruction); got != c.want {
+			t.Errorf("%s: %q, se esperaba %q", c.name, got, c.want)
+		}
+	}
+}
+
+// LAS OPCIONES EMPAREJADAS VAN AL RENGLÓN COMO OPCIONES DEL CATÁLOGO, Y SOLO UNA VEZ. Antes todas
+// viajaban como texto en la nota: el ticket reimpreso salía sin ellas y los reportes de opciones
+// vendidas no las contaban. Una opción que va a las opciones del renglón ya no se repite en la
+// nota (cocina la leería dos veces); la que no tiene pareja sigue en la nota con lo que mandó la
+// plataforma. La anidada se cuenta por unidad del platillo, multiplicada por su opción padre.
+func TestSplitPlatformOptionsSendsPairedOnesToTheLineOnce(t *testing.T) {
+	id := func(v int64) *int64 { return &v }
+	opts := []PlatformLineOption{
+		{Name: "Mediano", Quantity: price("1"), OptionID: id(10)},
+		{Name: "Pudín", Quantity: price("2"), UnitPrice: price("10"), OptionID: id(11)},
+		{Name: "Sin hielo", Quantity: price("1")},
+		// Combo sin pareja con un bubble tea emparejado dentro, que trae su azúcar emparejada.
+		{Name: "Combo", Quantity: price("1"), Options: []PlatformLineOption{
+			{Name: "Bubble tea chico", Quantity: price("2"), OptionID: id(12), Options: []PlatformLineOption{
+				{Name: "25%", Quantity: price("1"), OptionID: id(13)},
+				{Name: "Popote ancho", Quantity: price("1")},
+			}},
+		}},
+		// Media cantidad no cabe en las opciones del renglón (son piezas enteras): se queda en la nota.
+		{Name: "Media perla", Quantity: price("0.5"), OptionID: id(14)},
+	}
+	paired, note := SplitPlatformOptions(opts)
+
+	want := []PlatformPairedOption{
+		{OptionID: 10, Qty: 1}, {OptionID: 11, Qty: 2}, {OptionID: 12, Qty: 2}, {OptionID: 13, Qty: 2},
+	}
+	if len(paired) != len(want) {
+		t.Fatalf("opciones del renglón = %+v, quería %+v", paired, want)
+	}
+	for i := range want {
+		if paired[i] != want[i] {
+			t.Fatalf("opción %d del renglón = %+v, quería %+v (la anidada va por platillo: 2 chicos con 25%% = 2)", i, paired[i], want[i])
+		}
+	}
+	// El bubble tea emparejado sigue en la nota SOLO porque trae algo sin pareja (el popote): sin él,
+	// cocina no sabría a qué bebida va.
+	if got, want := PlatformLineNotes(note), "Sin hielo · Combo (2× Bubble tea chico (Popote ancho)) · Media perla"; got != want {
+		t.Fatalf("la nota repite o pierde opciones:\n quería %q\n fue    %q", want, got)
+	}
+
+	todoEmparejado := []PlatformLineOption{{Name: "Mediano", Quantity: price("1"), OptionID: id(10)}}
+	if _, n := SplitPlatformOptions(todoEmparejado); PlatformLineNotes(n) != "" {
+		t.Fatalf("con todo emparejado la nota no lleva opciones: %q", PlatformLineNotes(n))
+	}
+}
+
+// LA MISMA OPCIÓN EN DOS RAMAS ES UNA SOLA OPCIÓN DEL RENGLÓN, con las cantidades sumadas. Con dos
+// filas de la misma opción, editar las opciones del renglón (que las indexa por opción) perdía una
+// al reescribirlas y dejaba mal el costo del renglón.
+func TestSplitPlatformOptionsMergesTheSameOptionFromTwoBranches(t *testing.T) {
+	id := func(v int64) *int64 { return &v }
+	paired, _ := SplitPlatformOptions([]PlatformLineOption{
+		{Name: "Queso extra", Quantity: price("1"), OptionID: id(5)},
+		{Name: "Combo", Quantity: price("2"), Options: []PlatformLineOption{
+			{Name: "Queso extra", Quantity: price("1"), OptionID: id(5)},
+		}},
+	})
+	if len(paired) != 1 || paired[0] != (PlatformPairedOption{OptionID: 5, Qty: 3}) {
+		t.Fatalf("opciones del renglón = %+v; quería una sola con 3 (1 suelta + 1 por cada uno de los 2 combos)", paired)
 	}
 }

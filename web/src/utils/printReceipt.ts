@@ -49,22 +49,32 @@ export interface TicketBusinessInfo {
 // Los adicionales van sin cifra: su costo ya está dentro del importe de la cobertura, y repetirlo
 // abajo haría que el papel sumara más de lo que se cobró.
 function paymentRows(
+  order: ReceiptOrder,
   payment: PaymentView,
-  lines: ReceiptLine[],
   printFreeModifiers: boolean | undefined,
 ): string {
+  const lines = order.lines ?? [];
   return payment.lines
     .map((c) => {
       const l = lines.find((x) => x.id === c.lineId);
       if (!l) return '';
       const mods = (l.modifiers ?? [])
-        .filter((m) => printFreeModifiers !== false || Number(m.priceDelta) !== 0)
+        .filter((m) => printFreeModifiers !== false || Number(m.priceDelta) !== 0 || order.platformName)
         .map((m) => `<tr><td class="mod">+ ${esc(m.name)}${m.quantity > 1 ? ` x${m.quantity}` : ''}</td><td class="r mod"></td></tr>`)
         .join('');
       return `<tr><td>${esc(String(Number(c.qty)))}x ${esc(l.productName)}</td>` +
-             `<td class="r">${money(c.amount)}</td></tr>${mods}`;
+             `<td class="r">${money(c.amount)}</td></tr>${mods}${platformNote(order, l)}`;
     })
     .join('');
+}
+
+// platformNote imprime la nota del renglón en el ticket de un pedido que entró por la API de una
+// plataforma: ahí van las opciones sin pareja en el catálogo y la instrucción del cliente
+// («Nota: sin popote»), que no tienen otro lugar. En un pedido del POS la nota es para cocina y el
+// ticket del cliente no la lleva.
+function platformNote(order: ReceiptOrder, l: ReceiptLine): string {
+  if (!order.platformName || !l.notes) return '';
+  return `<tr><td class="mod">${esc(l.notes)}</td><td class="r mod"></td></tr>`;
 }
 
 // buildReceiptHtml arma el HTML del ticket (función pura y testeable). Todo string de
@@ -96,7 +106,9 @@ export function buildReceiptHtml(
           // Sin costo: se lista sin cifra. La ausencia de número es lo que hace que los que sí
           // cuestan salten a la vista, y el negocio puede apagarlos para no alargar el papel.
           if (delta === 0) {
-            if (opts.printFreeModifiers === false) return '';
+            // Las de un pedido de plataforma entran sin precio porque el del platillo ya las trae: no
+            // son «adicionales sin costo», y apagarlas dejaba el renglón sin lo que el cliente pidió.
+            if (opts.printFreeModifiers === false && !order.platformName) return '';
             return `<tr><td class="mod">+ ${esc(m.name)}${veces}</td><td class="r mod"></td></tr>`;
           }
           const importe = delta * m.quantity * qty;
@@ -105,7 +117,7 @@ export function buildReceiptHtml(
         })
         .join('');
       return `<tr><td>${l.quantity}x ${esc(l.productName)} @${money(unit)}</td>` +
-             `<td class="r">${money(qty * unit)}</td></tr>${mods}`;
+             `<td class="r">${money(qty * unit)}</td></tr>${mods}${platformNote(order, l)}`;
     })
     .join('');
 
@@ -134,7 +146,7 @@ export function buildReceiptHtml(
 // cuánto le queda al pedido. Sin el total del pedido a propósito: en la mano de quien pagó un
 // platillo, esa cifra se lee como lo que él pagó.
 function paymentBody(order: ReceiptOrder & { outstanding?: string }, payment: PaymentView, printFreeModifiers?: boolean): string {
-  const rows = paymentRows(payment, order.lines ?? [], printFreeModifiers);
+  const rows = paymentRows(order, payment, printFreeModifiers);
   const tip = Number(payment.tip) > 0;
   const owed = order.outstanding === undefined ? null : Number(order.outstanding);
   const footer = owed === null
@@ -208,6 +220,7 @@ function receiptShell(
   ${business.headerNote ? `<div class="center note">${esc(business.headerNote)}</div>` : ''}
   ${order.folioName ? `<div class="center muted">${esc(order.folioName)}</div>` : ''}
   ${!opts.preCuenta && orderRef(order) ? `<div class="center ref">${esc(orderRef(order))}</div>` : ''}
+  ${order.platformName && order.platformDisplayId ? `<div class="center">${esc(order.platformName)} · Pedido ${esc(order.platformDisplayId)}</div>` : ''}
   <div class="center muted">${fechaYHora(order.openedAt, business.timezone ?? DEFAULT_TIMEZONE)}</div>
   <div class="center muted">${esc(SERVICE[order.serviceType] ?? order.serviceType)}${order.customerName ? ` · ${esc(order.customerName)}` : ''}</div>
   ${opts.reprint ? '<div class="center reprint">** REIMPRESIÓN **</div>' : ''}

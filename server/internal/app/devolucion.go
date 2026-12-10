@@ -46,6 +46,10 @@ type CancelacionCmd struct {
 	Devolver bool
 	// CardFolio: como en DevolucionCmd, si se devuelve algo cobrado con tarjeta.
 	CardFolio string
+	// Platform: la plataforma que canceló el pedido, cuando la cancelación llegó por su aviso. La
+	// bitácora la nombra como autora: la persona de ActorID solo responde por ella (lo aceptó),
+	// no tocó nada.
+	Platform string
 }
 
 // Devolver registra una devolución y, si el dinero salió del cajón, su movimiento de caja.
@@ -132,6 +136,16 @@ func (s *OrdersService) recordRefundParts(ctx context.Context, q *db.Queries, or
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
+	// Sin turno y con el negocio cobrando sin abrir caja (spec 110): no hay cajón que cuadrar, así que
+	// también el efectivo se devuelve, sin salida de caja, y ningún turno reclama la devolución.
+	sinCaja := false
+	if turno == nil {
+		off, err := q.LockChargeWithoutRegister(ctx)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		sinCaja = off
+	}
 	dia := pgtype.Date{Time: domain.BusinessDate(s.now(), s.location(ctx)), Valid: true}
 	for _, parte := range partes {
 		// Lo cobrado con tarjeta se devuelve EN LA TERMINAL, y sin su folio no hay forma de saber
@@ -150,7 +164,7 @@ func (s *OrdersService) recordRefundParts(ctx context.Context, q *db.Queries, or
 			folio, capturo = &f, &actor
 		}
 		var movimiento *int64
-		if parte.SaleDelCajon {
+		if parte.SaleDelCajon && !sinCaja {
 			// Sin turno NO se devuelve efectivo: la salida no quedaría en ningún arqueo, y la
 			// apertura siguiente contaría su fondo ya sin esos billetes sin que nadie supiera por qué
 			// (D7). Lo que no toca el cajón sí se registra: lo reclama el turno que se abra.
@@ -182,6 +196,7 @@ func (s *OrdersService) recordRefundParts(ctx context.Context, q *db.Queries, or
 			BusinessDate:         dia,
 			CardRefundFolio:      folio,
 			CardRefundCapturedBy: capturo,
+			WithoutRegister:      sinCaja,
 		}); err != nil {
 			return err
 		}
@@ -276,8 +291,11 @@ func (s *OrdersService) CancelarConDevolucion(ctx context.Context, cmd Cancelaci
 		for _, p := range refundedParts {
 			refunds = append(refunds, map[string]any{"methodId": p.MetodoID, "method": p.Nombre, "amount": p.Monto, "tip": p.Tip})
 		}
-		return auditOrder(ctx, q, "order.cancelled", cmd.OrderID, &cmd.ActorID, nil,
-			map[string]any{"reason": motivo, "refunds": refunds})
+		after := map[string]any{"reason": motivo, "refunds": refunds}
+		if cmd.Platform != "" {
+			return auditOrderByPlatform(ctx, q, "order.cancelled", cmd.OrderID, cmd.Platform, after)
+		}
+		return auditOrder(ctx, q, "order.cancelled", cmd.OrderID, &cmd.ActorID, nil, after)
 	})
 }
 
@@ -586,7 +604,7 @@ func (s *OrdersService) VoidUnpaidLine(ctx context.Context, orderID, lineID, act
 		if err != nil {
 			return err
 		}
-		shiftOpen := o.SessionStatus == string(db.SessionStatusAbierta)
+		shiftOpen := domain.OrderShiftLive(o.RegisterSessionID != nil, o.SessionStatus, string(o.Status))
 		if err := domain.CanVoidUnpaidLine(string(o.Status), shiftOpen, guard.covered[lineID]); err != nil {
 			return err
 		}
@@ -629,7 +647,19 @@ type paymentGuard struct {
 	paid    decimal.Decimal
 }
 
+// loadPaymentGuard lee lo cobrado del pedido y lo que cubre cada renglón.
+//
+// Un pedido que entró por la API de una plataforma no admite quitar ni pasar productos: nace cobrado
+// por la plataforma, y quitarle algo aquí no cambia lo que ella cobró ni lo que va a depositar. El
+// mensaje de «devolver un pago» mandaba a quien opera a devolver un pago que nunca registró.
 func loadPaymentGuard(ctx context.Context, q *db.Queries, orderID int64) (paymentGuard, error) {
+	platform, err := q.PlatformThatCollectedOrder(ctx, orderID)
+	switch {
+	case err == nil:
+		return paymentGuard{}, domain.PlatformCollectedOrderLocked(platform.PlatformName)
+	case !errors.Is(err, pgx.ErrNoRows):
+		return paymentGuard{}, err
+	}
 	rows, err := q.ListLinesForSelection(ctx, orderID)
 	if err != nil {
 		return paymentGuard{}, err
@@ -716,16 +746,25 @@ func (s *OrdersService) VoidPayment(ctx context.Context, orderID, paymentID, act
 			return domain.ErrPaymentBounced
 		}
 		if p.RegisterSessionID == nil {
-			return domain.ErrPaymentFromClosedShift
-		}
-		// El turno se lee con candado compartido y no del join de arriba: un cierre que corre a la
-		// vez termina antes y aquí se ve cerrado (el mismo hueco que cierra Charge al bloquear la caja).
-		status, err := q.LockSessionStatusForShare(ctx, *p.RegisterSessionID)
-		if err != nil {
-			return err
-		}
-		if status != string(db.SessionStatusAbierta) {
-			return domain.ErrPaymentFromClosedShift
+			// Sin turno (spec 110): con el negocio cobrando sin abrir caja, el día hace de turno. Un pago
+			// de otro día ya está en las Ventas de su día y va por la devolución de siempre.
+			off, err := q.LockChargeWithoutRegister(ctx)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if !domain.PaymentVoidableWithoutShift(off, p.BusinessDate.Time, domain.BusinessDate(s.now(), s.location(ctx))) {
+				return domain.ErrPaymentFromClosedShift
+			}
+		} else {
+			// El turno se lee con candado compartido y no del join de arriba: un cierre que corre a la
+			// vez termina antes y aquí se ve cerrado (el mismo hueco que cierra Charge al bloquear la caja).
+			status, err := q.LockSessionStatusForShare(ctx, *p.RegisterSessionID)
+			if err != nil {
+				return err
+			}
+			if status != string(db.SessionStatusAbierta) {
+				return domain.ErrPaymentFromClosedShift
+			}
 		}
 		// Lo devuelto por el medio de este pago tiene que seguir cubierto sin él. Si no, el cliente
 		// recibe el pago completo ADEMÁS de lo ya devuelto y el pedido vuelve a deber (spec 031, D2).
@@ -755,7 +794,7 @@ func (s *OrdersService) VoidPayment(ctx context.Context, orderID, paymentID, act
 		}
 		if err := q.CreateOrderPaymentVoid(ctx, db.CreateOrderPaymentVoidParams{
 			OrderID: orderID, OriginalPaymentID: p.ID, PaymentNumber: number, PaymentMethodID: p.PaymentMethodID,
-			Amount: p.Amount, TipAmount: p.TipAmount, Reference: p.Reference, RegisterSessionID: *p.RegisterSessionID,
+			Amount: p.Amount, TipAmount: p.TipAmount, Reference: p.Reference, RegisterSessionID: p.RegisterSessionID,
 			ReceivedBy: p.ReceivedBy, PaidAt: p.CreatedAt, ClientUuid: p.ClientUuid, SplitPart: p.SplitPart, SplitOf: p.SplitOf,
 			Covered: p.Covered, VoidedBy: actor, Reason: why,
 		}); err != nil {

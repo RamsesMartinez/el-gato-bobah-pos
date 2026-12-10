@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { pedidosEntrantes, type PedidoEntrante } from '../../api/pedidosEntrantes';
 import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
+import { toaster } from '../../components/ui/toaster';
+import { avisoDeCancelacionDeLaPlataforma } from './fallos';
 
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
@@ -41,7 +43,17 @@ export function useEntrantes({ escuchar = false }: { escuchar?: boolean } = {}):
     // el tablero leen la misma consulta sin abrir el suyo.
     if (!escuchar || !habilitado || !token) return () => {};
     const es = new EventSource(`${BASE}/events?token=${encodeURIComponent(token)}`);
-    es.addEventListener('incoming.changed', refrescar);
+    es.addEventListener('incoming.changed', () => {
+      refrescar();
+      // Lo que vence, se rechaza o se cancela allá pasa a «Cerrados» en ese mismo momento.
+      void qc.invalidateQueries({ queryKey: ['orders', 'platform-not-delivered'] });
+    });
+    // El aviso de un pedido aceptado que la plataforma canceló: este canal está montado en todas
+    // las pantallas, el del tablero solo en Pedidos y Vender. El mismo `id` no se pinta dos veces.
+    es.addEventListener('platform.order.cancelled', (ev) => {
+      const aviso = avisoDeCancelacionDeLaPlataforma((ev as MessageEvent).data);
+      if (aviso) toaster.create({ ...aviso, id: `cancelado-${aviso.id}`, duration: 20_000 });
+    });
     // En CADA apertura y no solo al reconectar: al renovar el token este canal se cierra y se abre
     // otro, y lo que llegó en ese hueco no vuelve a avisarse.
     es.addEventListener('open', refrescar);
@@ -53,7 +65,7 @@ export function useEntrantes({ escuchar = false }: { escuchar?: boolean } = {}):
       es.close();
       document.removeEventListener('visibilitychange', alVolver);
     };
-  }, [escuchar, habilitado, token, refrescar]);
+  }, [escuchar, habilitado, token, refrescar, qc]);
 
   const { data } = useQuery({
     queryKey: CLAVE_ENTRANTES,

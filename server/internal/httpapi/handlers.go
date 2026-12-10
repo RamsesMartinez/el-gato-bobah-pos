@@ -131,6 +131,8 @@ type Deps struct {
 	// porque su mapa de lectores viene vacío. No es lo mismo que un servicio nil, que reventaría.
 	MenusPlataforma   *app.MenusDePlataformaService
 	PedidosPlataforma *app.PedidosDePlataformaService
+	// WebhookAudit registra cada aviso de plataforma (spec 106); nil = no se registra.
+	WebhookAudit *app.WebhookAuditService
 	// IncomingOrders es el módulo común de pedidos entrantes (spec 093).
 	IncomingOrders *app.IncomingOrdersService
 	// Credenciales de la app de cada plataforma, capturadas en pantalla (0075).
@@ -158,7 +160,9 @@ type Deps struct {
 	// Roles: roles por empresa (spec 068). Sin él, Router arma uno con el store.
 	Roles      *app.RolesService
 	Attendance *app.AttendanceService
-	Audit      *app.AuditService
+	// IncomingSound es cómo suena el aviso de pedido entrante (spec 112).
+	IncomingSound *app.IncomingSoundService
+	Audit         *app.AuditService
 	// InventoryHealth es «Salud del inventario» (spec 037).
 	InventoryHealth *app.InventoryHealthService
 	// APITokens: los tokens del servidor MCP (spec 072). Sin él no se monta ni /mcp ni Integraciones.
@@ -223,6 +227,7 @@ type Handlers struct {
 	platformPrices    *app.PlatformPricesService
 	menusPlataforma   *app.MenusDePlataformaService
 	pedidosPlataforma *app.PedidosDePlataformaService
+	webhookAudit      *app.WebhookAuditService
 	incomingOrders    *app.IncomingOrdersService
 	credentials       *app.PlatformCredentialsService
 	sales             *app.SalesService
@@ -263,6 +268,7 @@ type Handlers struct {
 	passwordCheck    PasswordChangeCheck
 	roles            *app.RolesService
 	attendance       *app.AttendanceService
+	incomingSound    *app.IncomingSoundService
 	audit            *app.AuditService
 	health           *app.InventoryHealthService
 	alerts           *alerts.Notifier
@@ -310,6 +316,7 @@ func newHandlers(d Deps) *Handlers {
 		media:               d.Media,
 		mediaWrites:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:media-writes:", mediaWritesMax, time.Minute),
 		attendance:          d.Attendance,
+		incomingSound:       d.IncomingSound,
 		audit:               d.Audit,
 		health:              d.InventoryHealth,
 		alerts:              d.Alerts,
@@ -331,6 +338,7 @@ func newHandlers(d Deps) *Handlers {
 		platformPrices:    d.PlatformPrices,
 		menusPlataforma:   d.MenusPlataforma,
 		pedidosPlataforma: d.PedidosPlataforma,
+		webhookAudit:      d.WebhookAudit,
 		incomingOrders:    d.IncomingOrders,
 		credentials:       d.Credentials,
 		sales:             d.Sales,

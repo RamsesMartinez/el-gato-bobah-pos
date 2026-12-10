@@ -35,7 +35,7 @@ func (s *IncomingOrdersService) Pending(ctx context.Context) ([]domain.IncomingO
 		out = append(out, domain.IncomingOrder{
 			Source: domain.IncomingSourcePlatform, ID: p.ID, SourceName: p.PlatformName,
 			DisplayID: p.DisplayID, CustomerName: p.CustomerName, ServiceType: p.ServiceType,
-			Total: p.Total, PlacedAt: p.PlacedAt, DecideBefore: p.DecideBefore,
+			Total: p.Total, PlacedAt: p.PlacedAt, DecideBefore: p.DecideBefore, Sound: p.Sound,
 			Lines: renglonesEntrantes(p.Lines),
 		})
 	}
@@ -49,7 +49,7 @@ func renglonesEntrantes(rs []RenglonPendiente) []domain.IncomingLine {
 	for _, r := range rs {
 		out = append(out, domain.IncomingLine{
 			Name: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice, Matched: r.Matched,
-			Options: renglonesEntrantes(r.Options),
+			Instruction: r.Instruction, Options: renglonesEntrantes(r.Options),
 		})
 	}
 	return out
@@ -90,6 +90,15 @@ func (simulatedOrderDecider) RechazarPedido(_ context.Context, _, _ string, moti
 	}
 	return nil
 }
+
+// MarkReady en desarrollo se da por avisado: en local no hay plataforma a quien avisarle.
+func (simulatedOrderDecider) MarkReady(context.Context, string, string) error { return nil }
+
+// FetchTracking en desarrollo no tiene repartidor que seguir.
+func (simulatedOrderDecider) FetchTracking(context.Context, string, string) ([]byte, error) {
+	return nil, domain.ErrPlatformFeatureUnsupported
+}
+
 func (simulatedOrderDecider) ClaseDeFallo(error) domain.ClaseDeFallo {
 	return domain.FalloRespuestaInvalida
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -34,6 +35,9 @@ type RenglonDePlataforma struct {
 	Cantidad       decimal.Decimal
 	PrecioUnitario decimal.Decimal
 	Opciones       []RenglonDePlataforma
+	// Instruccion es lo que el cliente escribió para este platillo («sin popote»). Sin ella cocina
+	// prepara lo de siempre y el cliente se entera al recibirlo.
+	Instruccion string
 }
 
 // ErrPedidoIlegible: el detalle llegó y no se pudo interpretar.
@@ -64,12 +68,21 @@ type detalleCrudo struct {
 }
 
 type itemCrudo struct {
-	ID               string      `json:"id"`
-	InstanceID       string      `json:"instance_id"`
-	Title            string      `json:"title"`
-	Quantity         int64       `json:"quantity"`
-	Price            priceCrudo  `json:"price"`
-	SelectedModifier []itemCrudo `json:"selected_modifier_groups_items"`
+	ID               string       `json:"id"`
+	InstanceID       string       `json:"instance_id"`
+	Title            string       `json:"title"`
+	Quantity         int64        `json:"quantity"`
+	Price            priceCrudo   `json:"price"`
+	SelectedModifier []grupoCrudo `json:"selected_modifier_groups"`
+	// Uber la manda por item; el campo de la orden completa es otra cosa y no se lee aquí.
+	SpecialInstructions string `json:"special_instructions"`
+}
+
+// grupoCrudo es un grupo de modificadores elegido. Forma de la referencia oficial de
+// GET /v2/eats/order/{id}: las opciones van en `selected_items` (que puede ser null) y cada una es
+// un item, con sus propios grupos. Leer otra llave pierde las opciones en silencio.
+type grupoCrudo struct {
+	SelectedItems []itemCrudo `json:"selected_items"`
 }
 
 type priceCrudo struct {
@@ -142,8 +155,17 @@ func leerRenglones(items []itemCrudo) []RenglonDePlataforma {
 			Nombre:         it.Title,
 			Cantidad:       decimal.NewFromInt(cantidad),
 			PrecioUnitario: deCentavos(it.Price.UnitPrice.Amount),
-			Opciones:       leerRenglones(it.SelectedModifier),
+			Opciones:       leerRenglones(opcionesDe(it.SelectedModifier)),
+			Instruccion:    acotarInstruccion(it.SpecialInstructions),
 		})
+	}
+	return out
+}
+
+func opcionesDe(grupos []grupoCrudo) []itemCrudo {
+	var out []itemCrudo
+	for _, g := range grupos {
+		out = append(out, g.SelectedItems...)
 	}
 	return out
 }
@@ -165,4 +187,17 @@ func tipoDeServicio(t string) string {
 // deCentavos convierte el entero que manda la plataforma a pesos, con el redondeo hecho UNA vez.
 func deCentavos(c int64) decimal.Decimal {
 	return decimal.NewFromInt(c).Div(decimal.NewFromInt(100)).Round(2)
+}
+
+// maxInstruccion es el tope de la columna: pasarse haría fallar el insert y perder un pedido ya
+// cobrado por la plataforma.
+const maxInstruccion = 1000
+
+func acotarInstruccion(s string) string {
+	// Postgres no admite NUL en un text: un NUL tumbaría el insert y con él un pedido ya cobrado.
+	r := []rune(strings.TrimSpace(strings.ReplaceAll(s, "\x00", "")))
+	if len(r) > maxInstruccion {
+		r = r[:maxInstruccion]
+	}
+	return strings.TrimSpace(string(r))
 }

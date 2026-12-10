@@ -69,18 +69,6 @@ func (q *Queries) ConfirmItemLinkProposal(ctx context.Context, arg ConfirmItemLi
 	return result.RowsAffected(), nil
 }
 
-const countConnectionsOfPlatform = `-- name: CountConnectionsOfPlatform :one
-select count(*) from platform_connections where delivery_platform_id = $1
-`
-
-// Más de una tienda de la misma plataforma impide copiar precios (ver domain.PriceSync).
-func (q *Queries) CountConnectionsOfPlatform(ctx context.Context, deliveryPlatformID int16) (int64, error) {
-	row := q.db.QueryRow(ctx, countConnectionsOfPlatform, deliveryPlatformID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countExclusionsOfConnection = `-- name: CountExclusionsOfConnection :one
 select (select count(*) from platform_item_exclusions e where e.connection_id = $1)
      + (select count(*) from local_item_exclusions l where l.connection_id = $1)
@@ -876,10 +864,11 @@ func (q *Queries) ListMenuReads(ctx context.Context, arg ListMenuReadsParams) ([
 const listPlatformConnections = `-- name: ListPlatformConnections :many
 
 select c.id, c.delivery_platform_id, p.name as platform_name,
-       c.external_store_id, c.label, c.is_active, c.created_at
+       c.external_store_id, c.label, c.is_active, c.created_at, b.name as branch_name
 from platform_connections c
 join delivery_platforms p on p.id = c.delivery_platform_id
-order by p.name, c.label
+join branches b on b.id = c.branch_id and b.company_id = c.company_id
+order by p.name, c.id
 `
 
 type ListPlatformConnectionsRow struct {
@@ -890,12 +879,15 @@ type ListPlatformConnectionsRow struct {
 	Label              string    `json:"label"`
 	IsActive           bool      `json:"is_active"`
 	CreatedAt          time.Time `json:"created_at"`
+	BranchName         string    `json:"branch_name"`
 }
 
 // Menús de plataforma (spec 020). Todo bajo RLS: ninguna consulta filtra por company_id porque la
 // política tenant_isolation ya lo hace, igual que el resto del repo.
 // Las tiendas conectadas de la empresa, con el nombre de su plataforma. Una empresa puede tener
 // VARIAS de la misma plataforma: una por sucursal.
+// Por alta: «la dada de alta primero» es la que pone el precio cuando dos tiendas tienen el mismo
+// producto (spec 107), y los chips de la pantalla siguen ese mismo orden.
 func (q *Queries) ListPlatformConnections(ctx context.Context) ([]ListPlatformConnectionsRow, error) {
 	rows, err := q.db.Query(ctx, listPlatformConnections)
 	if err != nil {
@@ -913,6 +905,7 @@ func (q *Queries) ListPlatformConnections(ctx context.Context) ([]ListPlatformCo
 			&i.Label,
 			&i.IsActive,
 			&i.CreatedAt,
+			&i.BranchName,
 		); err != nil {
 			return nil, err
 		}
