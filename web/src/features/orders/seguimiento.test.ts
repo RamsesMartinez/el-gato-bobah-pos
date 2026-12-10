@@ -31,8 +31,15 @@ describe('renglonDeSeguimiento', () => {
     expect(renglonDeSeguimiento({ deliveryState: 'to_pickup', courierVehicle: 'Bici' }, zona)?.detalle).toBe('Bici');
   });
 
-  it('un estado que no conoce no se inventa', () => {
+  it('un estado que no conoce no se inventa, tampoco uno que se llame como algo de Object', () => {
     expect(renglonDeSeguimiento({ deliveryState: 'teleporting' }, zona)).toBeNull();
+    expect(renglonDeSeguimiento({ deliveryState: 'constructor' }, zona)).toBeNull();
+    expect(renglonDeSeguimiento({ deliveryState: 'toString' }, zona)).toBeNull();
+  });
+
+  it('una hora ilegible o un nombre en blanco no dejan «recoge» ni separadores sueltos', () => {
+    expect(renglonDeSeguimiento({ deliveryState: 'to_pickup', pickupEta: 'x', courierName: 'Bruce' }, zona)?.detalle).toBe('Bruce');
+    expect(renglonDeSeguimiento({ deliveryState: 'to_pickup', courierName: '  ', courierVehicle: 'Bici' }, zona)?.detalle).toBe('Bici');
   });
 
   it('cancelado en la plataforma manda sobre todo lo demás, en rojo', () => {
@@ -46,6 +53,7 @@ describe('estadoDeCerrado', () => {
     [{ deliveryState: 'delivered' }, 'Entregado al cliente', 'green'],
     [{ deliveryState: 'to_dropoff' }, 'Con el repartidor', 'blue'],
     [{ deliveryState: 'to_pickup' }, null, null],
+    [{ deliveryState: 'failed' }, 'La entrega falló', 'red'],
     [undefined, null, null],
     [{ deliveryState: 'delivered', platformCancelled: true }, 'Cancelado en Uber Eats', 'red'],
   ] as const)('%o', (t, texto, color) => {

@@ -38,10 +38,12 @@
 
 - **Decision**: reintentos a 15 s, 30 s, 1, 2, 5 y 10 min y luego cada 10 min; se rinde a los 8
   intentos o a las 2 h de pedido el aviso (`domain.NextReadyAttempt`). Un rechazo definitivo de la
-  plataforma (400/404/409/422) se rinde de inmediato. Al rendirse: `ready_state = 'failed'` y un
+  plataforma (400/404/422) se rinde de inmediato; un 409 se toma como «ya estaba listo» (no
+  verificado). Al rendirse: `ready_state = 'failed'` y un
   aviso por correo con el notifier de la spec 070 (`Title` propio, sin datos personales: id interno
   del pedido entrante, número corto, plataforma y la clase del fallo). Una plataforma sin la función
-  (DiDi hoy) queda `unsupported`, sin alerta. Timeout de la llamada: 20 s (< candado de 60 s).
+  (DiDi hoy) queda `unsupported`, sin alerta. Timeout de la llamada: 10 s; lote de 5 por pasada (cabe en el candado de 60 s). Un aviso que se
+  vuelve a reclamar pasado el tope (el proceso murió a media llamada) se rinde sin llamar.
 - **Rationale**: FR-004; quien opera no puede accionar nada. Ocho intentos en ~30 min cubren una
   caída corta sin seguir golpeando una ruta que rechaza.
 

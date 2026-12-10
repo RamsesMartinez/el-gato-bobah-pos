@@ -143,9 +143,16 @@ func (c *Client) decidirPedido(ctx context.Context, pedidoID, accion string, cue
 // pedido no existe o ya no admite el aviso). Quien llama se rinde y nos avisa.
 var ErrPermanentRejection = errors.New("uber: la plataforma rechazó el aviso y reintentar no lo arregla")
 
-// readyTimeout acota la llamada de «listo» por debajo del candado del reclamo (60 s): una llamada
-// más larga que el candado dejaría a otro proceso reclamar el mismo aviso.
-const readyTimeout = 20 * time.Second
+// readyTimeout acota la llamada de «listo»: el lote de 5 avisos de una pasada tiene que caber en el
+// candado del reclamo (60 s), o el último lo reclamaría otro proceso antes de mandarse.
+const readyTimeout = 10 * time.Second
+
+// validOrderID rechaza lo que no puede ser un id de pedido: vacío, o `.`/`..`, que PathEscape deja
+// pasar y convertirían la ruta en otra.
+func validOrderID(id string) bool {
+	id = strings.TrimSpace(id)
+	return id != "" && id != "." && id != ".."
+}
 
 // MarkReady le avisa a la plataforma que el pedido está listo para recoger (spec 109).
 //
@@ -153,7 +160,7 @@ const readyTimeout = 20 * time.Second
 // está en la referencia pública, aparece como OrderReady en la guía de surtido. Las variantes
 // /v1/eats/orders/{id}/ready y /v2/… dan 404. Va sin cuerpo.
 func (c *Client) MarkReady(ctx context.Context, orderID string) error {
-	if strings.TrimSpace(orderID) == "" {
+	if !validOrderID(orderID) {
 		return fmt.Errorf("%w: sin id de pedido", ErrRespuesta)
 	}
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
@@ -176,8 +183,12 @@ func (c *Client) MarkReady(ctx context.Context, orderID string) error {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("%w: %s rechazó el token al avisar listo", ErrAuth, NombreDeLaPlataforma)
+	case resp.StatusCode == http.StatusConflict:
+		// Lo esperable ante un reenvío es «ya estaba listo»: tratarlo como rechazo mandaría un correo
+		// falso. No verificado en el sandbox (el primer aviso respondió 200).
+		return nil
 	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusNotFound,
-		resp.StatusCode == http.StatusConflict, resp.StatusCode == http.StatusUnprocessableEntity:
+		resp.StatusCode == http.StatusUnprocessableEntity:
 		return fmt.Errorf("%w: HTTP %d", ErrPermanentRejection, resp.StatusCode)
 	case resp.StatusCode >= 300:
 		return fmt.Errorf("%w: %s respondió HTTP %d al aviso de listo", ErrRespuesta, NombreDeLaPlataforma, resp.StatusCode)
@@ -189,7 +200,7 @@ func (c *Client) MarkReady(ctx context.Context, orderID string) error {
 // cuerpo crudo: interpretarlo es del dominio. A diferencia del detalle del aviso, aquí no hay liga
 // que seguir; el id es el que la propia plataforma dio y se escapa como segmento.
 func (c *Client) FetchOrder(ctx context.Context, orderID string) ([]byte, error) {
-	if strings.TrimSpace(orderID) == "" {
+	if !validOrderID(orderID) {
 		return nil, fmt.Errorf("%w: sin id de pedido", ErrRespuesta)
 	}
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)

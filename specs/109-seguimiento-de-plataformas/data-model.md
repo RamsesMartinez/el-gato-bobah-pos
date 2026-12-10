@@ -9,7 +9,7 @@ con el esquema nuevo durante la subida azul/verde (constitución IV). `set local
 ## Tipos
 
 ```sql
-create type platform_ready_state as enum ('pending', 'sent', 'failed', 'unsupported');
+create type platform_ready_state as enum ('pending', 'sent', 'failed', 'unsupported', 'cancelled');
 create type platform_delivery_state as enum
   ('unassigned', 'to_pickup', 'at_pickup', 'to_dropoff', 'delivered', 'failed');
 ```
@@ -66,16 +66,17 @@ eso el pedido del aviso y el reclamo del seguimiento unen `orders` y exigen
 
 ```text
 null ──(barrido: pedido del POS en lista/entregada hace ≤ 15 min, entrante aceptado)──▶ pending
-pending ──(reclamo: ready_next_at <= now, for update skip locked; attempts+1, ready_next_at = now+60 s)──▶ pending reclamado
+pending ──(pedido del POS cancelado)──▶ cancelled
+pending ──(reclamo: lote de 5, `= any(array(… for update skip locked))`; attempts+1, ready_next_at = now+60 s)──▶ pending reclamado
 reclamado ──(2xx; cerco ready_next_at = el reclamado)──▶ sent
 reclamado ──(sin la función)──▶ unsupported
-reclamado ──(rechazo definitivo | 8 intentos | 2 h)──▶ failed  + correo
+reclamado ──(rechazo definitivo | 8 intentos | 2 h | reclamado de nuevo pasado el tope)──▶ failed  + correo
 reclamado ──(fallo transitorio)──▶ pending, ready_next_at = backoff
 ```
 
 El desenlace se escribe con cerco (`where id = $1 and ready_state = 'pending' and ready_next_at =
 $reclamado`): una llamada lenta que perdió el candado no pisa el desenlace de otro proceso. La
-llamada a la plataforma tiene timeout de 20 s, menor que el candado.
+llamada a la plataforma tiene timeout de 10 s: el lote de 5 cabe en el candado de 60 s.
 
 ## Respaldo anónimo
 

@@ -26,15 +26,20 @@ update platform_incoming_orders i
 -- afuera: sin la segunda, un proceso que esperó el candado de la fila la reclamaría otra vez sin
 -- volver a mirar si ya no tocaba. Suma el intento y corre `ready_next_at` como candado (`lease_until`):
 -- el valor que devuelve es el cerco con el que se escribe el desenlace.
--- Un pedido del POS cancelado después de pedido el aviso no se reclama.
+-- `= any(array(...))` y no `in (select ...)`: con `in`, el planificador puede volver a ejecutar la
+-- subconsulta por cada fila y, como `skip locked` salta lo que este mismo comando ya tomó, reclamar
+-- TODOS los pendientes en vez del lote. Atendidos en serie, el candado de los últimos vencería antes
+-- de mandarlos. El lote (5) por la llamada de 10 s cabe en el candado de 60 s.
+-- Un pedido del POS cancelado no se reclama (y no tapa la fila: CloseCancelledPlatformReady lo cierra).
 update platform_incoming_orders i
    set ready_attempts = i.ready_attempts + 1, ready_next_at = @lease_until::timestamptz
   from platform_connections c, delivery_platforms dp
- where i.id in (select p.id from platform_incoming_orders p
+ where i.id = any(array(select p.id from platform_incoming_orders p
                  where p.ready_state = 'pending' and p.ready_next_at <= @now::timestamptz
+                   and not exists (select 1 from orders o where o.id = p.order_id and o.status = 'cancelada')
                  order by p.ready_next_at
-                 limit 20
-                 for update skip locked)
+                 limit 5
+                 for update skip locked))
    and i.ready_state = 'pending' and i.ready_next_at <= @now::timestamptz
    and c.id = i.connection_id
    and dp.id = c.delivery_platform_id
@@ -61,7 +66,7 @@ update platform_incoming_orders
 update platform_incoming_orders i
    set tracked_at = @now::timestamptz
   from platform_connections c, delivery_platforms dp
- where i.id in (select p.id from platform_incoming_orders p
+ where i.id = any(array(select p.id from platform_incoming_orders p
                   join orders o on o.id = p.order_id
                  where p.state = 'aceptado' and p.tracking_ended_at is null
                    and p.placed_at >= @placed_since::timestamptz
@@ -72,7 +77,7 @@ update platform_incoming_orders i
                                 order by i2.id desc limit 1)
                  order by p.id
                  limit 20
-                 for update of p skip locked)
+                 for update of p skip locked))
    and (i.tracked_at is null or i.tracked_at <= @tracked_before::timestamptz)
    and c.id = i.connection_id
    and dp.id = c.delivery_platform_id
@@ -91,7 +96,7 @@ update platform_incoming_orders
        courier_vehicle = sqlc.narg(courier_vehicle)::text,
        pickup_eta = sqlc.narg(pickup_eta)::timestamptz,
        tracking_ended_at = case when @ended::bool then @now::timestamptz end
- where id = @id;
+ where id = @id and tracking_ended_at is null;
 
 -- name: EndTracking :exec
 -- La plataforma no da seguimiento (o ya no hay qué seguir): se deja de consultar.
@@ -102,3 +107,11 @@ update platform_incoming_orders set tracking_ended_at = @now::timestamptz where 
 -- vez: el `is null` dentro del update es lo que hace que el correo salga una sola vez.
 update platform_incoming_orders set platform_cancelled_at = @now::timestamptz
  where id = @id and platform_cancelled_at is null;
+
+-- name: CloseCancelledPlatformReady :execrows
+-- Cierra los avisos pendientes cuyo pedido del POS se canceló: ya no hay a quién avisar, y dejarlos
+-- `pending` los dejaría primeros en la fila para siempre.
+update platform_incoming_orders i
+   set ready_state = 'cancelled', ready_next_at = null
+ where i.ready_state = 'pending'
+   and exists (select 1 from orders o where o.id = i.order_id and o.status = 'cancelada');

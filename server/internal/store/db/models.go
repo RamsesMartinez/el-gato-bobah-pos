@@ -595,6 +595,7 @@ const (
 	PlatformReadyStateSent        PlatformReadyState = "sent"
 	PlatformReadyStateFailed      PlatformReadyState = "failed"
 	PlatformReadyStateUnsupported PlatformReadyState = "unsupported"
+	PlatformReadyStateCancelled   PlatformReadyState = "cancelled"
 )
 
 func (e *PlatformReadyState) Scan(src interface{}) error {

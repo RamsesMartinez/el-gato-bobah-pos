@@ -30,8 +30,8 @@ const (
 	// readySweepWindow: solo se pide el aviso de lo entregado hace poco. Al subir esta versión, los
 	// pedidos históricos no reciben un «listo» que ya no le sirve a nadie.
 	readySweepWindow = 15 * time.Minute
-	// readyLease es el candado de un aviso reclamado: mayor que el timeout de la llamada (20 s en el
-	// cliente de Uber), para que otro proceso no lo reclame mientras la llamada sigue viva.
+	// readyLease es el candado de un aviso reclamado: el lote de 5 por la llamada de 10 s (cliente de
+	// Uber) cabe en él, así que otro proceso no lo reclama mientras la llamada sigue viva.
 	readyLease = time.Minute
 	// trackingEvery: una consulta por pedido por minuto. Uber no documenta su límite de tasa ni avisa
 	// los cambios del repartidor; un minuto da información útil con pocas consultas (research R5).
@@ -40,6 +40,7 @@ const (
 	trackingFor = 3 * time.Hour
 )
 
+// NewPlatformFulfillmentService arma el servicio; `now` nil es el reloj real.
 func NewPlatformFulfillmentService(st *store.Store, clients PlatformClients, environment string, now func() time.Time) *PlatformFulfillmentService {
 	if now == nil {
 		now = time.Now
@@ -53,6 +54,7 @@ func (s *PlatformFulfillmentService) WithAlerts(report func(domain.ServerAlert))
 // SimulateDecisions: solo desarrollo, igual que en PedidosDePlataformaService.
 func (s *PlatformFulfillmentService) SimulateDecisions() { s.simulated = true }
 
+// deciderFor devuelve el cliente de la plataforma para la empresa del contexto.
 func (s *PlatformFulfillmentService) deciderFor(ctx context.Context, platform string) (DecisorDePedidos, error) {
 	if s.simulated {
 		return simulatedOrderDecider{}, nil
@@ -79,6 +81,9 @@ func (s *PlatformFulfillmentService) Pass(ctx context.Context, company int64) er
 		Now: now, Statuses: domain.PlatformReadyStatuses, Since: now.Add(-readySweepWindow),
 	}); err != nil {
 		return fmt.Errorf("pedir los avisos de listo: %w", err)
+	}
+	if _, err := q.CloseCancelledPlatformReady(ctx); err != nil {
+		return fmt.Errorf("cerrar los avisos de pedidos cancelados: %w", err)
 	}
 	claims, err := q.ClaimDuePlatformReady(ctx, db.ClaimDuePlatformReadyParams{Now: now, LeaseUntil: now.Add(readyLease)})
 	if err != nil {
@@ -122,6 +127,12 @@ func (s *PlatformFulfillmentService) sendReady(ctx context.Context, q *db.Querie
 		return n > 0
 	}
 
+	attempts := int(c.ReadyAttempts)
+	// Un proceso que murió a media llamada lo vuelve a reclamar: pasado el tope se rinde sin llamar.
+	if domain.ReadyExhausted(attempts, c.ReadyRequestedAt.Time, now) {
+		s.giveUp(ctx, finish, company, c, attempts-1, false, domain.FalloTiempoAgotado)
+		return
+	}
 	dec, err := s.deciderFor(ctx, c.PlatformName)
 	if err == nil {
 		err = dec.MarkReady(ctx, c.ExternalStoreID, c.ExternalOrderID)
@@ -130,7 +141,6 @@ func (s *PlatformFulfillmentService) sendReady(ctx context.Context, q *db.Querie
 	if dec != nil && err != nil {
 		kind = dec.ClaseDeFallo(err)
 	}
-	attempts := int(c.ReadyAttempts)
 	switch {
 	case err == nil:
 		if !finish(db.PlatformReadyStateSent, nil) {
@@ -157,6 +167,7 @@ func (s *PlatformFulfillmentService) sendReady(ctx context.Context, q *db.Querie
 	}
 }
 
+// giveUp da el aviso por perdido y nos manda el correo, solo si este proceso escribió el desenlace.
 func (s *PlatformFulfillmentService) giveUp(ctx context.Context, finish func(db.PlatformReadyState, *time.Time) bool, company int64,
 	c db.ClaimDuePlatformReadyRow, attempts int, permanent bool, kind domain.ClaseDeFallo) {
 	if !finish(db.PlatformReadyStateFailed, nil) {
@@ -196,6 +207,27 @@ func (s *PlatformFulfillmentService) track(ctx context.Context, q *db.Queries, c
 		slog.WarnContext(ctx, "platform_tracking_unreadable", "incoming_id", t.ID)
 		return
 	}
+	// Aceptado aquí y cancelado allá (FR-014): constancia y un correo, sin tocar el pedido del POS. Va
+	// ANTES de guardar el seguimiento: guardarlo lo termina, y si la constancia fallara después ya no
+	// se volvería a consultar ni a avisar.
+	if tr.PlatformCancelled {
+		n, err := q.MarkPlatformCancelled(ctx, db.MarkPlatformCancelledParams{ID: t.ID, Now: now})
+		if err != nil {
+			slog.WarnContext(ctx, "platform_cancelled_mark_failed", "incoming_id", t.ID)
+			return
+		}
+		if n > 0 {
+			slog.WarnContext(ctx, "platform_order_cancelled_upstream", "incoming_id", t.ID, "platform", t.PlatformName)
+			if s.alert != nil {
+				s.alert(domain.PlatformCancelledAlert(now, s.environment, t.PlatformName, t.DisplayID, t.ID, company))
+			}
+		}
+	}
+	// Un estado que el POS no conoce no borra el último que sí conocía: se deja todo como estaba.
+	if tr.State == "" && !tr.Ended {
+		slog.InfoContext(ctx, "platform_tracking_unknown_state", "incoming_id", t.ID)
+		return
+	}
 	p := db.SaveTrackingParams{ID: t.ID, Now: now, Ended: tr.Ended}
 	if tr.State != "" {
 		st := db.PlatformDeliveryState(tr.State)
@@ -212,19 +244,6 @@ func (s *PlatformFulfillmentService) track(ctx context.Context, q *db.Queries, c
 	}
 	if err := q.SaveTracking(ctx, p); err != nil {
 		slog.WarnContext(ctx, "platform_tracking_save_failed", "incoming_id", t.ID)
-		return
-	}
-	if !tr.PlatformCancelled {
-		return
-	}
-	// Aceptado aquí y cancelado allá (FR-014): constancia y un correo, sin tocar el pedido del POS.
-	n, err := q.MarkPlatformCancelled(ctx, db.MarkPlatformCancelledParams{ID: t.ID, Now: now})
-	if err != nil || n == 0 {
-		return
-	}
-	slog.WarnContext(ctx, "platform_order_cancelled_upstream", "incoming_id", t.ID, "platform", t.PlatformName)
-	if s.alert != nil {
-		s.alert(domain.PlatformCancelledAlert(now, s.environment, t.PlatformName, t.DisplayID, t.ID, company))
 	}
 }
 

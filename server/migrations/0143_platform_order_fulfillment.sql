@@ -13,7 +13,8 @@
 -- índice va sin `concurrently`. El candado se acota para no esperar detrás de un aviso de plataforma.
 set local lock_timeout = '3s';
 
-create type platform_ready_state as enum ('pending', 'sent', 'failed', 'unsupported');
+-- `cancelled`: el pedido del POS se canceló después de pedido el aviso; ya no hay a quién avisar.
+create type platform_ready_state as enum ('pending', 'sent', 'failed', 'unsupported', 'cancelled');
 -- Los estados son del POS, no de Uber: la pantalla no cambia cuando se conecte otra plataforma.
 create type platform_delivery_state as enum
   ('unassigned', 'to_pickup', 'at_pickup', 'to_dropoff', 'delivered', 'failed');

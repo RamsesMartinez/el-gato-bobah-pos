@@ -42,6 +42,13 @@ func NextReadyAttempt(attempts int, requestedAt, now time.Time) (next time.Time,
 	return now.Add(readyBackoff[i]), false
 }
 
+// ReadyExhausted dice si un aviso reclamado ya pasó su tope ANTES de llamar: un proceso que muere a
+// media llamada vuelve a reclamarlo, y sin esto lo intentaría para siempre. `attempts` incluye el
+// reclamo en curso.
+func ReadyExhausted(attempts int, requestedAt, now time.Time) bool {
+	return attempts > maxReadyAttempts || !now.Before(requestedAt.Add(readyGiveUpAfter))
+}
+
 // DeliveryState es el estado de la entrega en el vocabulario del POS, no en el de una plataforma: la
 // pantalla no cambia cuando se conecte otra. Vacío = no se sabe.
 type DeliveryState string
@@ -119,8 +126,9 @@ func ParseUberTracking(raw []byte) (PlatformTracking, error) {
 	case "CANCELED", "DENIED":
 		t.Ended, t.PlatformCancelled = true, true
 	}
-	if d.Type != "DELIVERY_BY_UBER" {
-		// Lo recoge el cliente o lo reparte la tienda: no hay repartidor de la plataforma.
+	if d.Type != "" && d.Type != "DELIVERY_BY_UBER" {
+		// Lo recoge el cliente o lo reparte la tienda: no hay repartidor de la plataforma. Un tipo
+		// ausente no termina nada: es no saber, y dejar de consultar sería para siempre.
 		return PlatformTracking{Ended: true, PlatformCancelled: t.PlatformCancelled}, nil
 	}
 	t.PickupETA = parseTime(d.EstimatedReadyFor)

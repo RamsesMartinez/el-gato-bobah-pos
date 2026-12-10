@@ -125,8 +125,8 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 		}
 	}
 	// La tercera escritura (spec 109) no es sufijo: es UNA forma exacta, sobre un pedido.
-	if rutaDeListo.String() != `^/v1/delivery/order/[^/]+/ready$` {
-		t.Fatalf("la ruta de «listo» cambió de forma: %s", rutaDeListo)
+	if readyRoute.String() != `^/v1/delivery/order/[^/]+/ready$` {
+		t.Fatalf("la ruta de «listo» cambió de forma: %s", readyRoute)
 	}
 }
 
@@ -151,6 +151,11 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"POST", "https://test-api.uber.com/v1/delivery/order//ready"},
 		{"PUT", "https://test-api.uber.com/v1/delivery/order/abc/ready"},
 		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/../../../v2/eats/stores/x/menus/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/../ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/./ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/a%2Fb/ready"},
+		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/READY"},
+		{"POST", "https://test-api.uber.com/v1/DELIVERY/order/abc/ready"},
 	}
 	for _, c := range casos {
 		req, err := http.NewRequest(c.metodo, c.url, nil)

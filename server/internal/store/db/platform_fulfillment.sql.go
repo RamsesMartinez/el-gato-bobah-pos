@@ -16,11 +16,12 @@ const claimDuePlatformReady = `-- name: ClaimDuePlatformReady :many
 update platform_incoming_orders i
    set ready_attempts = i.ready_attempts + 1, ready_next_at = $1::timestamptz
   from platform_connections c, delivery_platforms dp
- where i.id in (select p.id from platform_incoming_orders p
+ where i.id = any(array(select p.id from platform_incoming_orders p
                  where p.ready_state = 'pending' and p.ready_next_at <= $2::timestamptz
+                   and not exists (select 1 from orders o where o.id = p.order_id and o.status = 'cancelada')
                  order by p.ready_next_at
-                 limit 20
-                 for update skip locked)
+                 limit 5
+                 for update skip locked))
    and i.ready_state = 'pending' and i.ready_next_at <= $2::timestamptz
    and c.id = i.connection_id
    and dp.id = c.delivery_platform_id
@@ -50,7 +51,11 @@ type ClaimDuePlatformReadyRow struct {
 // afuera: sin la segunda, un proceso que esperó el candado de la fila la reclamaría otra vez sin
 // volver a mirar si ya no tocaba. Suma el intento y corre `ready_next_at` como candado (`lease_until`):
 // el valor que devuelve es el cerco con el que se escribe el desenlace.
-// Un pedido del POS cancelado después de pedido el aviso no se reclama.
+// `= any(array(...))` y no `in (select ...)`: con `in`, el planificador puede volver a ejecutar la
+// subconsulta por cada fila y, como `skip locked` salta lo que este mismo comando ya tomó, reclamar
+// TODOS los pendientes en vez del lote. Atendidos en serie, el candado de los últimos vencería antes
+// de mandarlos. El lote (5) por la llamada de 10 s cabe en el candado de 60 s.
+// Un pedido del POS cancelado no se reclama (y no tapa la fila: CloseCancelledPlatformReady lo cierra).
 func (q *Queries) ClaimDuePlatformReady(ctx context.Context, arg ClaimDuePlatformReadyParams) ([]ClaimDuePlatformReadyRow, error) {
 	rows, err := q.db.Query(ctx, claimDuePlatformReady, arg.LeaseUntil, arg.Now)
 	if err != nil {
@@ -84,7 +89,7 @@ const claimDueTracking = `-- name: ClaimDueTracking :many
 update platform_incoming_orders i
    set tracked_at = $1::timestamptz
   from platform_connections c, delivery_platforms dp
- where i.id in (select p.id from platform_incoming_orders p
+ where i.id = any(array(select p.id from platform_incoming_orders p
                   join orders o on o.id = p.order_id
                  where p.state = 'aceptado' and p.tracking_ended_at is null
                    and p.placed_at >= $2::timestamptz
@@ -95,7 +100,7 @@ update platform_incoming_orders i
                                 order by i2.id desc limit 1)
                  order by p.id
                  limit 20
-                 for update of p skip locked)
+                 for update of p skip locked))
    and (i.tracked_at is null or i.tracked_at <= $3::timestamptz)
    and c.id = i.connection_id
    and dp.id = c.delivery_platform_id
@@ -145,6 +150,23 @@ func (q *Queries) ClaimDueTracking(ctx context.Context, arg ClaimDueTrackingPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const closeCancelledPlatformReady = `-- name: CloseCancelledPlatformReady :execrows
+update platform_incoming_orders i
+   set ready_state = 'cancelled', ready_next_at = null
+ where i.ready_state = 'pending'
+   and exists (select 1 from orders o where o.id = i.order_id and o.status = 'cancelada')
+`
+
+// Cierra los avisos pendientes cuyo pedido del POS se canceló: ya no hay a quién avisar, y dejarlos
+// `pending` los dejaría primeros en la fila para siempre.
+func (q *Queries) CloseCancelledPlatformReady(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, closeCancelledPlatformReady)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const endTracking = `-- name: EndTracking :exec
@@ -263,7 +285,7 @@ update platform_incoming_orders
        courier_vehicle = $4::text,
        pickup_eta = $5::timestamptz,
        tracking_ended_at = case when $6::bool then $2::timestamptz end
- where id = $7
+ where id = $7 and tracking_ended_at is null
 `
 
 type SaveTrackingParams struct {

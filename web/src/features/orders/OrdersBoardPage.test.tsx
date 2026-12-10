@@ -810,6 +810,16 @@ describe('pedidos de plataforma: la marca, el número del cliente y el seguimien
     expect(within(await tarjeta('35A34')).getByTestId('seguimiento')).toHaveTextContent(/^Sin repartidor todavía$/);
   });
 
+  test('un pedido de reparto propio no pinta repartidor aunque llegara seguimiento', async () => {
+    pintar(pedido({ deliveryPlatformId: 9, platformName: 'Propio', platformTracking: { deliveryState: 'to_pickup' } }));
+    expect(within(await tarjeta()).queryByTestId('seguimiento')).toBeNull();
+  });
+
+  test('un número de la app en blanco no deja el título vacío', async () => {
+    pintar(pedido({ ...deUber, platformDisplayId: '   ' }));
+    expect(await tarjeta('Persa')).toBeInTheDocument();
+  });
+
   test('sin seguimiento (lo recoge el cliente) no hay renglón de repartidor', async () => {
     pintar(pedido(deUber));
     expect(within(await tarjeta('35A34')).queryByTestId('seguimiento')).toBeNull();

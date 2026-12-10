@@ -117,7 +117,6 @@ func TestMarkReadyPostsToTheMeasuredRoute(t *testing.T) {
 	}{
 		{http.StatusNotFound, ErrPermanentRejection},
 		{http.StatusBadRequest, ErrPermanentRejection},
-		{http.StatusConflict, ErrPermanentRejection},
 		{http.StatusUnprocessableEntity, ErrPermanentRejection},
 		{http.StatusInternalServerError, ErrRespuesta},
 		{http.StatusTooManyRequests, ErrRespuesta},
@@ -132,8 +131,15 @@ func TestMarkReadyPostsToTheMeasuredRoute(t *testing.T) {
 			t.Errorf("HTTP %d se trató como definitivo: no se reintentaría", c2.code)
 		}
 	}
-	if err := c.MarkReady(context.Background(), " "); err == nil {
-		t.Error("un pedido sin id llegó a la plataforma")
+	for _, raro := range []string{" ", ".", "..", "../../v2/eats/stores/x/menus"} {
+		metodo = ""
+		if err := c.MarkReady(context.Background(), raro); err == nil && metodo != "" {
+			t.Errorf("el id %q llegó a la plataforma como %s %s", raro, metodo, ruta)
+		}
+	}
+	codigo = http.StatusConflict
+	if err := c.MarkReady(context.Background(), "ped-1"); err != nil {
+		t.Errorf("un 409 (ya estaba listo) se trató como fallo: %v", err)
 	}
 }
 

@@ -53,6 +53,29 @@ func TestNextReadyAttemptBacksOffAndGivesUp(t *testing.T) {
 	}
 }
 
+func TestReadyExhaustedStopsAPoisonNoticeBeforeCalling(t *testing.T) {
+	pedido := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	if ReadyExhausted(8, pedido, pedido) {
+		t.Error("el octavo intento todavía se hace")
+	}
+	if !ReadyExhausted(9, pedido, pedido) {
+		t.Error("un noveno reclamo (el octavo murió a media llamada) volvería a llamar")
+	}
+	if !ReadyExhausted(1, pedido, pedido.Add(2*time.Hour)) {
+		t.Error("un aviso de hace dos horas se volvería a intentar")
+	}
+}
+
+func TestParseUberTrackingWithoutTypeDoesNotStopTracking(t *testing.T) {
+	got, err := ParseUberTracking([]byte(`{"current_state":"ACCEPTED","deliveries":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Ended {
+		t.Error("un detalle sin tipo dejó de consultarse para siempre")
+	}
+}
+
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile("testdata/uber_tracking_" + name + ".json")

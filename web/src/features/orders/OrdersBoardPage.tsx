@@ -58,8 +58,8 @@ const marcaDe = (o: BoardOrder): PlatformBrand | null => (esPlataforma(o.platfor
 
 // El título: el número que el cliente y el repartidor dicen («AC537») si el pedido vino de una
 // plataforma; si no, el nombre o la referencia, como siempre.
-const tituloDe = (o: BoardOrder): string =>
-  (marcaDe(o) && o.platformDisplayId) || o.folioName || orderRef(o) || '';
+const numeroDeApp = (o: BoardOrder): string => (marcaDe(o) ? (o.platformDisplayId ?? '').trim() : '');
+const tituloDe = (o: BoardOrder): string => numeroDeApp(o) || o.folioName || orderRef(o) || '';
 
 // La plataforma en el renglón gris. Sin el número: ya es el título.
 function Origen({ o }: { o: BoardOrder }) {
@@ -71,7 +71,7 @@ function Origen({ o }: { o: BoardOrder }) {
 // El cuadro de iniciales. Informativo: no se toca.
 function Iniciales({ marca }: { marca: PlatformBrand }) {
   return (
-    <Center aria-label={marca.label} boxSize="24px" flexShrink={0} borderRadius="md" bg={marca.bg} color={marca.fg}
+    <Center role="img" aria-label={marca.label} boxSize="24px" flexShrink={0} borderRadius="md" bg={marca.bg} color={marca.fg}
       borderWidth="1px" borderColor={marca.border} fontSize="2xs" fontWeight="800">
       {marca.initials}
     </Center>
@@ -82,7 +82,9 @@ const TONO_SEGUIMIENTO: Record<Tono, string> = { neutro: 'fg.muted', normal: 'fg
 
 // Dónde va el repartidor, en un renglón: el estado no se recorta; la hora y quién viene, sí.
 function Seguimiento({ o, zona }: { o: BoardOrder; zona: string }) {
-  const r = renglonDeSeguimiento(o.platformTracking, zona, marcaDe(o)?.label);
+  // Solo con marca: un pedido del local o de reparto propio no tiene repartidor de plataforma.
+  const marca = marcaDe(o);
+  const r = marca ? renglonDeSeguimiento(o.platformTracking, zona, marca.label) : null;
   if (!r) return null;
   return (
     <HStack data-testid="seguimiento" fontSize="xs" color={TONO_SEGUIMIENTO[r.tono]} gap={1} mt={0.5} minW={0}>
@@ -98,7 +100,7 @@ function Seguimiento({ o, zona }: { o: BoardOrder; zona: string }) {
 // lo que distingue al pedido del día sin gastar ancho; la completa va en el cobro, el ticket y Ventas.
 // Solo cuando el título es el nombre: sin nombre, el título ya es la referencia completa.
 function RefCorta({ o }: { o: BoardOrder }) {
-  if (!o.folioName || !orderRef(o) || (marcaDe(o) && o.platformDisplayId)) return null;
+  if (!o.folioName || !orderRef(o) || numeroDeApp(o)) return null;
   return <><span title={orderRef(o)} aria-label={`Referencia ${orderRef(o)}`}>{orderRefShort(o)}</span>{' · '}</>;
 }
 
@@ -736,7 +738,7 @@ function Entregadas({ orders, corteDeVista, zona, onRefund, onTicket, onAbrirCue
             const debe = Number(o.outstanding) > 0;
             const marca = marcaDe(o);
             // En uno de plataforma el cliente va junto al número: es con lo que se busca.
-            const conNumero = marca && o.platformDisplayId;
+            const conNumero = numeroDeApp(o) !== '';
             const estado = marca ? estadoDeCerrado(o.platformTracking, marca.label) : null;
             return (
               <Flex key={o.id} data-delivered-row data-platform={marca?.label} bg="bg.panel" borderWidth="1px"

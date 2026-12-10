@@ -91,7 +91,13 @@ func (e escenarioListo) aceptado(t *testing.T, folio string) (entrante, pedido i
 	t.Helper()
 	entrante = pendienteDirecto(t, e.owner, e.empresa, e.conexion, folio, e.reloj.now().Add(5*time.Minute))
 	sembrarRenglonEntrante(t, e.cicloEscenario, entrante, nil, folio+"-x", "Bubble tea", "2", "60", nil, nil)
-	a, err := e.cicloEscenario.svc.Aceptar(e.tenant(t), entrante, e.usuario)
+	// La conexión se suelta al terminar: una prueba que acepta muchos agotaría el pool.
+	ctx, soltar, err := e.app.AcquireTenant(context.Background(), e.empresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer soltar()
+	a, err := e.cicloEscenario.svc.Aceptar(ctx, entrante, e.usuario)
 	if err != nil {
 		t.Fatalf("aceptar %s: %v", folio, err)
 	}
@@ -358,6 +364,92 @@ func TestASlowCallThatLostTheLeaseDoesNotOverwriteTheOutcome(t *testing.T) {
 	}
 	if e.alertas.n() != 0 {
 		t.Fatalf("salió un correo de un aviso que sí se envió")
+	}
+}
+
+// UNA PASADA RECLAMA A LO MÁS UN LOTE, Y LOS CANCELADOS NO TAPAN LA COLA (revisión de código). La
+// subconsulta con `skip locked` se podía volver a ejecutar por cada fila y reclamar todos los
+// pendientes de golpe: atendidos en serie, el candado de los últimos vencía antes de mandarlos y otro
+// proceso los mandaba otra vez. Y un aviso cuyo pedido se canceló después se quedaba `pending` para
+// siempre, primero en la fila: con un lote de ésos, ningún aviso bueno volvía a salir.
+func TestClaimsAreBatchedAndCancelledOrdersDoNotClogTheQueue(t *testing.T) {
+	t.Parallel()
+	e := nuevoListo(t, "lote")
+	ahora := e.reloj.now()
+	ctx := e.tenant(t)
+	var cancelados []int64
+	for i := range 6 {
+		ent, ped := e.aceptado(t, "LT-C"+itoa(i))
+		if _, err := e.owner.Pool.Exec(context.Background(), `update orders set status = 'cancelada', cancel_reason = 'prueba', cancelled_at = now(), cancelled_by = $2 where id = $1`, ped, e.usuario); err != nil {
+			t.Fatal(err)
+		}
+		cancelados = append(cancelados, ent)
+	}
+	var buenos []int64
+	for i := range 7 {
+		ent, _ := e.aceptado(t, "LT-B"+itoa(i))
+		buenos = append(buenos, ent)
+	}
+	// Todos pendientes; los cancelados, más viejos (primeros en la fila).
+	for i, ent := range append(cancelados, buenos...) {
+		if _, err := e.owner.Pool.Exec(context.Background(), `update platform_incoming_orders
+			set ready_state = 'pending', ready_requested_at = $2, ready_next_at = $2 where id = $1`,
+			ent, ahora.Add(-time.Hour+time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claimed, err := e.app.QC(ctx).ClaimDuePlatformReady(ctx, db.ClaimDuePlatformReadyParams{Now: ahora, LeaseUntil: ahora.Add(time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed) == 0 || len(claimed) > 5 {
+		t.Fatalf("un reclamo tomó %d avisos; el lote es de 5 (y no cero: los cancelados no deben taparlo)", len(claimed))
+	}
+	for _, c := range claimed {
+		for _, x := range cancelados {
+			if c.ID == x {
+				t.Fatal("se reclamó el aviso de un pedido cancelado")
+			}
+		}
+	}
+	// La pasada cierra los de pedidos cancelados para que dejen de ocupar la fila.
+	e.pasada(t)
+	for _, x := range cancelados {
+		if s := e.listo(t, x); s.state != "cancelled" {
+			t.Fatalf("el aviso de un pedido cancelado quedó %q", s.state)
+		}
+	}
+}
+
+// UN PROCESO QUE MUERE A MEDIA LLAMADA NO REINTENTA PARA SIEMPRE: el intento se contó al reclamar, y
+// pasado el tope se rinde sin volver a llamar.
+func TestAPoisonNoticeGivesUpWithoutCallingAgain(t *testing.T) {
+	t.Parallel()
+	e := nuevoListo(t, "veneno")
+	entrante, _ := e.aceptado(t, "LS-17")
+	if _, err := e.owner.Pool.Exec(context.Background(), `update platform_incoming_orders
+		set ready_state = 'pending', ready_requested_at = $2, ready_next_at = $2, ready_attempts = 8 where id = $1`,
+		entrante, e.reloj.now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	e.pasada(t)
+	if s := e.listo(t, entrante); s.state != "failed" || e.decisor.listos.Load() != 0 || e.alertas.n() != 1 {
+		t.Fatalf("un aviso con los intentos agotados quedó %+v tras %d llamadas y %d correos", s, e.decisor.listos.Load(), e.alertas.n())
+	}
+}
+
+// UN ESTADO QUE EL POS NO CONOCE NO BORRA EL ÚLTIMO QUE SÍ CONOCÍA (revisión de código).
+func TestAnUnknownDeliveryStateKeepsTheLastKnownOne(t *testing.T) {
+	t.Parallel()
+	e := nuevoListo(t, "desconocido")
+	e.decisor.seguimiento = mustFixture(t, "en_camino_al_local")
+	entrante, _ := e.aceptado(t, "LS-18")
+	e.pasada(t)
+	e.decisor.seguimiento = mustFixture(t, "estado_desconocido")
+	e.reloj.avanza(time.Minute)
+	e.pasada(t)
+	if s := e.seguimiento(t, entrante); s.state != "to_pickup" || s.courier != "Repartidor" || s.ended != nil {
+		t.Fatalf("un estado desconocido dejó %+v", s)
 	}
 }
 
@@ -649,6 +741,12 @@ func TestFulfillmentQueriesAreIsolatedInTheThreeCases(t *testing.T) {
 		_ = q.SaveTracking(ctx, db.SaveTrackingParams{ID: entrante, Now: ahora, Ended: true})
 		_ = q.EndTracking(ctx, db.EndTrackingParams{ID: entrante, Now: ahora})
 		_, _ = q.FinishPlatformReady(ctx, db.FinishPlatformReadyParams{ID: entrante, ReadyState: db.PlatformReadyStateFailed, Now: ahora})
+		if n, err := q.MarkPlatformCancelled(ctx, db.MarkPlatformCancelledParams{ID: entrante, Now: ahora}); err == nil && n != 0 {
+			t.Fatal("otra empresa marcó como cancelado allá un pedido que no es suyo")
+		}
+		if n, err := q.CloseCancelledPlatformReady(ctx); err == nil && n != 0 {
+			t.Fatal("otra empresa cerró avisos que no son suyos")
+		}
 		svc := app.NewOrdersService(st, time.Now)
 		if b, err := svc.Board(ctx); err == nil {
 			for _, o := range b {
@@ -666,12 +764,12 @@ func TestFulfillmentQueriesAreIsolatedInTheThreeCases(t *testing.T) {
 		}
 	})
 	var state string
-	var ended *time.Time
+	var ended, cancelledAt *time.Time
 	if err := e.owner.Pool.QueryRow(context.Background(),
-		`select ready_state::text, tracking_ended_at from platform_incoming_orders where id = $1`, entrante).Scan(&state, &ended); err != nil {
+		`select ready_state::text, tracking_ended_at, platform_cancelled_at from platform_incoming_orders where id = $1`, entrante).Scan(&state, &ended, &cancelledAt); err != nil {
 		t.Fatal(err)
 	}
-	if state != "pending" || ended != nil {
+	if state != "pending" || ended != nil || cancelledAt != nil {
 		t.Fatalf("otra empresa escribió en el pedido: aviso %q, seguimiento terminado %v", state, ended)
 	}
 }

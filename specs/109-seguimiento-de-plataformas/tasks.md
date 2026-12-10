@@ -44,7 +44,7 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 - [X] T014 [US1] `DecisorDePedidos` suma `MarkReady` y `FetchTracking` en `server/internal/app/pedidos_de_plataforma.go`; el simulado (`server/internal/app/incoming_orders.go`) confirma «listo» y responde `ErrPlatformFeatureUnsupported` al seguimiento; actualizar los dobles de prueba (`decisorFalso`, `fakeClient`)
 - [X] T015 [US1] `PlatformFulfillmentService` con `RunPeriodically(ctx, every, companies)` y la pasada de aviso por empresa (`AcquireTenant`, barrido, reclamo, llamada, desenlace, alerta por el notifier) en `server/internal/app/platform_fulfillment.go`; sin datos personales en logs
 - [X] T016 [US1] Adaptadores en `server/cmd/api/main.go`: `uberClient.MarkReady` traduce `ErrPermanentRejection`; `didiClient` y `simulatedDiDi` → `ErrPlatformFeatureUnsupported`; arrancar el proceso cada 10 s con `activeCompanies` y el notifier de alertas
-- [X] T016b [US1] Test en `server/internal/app/platform_fulfillment_test.go` que capture el log (`slog`) de una pasada de aviso fallida y una de seguimiento con repartidor y falle si aparece el nombre del repartidor, su vehículo, el del cliente o el cuerpo de la respuesta (FR-011)
+- [X] T016b [US1] Test (de integración, porque necesita una pasada real) en `server/internal/integration/platform_fulfillment_test.go` que capture el log (`slog`) de una pasada de aviso fallida y una de seguimiento con repartidor y falle si aparece el nombre del repartidor, su vehículo, el del cliente o el cuerpo de la respuesta (FR-011)
 
 ## Phase 4: User Story 2 - Quien opera ve dónde va el repartidor (P2)
 
@@ -86,7 +86,7 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 ## Phase 7: Polish & Cross-Cutting
 
 - [X] T032 [P] Sección «Seguimiento y aviso de listo (spec 109)» en `docs/mecanica/plataformas.md`: disparador, barrido de 15 min, reclamo con cerco, reintentos y correo, consulta cada minuto hasta 3 h, cancelación vía `orders.status`, nombre del repartidor en el respaldo de producción, y lo no verificado en sandbox
-- [X] T033 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
+- [ ] T033 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
 - [ ] T034 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con base restaurada (quickstart.md), capturas solo en `test-results/`; entregar y cobrar los pedidos de prueba creados
 
 ## Dependencies

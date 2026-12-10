@@ -233,12 +233,12 @@ func main() {
 		slog.Warn("platform_orders_simulated", "detail", "aceptar y rechazar pedidos de plataforma no hablan con la plataforma")
 	}
 	// El aviso de «listo» y el seguimiento del repartidor (spec 109).
-	surtido := app.NewPlatformFulfillmentService(st, credentials, cfg.AlertEnvironment(), nil)
+	fulfillment := app.NewPlatformFulfillmentService(st, credentials, cfg.AlertEnvironment(), nil)
 	if notifier != nil {
-		surtido.WithAlerts(notifier.Report)
+		fulfillment.WithAlerts(notifier.Report)
 	}
 	if cfg.PlatformOrdersSimulated {
-		surtido.SimulateDecisions()
+		fulfillment.SimulateDecisions()
 	}
 	logMenuConfig(cfg)
 	media, err := catalogMedia(cfg, st)
@@ -343,7 +343,7 @@ func main() {
 	// Cada 10 s: el aviso de «listo» sale a lo más 10 s después de entregar, y cada pedido se consulta
 	// a lo más una vez por minuto (el servicio lleva la cuenta por pedido).
 	fondo.Go(func() {
-		app.RunPlatformFulfillmentPeriodically(ctxRecorte, 10*time.Second, surtido, activeCompanies)
+		app.RunPlatformFulfillmentPeriodically(ctxRecorte, 10*time.Second, fulfillment, activeCompanies)
 	})
 	// Los avisos de inventario en vivo (spec 084): lo que abre el trigger de existencias llega a la
 	// campana sin recargar. Con la conexión de la aplicación: LISTEN no lee tablas.

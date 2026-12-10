@@ -83,7 +83,7 @@ func escrituraPermitida(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if rutaDeListo.MatchString(r.URL.Path) && !strings.Contains(r.URL.Path, "/../") {
+	if readyRoute.MatchString(r.URL.Path) && !strings.Contains(r.URL.Path, "/../") && !strings.Contains(r.URL.Path, "/./") {
 		return true
 	}
 	for _, ruta := range escriturasPermitidas {
@@ -94,11 +94,12 @@ func escrituraPermitida(r *http.Request) bool {
 	return false
 }
 
-// rutaDeListo es la TERCERA escritura (spec 109): avisar que un pedido está listo para recoger.
+// readyRoute es la TERCERA escritura (spec 109): avisar que un pedido está listo para recoger.
 // Va como forma exacta y no como sufijo de escriturasPermitidas: un sufijo `/ready` dejaría pasar
-// cualquier otra ruta de la plataforma que terminara igual. Un solo segmento de id, sin `..`: la
-// ruta llega ya normalizada por net/url, y `[^/]+` no cruza segmentos.
-var rutaDeListo = regexp.MustCompile(`^/v1/delivery/order/[^/]+/ready$`)
+// cualquier otra ruta de la plataforma que terminara igual. `[^/]+` no cruza segmentos (un `%2F`
+// llega decodificado en Path y no empata); net/url NO normaliza `.` ni `..`, por eso esos dos
+// segmentos se rechazan aparte.
+var readyRoute = regexp.MustCompile(`^/v1/delivery/order/[^/]+/ready$`)
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

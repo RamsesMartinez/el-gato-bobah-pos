@@ -327,13 +327,15 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **La ruta de Uber** es `POST /v1/delivery/order/{id}/ready`, sin cuerpo (medida en el sandbox el
   2026-12-10; no está en la referencia pública). Es la tercera escritura de la lista blanca del
   transporte, con **forma exacta** (`rutaDeListo`), no sufijo.
-- **Una sola vez**: `ready_state is null` dentro del update que lo pide; el reclamo es
-  `for update skip locked` con la condición repetida afuera, suma el intento y corre
+- **Una sola vez**: `ready_state is null` dentro del update que lo pide; el reclamo es un lote de 5
+  con `= any(array(… for update skip locked))` (con `in (select …)` el planificador podía
+  re-ejecutar la subconsulta por fila y reclamar todo) y la condición repetida afuera, suma el intento y corre
   `ready_next_at` 60 s como candado; el desenlace se escribe con **cerco** sobre ese valor. Sin el
   cerco, una llamada lenta que perdió el candado pisaba el `sent` de otro proceso con un `failed` y
   mandaba un correo falso (lo atrapó `TestASlowCallThatLostTheLeaseDoesNotOverwriteTheOutcome`).
 - **Reintentos** 15 s, 30 s, 1, 2, 5 y 10 min; se rinde a los 8 intentos o a las 2 h, y de inmediato
-  con un 400/404/409/422. Al rendirse, correo por el notifier de la spec 070; quien opera no ve nada.
+  con un 400/404/422 (un 409 se toma como «ya estaba listo», sin verificar). Un aviso cuyo pedido
+  se canceló se cierra como `cancelled` para que no tape la fila. Al rendirse, correo por el notifier de la spec 070; quien opera no ve nada.
   DiDi responde «no aplica» (`unsupported`), sin correo: enchufarlo es implementar `MarkReady` y
   `FetchTracking` en su adaptador.
 - **Seguimiento**: `GET /v2/eats/order/{id}` como máximo una vez por minuto por pedido aceptado, con

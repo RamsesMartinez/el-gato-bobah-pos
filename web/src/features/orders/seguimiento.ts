@@ -27,12 +27,14 @@ export interface RenglonDeSeguimiento {
 export function renglonDeSeguimiento(t: PlatformTracking | undefined, zona: string, plataforma = 'La plataforma'): RenglonDeSeguimiento | null {
   if (!t) return null;
   if (t.platformCancelled) return { estado: `${plataforma} lo marca como cancelado`, detalle: '', tono: 'mal' };
-  const e = t.deliveryState ? ESTADOS[t.deliveryState] : undefined;
+  // Object.hasOwn y no `ESTADOS[x]` a secas: «constructor» o «toString» devolverían lo heredado.
+  const e = t.deliveryState && Object.hasOwn(ESTADOS, t.deliveryState) ? ESTADOS[t.deliveryState] : undefined;
   if (!e) return null;
+  const hora = t.pickupEta ? soloHora(t.pickupEta, zona) : '';
   const partes = [
-    t.pickupEta ? `recoge ${soloHora(t.pickupEta, zona)}` : '',
-    t.courierName ?? '',
-    t.courierVehicle ?? '',
+    hora ? `recoge ${hora}` : '',
+    t.courierName?.trim() ?? '',
+    t.courierVehicle?.trim() ?? '',
   ].filter((x) => x !== '');
   return { ...e, detalle: partes.join(' · ') };
 }
@@ -43,5 +45,6 @@ export function estadoDeCerrado(t: PlatformTracking | undefined, plataforma: str
   if (t.platformCancelled) return { texto: `Cancelado en ${plataforma}`, color: 'red' };
   if (t.deliveryState === 'delivered') return { texto: 'Entregado al cliente', color: 'green' };
   if (t.deliveryState === 'to_dropoff') return { texto: 'Con el repartidor', color: 'blue' };
+  if (t.deliveryState === 'failed') return { texto: 'La entrega falló', color: 'red' };
   return null;
 }
