@@ -26,7 +26,8 @@ export function AlertaDeEntrantes({ alarma = alarmaDeLaApp }: { alarma?: Alarma 
     return () => clearInterval(t);
   }, []);
 
-  // El sonido se fija ANTES de pedir que suene: así el primer ciclo ya es el de la empresa.
+  // El sonido se fija ANTES de pedir que suene. Hasta que llega el ajuste de la empresa suena el timbre
+  // de siempre, y al llegar la alarma cambia de sonido sin callar (configure).
   const ajuste = useIncomingSound();
   const sound = soundFor(pedidos, ajuste.sound);
   useEffect(() => {

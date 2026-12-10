@@ -23,7 +23,8 @@ Permiso: `orders.accept_incoming` **o** `business.configure`.
 ## PUT /api/v1/orders/incoming/sound
 
 Permiso: `business.configure`. Mismo cuerpo que el GET (se ignora `name`). Responde el GET ya
-guardado.
+guardado. `platforms` lleva solo las que cambian: una plataforma que no viene conserva su sonido (así
+una pantalla con la lista vieja no pisa lo que otra persona guardó). Máximo 50.
 
 - 400 `validation` si `sound` o el `sound` de una plataforma no está en el catálogo, si
   `everySeconds` ∉ {2,3,5,10,15}, si `volume` ∉ {25,50,75,100}, o si una plataforma no es de la

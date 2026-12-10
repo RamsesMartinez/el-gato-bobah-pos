@@ -165,13 +165,21 @@ export function crearAlarma(opts: { contexto?: () => ContextoDeAudio | null; ton
     },
     async preview(sound) {
       if (ctx && (ctx.state as string) === 'closed') descartar();
-      const c = contexto();
+      let c = contexto();
       if (!c) return false;
       if (c.state !== 'running') {
         try {
           await c.resume();
         } catch {
-          return false;
+          // `interrupted` en iOS: este contexto ya no revive; uno nuevo sí, como en desbloquear().
+          if (ctx === c) descartar();
+          c = contexto();
+          if (!c) return false;
+          try {
+            await c.resume();
+          } catch {
+            return false;
+          }
         }
       }
       if (c.state !== 'running') return false;

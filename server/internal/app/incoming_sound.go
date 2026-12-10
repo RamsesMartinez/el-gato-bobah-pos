@@ -49,8 +49,9 @@ func incomingSoundSettings(ctx context.Context, q *db.Queries) (domain.IncomingS
 	return out, nil
 }
 
-// SetSettings guarda el ajuste entero (gana el último que guarda) y deja el antes y el después en la
-// bitácora. Una plataforma que no es de la empresa —RLS la oculta— rechaza todo el cambio.
+// SetSettings guarda el sonido base, el intervalo, el volumen y el sonido de cada plataforma que venga
+// (gana el último que guarda); una plataforma que no viene conserva el suyo. Deja el antes y el después
+// en la bitácora. Una plataforma que no es de la empresa —RLS la oculta— rechaza todo el cambio.
 func (s *IncomingSoundService) SetSettings(ctx context.Context, actor int64, v domain.IncomingSoundSettings) (domain.IncomingSoundSettings, error) {
 	if err := v.Validate(); err != nil {
 		return domain.IncomingSoundSettings{}, err

@@ -17,12 +17,16 @@ const BASE = 'base';
 // marcado es siempre lo que respondió el servidor, nunca una elección que no se guardó.
 export function IncomingAlertSection() {
   const qc = useQueryClient();
-  const { data, isError, refetch } = useQuery({ queryKey: INCOMING_SOUND_KEY, queryFn: getIncomingSound });
+  // Se relee al abrir: otra persona pudo cambiar algo, o conectar una tienda, mientras tanto.
+  const { data, isError, refetch } = useQuery({ queryKey: INCOMING_SOUND_KEY, queryFn: getIncomingSound, refetchOnMount: 'always' });
   const guardar = useMutation({
     mutationFn: saveIncomingSound,
+    // El aviso del shell relee esta misma llave cada 15 s: una lectura que salió antes de guardar y
+    // llega después desmarcaría lo recién guardado y regresaría la alarma al ajuste viejo.
+    onMutate: () => qc.cancelQueries({ queryKey: INCOMING_SOUND_KEY }),
     onSuccess: (v) => qc.setQueryData(INCOMING_SOUND_KEY, v),
   });
-  const [para, setPara] = useState<string>(BASE);
+  const [elegida, setElegida] = useState<string>(BASE);
   const [sonando, setSonando] = useState<string | null>(null);
 
   if (isError) {
@@ -36,16 +40,22 @@ export function IncomingAlertSection() {
   if (!data) return <Spinner aria-label="Cargando" />;
 
   const plataformas = data.platforms ?? [];
-  const plataforma = plataformas.find((p) => String(p.id) === para);
+  // Si la plataforma elegida ya no está (se desconectó su tienda), se vuelve a Base, marcada.
+  const plataforma = plataformas.find((p) => String(p.id) === elegida);
+  const para = plataforma ? elegida : BASE;
   const actual = plataforma ? (plataforma.sound ?? BASE) : data.sound;
-  const cambiar = (p: Partial<IncomingSoundSettings>) => guardar.mutate({ ...data, platforms: plataformas, ...p });
+  // Solo viaja la plataforma que cambió: el servidor deja como están las que no vienen, y así una
+  // pantalla con la lista vieja no pisa lo que otra persona guardó en otra plataforma.
+  const cambiar = (p: Partial<IncomingSoundSettings>) =>
+    guardar.mutate({ sound: data.sound, everySeconds: data.everySeconds, volume: data.volume, platforms: [], ...p });
   const elegir = (id: string) => {
     if (!plataforma) cambiar({ sound: id });
-    else cambiar({ platforms: plataformas.map((p) => (p.id === plataforma.id ? { ...p, sound: id === BASE ? null : id } : p)) });
+    else cambiar({ platforms: [{ ...plataforma, sound: id === BASE ? null : id }] });
   };
-  const escuchar = (id: string) => {
+  const escuchar = async (id: string) => {
+    // «Sonando» solo si de verdad sonó: con el audio bloqueado el botón no finge.
+    if (!(await alarmaDeLaApp.preview({ sound: id, everySeconds: data.everySeconds, volume: data.volume }))) return;
     setSonando(id);
-    void alarmaDeLaApp.preview({ sound: id, everySeconds: data.everySeconds, volume: data.volume });
     setTimeout(() => setSonando((s) => (s === id ? null : s)), 1500);
   };
 
@@ -62,7 +72,7 @@ export function IncomingAlertSection() {
             const on = p.id === para;
             return (
               <Button key={p.id} aria-pressed={on} minH="44px" h="auto" py={1} gap={0} flexShrink={0} flexDirection="column"
-                variant={on ? 'subtle' : 'ghost'} colorPalette={on ? undefined : 'gray'} onClick={() => setPara(p.id)}>
+                variant={on ? 'subtle' : 'ghost'} colorPalette={on ? undefined : 'gray'} onClick={() => setElegida(p.id)}>
                 <Text fontWeight="700">{p.label}</Text>
                 <Text fontSize="xs" color="fg.muted">{p.resumen}</Text>
               </Button>
@@ -87,7 +97,7 @@ export function IncomingAlertSection() {
                   {s.label} {on && <LuCheck aria-hidden />}
                 </Button>
                 <Button minH="52px" minW="52px" variant="ghost" colorPalette="gray"
-                  aria-label={`${sonando === s.id ? 'Sonando' : 'Escuchar'} ${s.label}`} onClick={() => escuchar(s.id)}>
+                  aria-label={`${sonando === s.id ? 'Sonando' : 'Escuchar'} ${s.label}`} onClick={() => void escuchar(s.id)}>
                   {sonando === s.id ? <LuVolume2 /> : <LuPlay />}
                 </Button>
               </HStack>

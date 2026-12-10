@@ -83,8 +83,8 @@ func TestMigrationIncomingSoundOnARealBackup(t *testing.T) {
 	}
 }
 
-// sonidoEmpresa: una empresa con su fila de ajustes, Uber Eats con una tienda conectada y un admin.
-func sonidoEmpresa(t *testing.T, st *store.Store, slug string) empresaConTiendas {
+// soundCompany: una empresa con su fila de ajustes, Uber Eats con una tienda conectada y un admin.
+func soundCompany(t *testing.T, st *store.Store, slug string) empresaConTiendas {
 	t.Helper()
 	e := seedCompanyWithStores(t, st, slug, 1)
 	if err := st.WithTenant(context.Background(), e.company, func(q *db.Queries) error {
@@ -95,7 +95,7 @@ func sonidoEmpresa(t *testing.T, st *store.Store, slug string) empresaConTiendas
 	return e
 }
 
-func sonidoCtx(t *testing.T, st *store.Store, company int64) context.Context {
+func soundCtx(t *testing.T, st *store.Store, company int64) context.Context {
 	t.Helper()
 	ctx, soltar, err := st.AcquireTenant(context.Background(), company)
 	if err != nil {
@@ -111,10 +111,10 @@ func TestIncomingSoundSettingsSaveAndReject(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	ast := appRoleStore(t)
-	e := sonidoEmpresa(t, st, "sonido-a")
-	otra := sonidoEmpresa(t, st, "sonido-otra")
+	e := soundCompany(t, st, "sonido-a")
+	otra := soundCompany(t, st, "sonido-otra")
 	svc := app.NewIncomingSoundService(ast)
-	ctx := sonidoCtx(t, ast, e.company)
+	ctx := soundCtx(t, ast, e.company)
 
 	got, err := svc.Settings(ctx)
 	if err != nil {
@@ -165,6 +165,14 @@ func TestIncomingSoundSettingsSaveAndReject(t *testing.T) {
 	if after.Sound != "bell" || after.Volume != 50 || *after.Platforms[0].Sound != "siren" {
 		t.Fatalf("un cambio rechazado dejó algo a medias: %+v", after)
 	}
+	// Una plataforma que no viene en el cambio conserva su sonido.
+	kept, err := svc.SetSettings(ctx, e.user, domain.IncomingSoundSettings{Sound: "low", EverySeconds: 2, Volume: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Sound != "low" || kept.Platforms[0].Sound == nil || *kept.Platforms[0].Sound != "siren" {
+		t.Fatalf("omitir una plataforma le borró su sonido: %+v", kept)
+	}
 }
 
 // UNA EMPRESA SIN FILA DE AJUSTES no responde «guardado» sin guardar nada.
@@ -174,7 +182,7 @@ func TestIncomingSoundWithoutBusinessRowIsRejected(t *testing.T) {
 	ast := appRoleStore(t)
 	sin := makeCompany(t, st, "sonido-sin-fila")
 	user := makeUserIn(t, st, sin, "sonido-sin-fila-admin", "admin")
-	ctx := sonidoCtx(t, ast, sin)
+	ctx := soundCtx(t, ast, sin)
 	if _, err := app.NewIncomingSoundService(ast).SetSettings(ctx, user,
 		domain.IncomingSoundSettings{Sound: "bell", EverySeconds: 2, Volume: 100}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("sin fila de ajustes dio %v; quiere ErrValidation", err)
@@ -182,20 +190,20 @@ func TestIncomingSoundWithoutBusinessRowIsRejected(t *testing.T) {
 }
 
 // AISLAMIENTO EN LOS TRES CASOS DONDE RLS YA FALLÓ: otra empresa, conexión reciclada y sin empresa no
-// ven el aviso ni las plataformas de la dueña, y no pueden cambiarlos.
+// ven el aviso ni las plataformas de la owner, y no pueden cambiarlos.
 func TestIncomingSoundIsIsolated(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t)
 	ast := appRoleStore(t)
-	dueña := sonidoEmpresa(t, st, "sonido-duena")
-	otra := sonidoEmpresa(t, st, "sonido-ajena")
-	if _, err := app.NewIncomingSoundService(ast).SetSettings(sonidoCtx(t, ast, dueña.company), dueña.user,
+	owner := soundCompany(t, st, "sonido-duena")
+	otra := soundCompany(t, st, "sonido-ajena")
+	if _, err := app.NewIncomingSoundService(ast).SetSettings(soundCtx(t, ast, owner.company), owner.user,
 		domain.IncomingSoundSettings{Sound: "marimba", EverySeconds: 10, Volume: 25,
-			Platforms: []domain.PlatformSound{{PlatformID: int64(dueña.platform), Sound: new("low")}}}); err != nil {
+			Platforms: []domain.PlatformSound{{PlatformID: int64(owner.platform), Sound: new("low")}}}); err != nil {
 		t.Fatal(err)
 	}
 
-	inTheThreeCases(t, dueña.company, otra.company, func(t *testing.T, ast *store.Store, actx context.Context) {
+	inTheThreeCases(t, owner.company, otra.company, func(t *testing.T, ast *store.Store, actx context.Context) {
 		svc := app.NewIncomingSoundService(ast)
 		v, err := svc.Settings(actx)
 		if err != nil {
@@ -205,22 +213,22 @@ func TestIncomingSoundIsIsolated(t *testing.T) {
 			t.Fatalf("ve el aviso de otra empresa: %+v", v)
 		}
 		for _, p := range v.Platforms {
-			if p.PlatformID == int64(dueña.platform) {
+			if p.PlatformID == int64(owner.platform) {
 				t.Fatalf("ve la plataforma %d de otra empresa", p.PlatformID)
 			}
 		}
 		_, err = svc.SetSettings(actx, otra.user, domain.IncomingSoundSettings{Sound: "chime", EverySeconds: 2, Volume: 100,
-			Platforms: []domain.PlatformSound{{PlatformID: int64(dueña.platform)}}})
+			Platforms: []domain.PlatformSound{{PlatformID: int64(owner.platform)}}})
 		if !errors.Is(err, domain.ErrValidation) {
 			t.Fatalf("cambiar la plataforma de otra empresa dio %v; quiere ErrValidation", err)
 		}
 	})
-	v, err := app.NewIncomingSoundService(ast).Settings(sonidoCtx(t, ast, dueña.company))
+	v, err := app.NewIncomingSoundService(ast).Settings(soundCtx(t, ast, owner.company))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v.Sound != "marimba" || v.Volume != 25 || v.Platforms[0].Sound == nil || *v.Platforms[0].Sound != "low" {
-		t.Fatalf("el aviso de la dueña cambió desde otra sesión: %+v", v)
+		t.Fatalf("el aviso de la owner cambió desde otra sesión: %+v", v)
 	}
 }
 

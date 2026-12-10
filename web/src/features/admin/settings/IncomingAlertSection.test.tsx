@@ -8,6 +8,7 @@ import { IncomingAlertSection } from './IncomingAlertSection';
 let guardado: IncomingSoundSettings;
 const guardar = vi.fn();
 const preview = vi.fn(async (_sound: unknown) => true);
+let qc: QueryClient;
 
 vi.mock('../../../api/incomingSound', () => ({
   INCOMING_SOUND_KEY: ['pedidos-entrantes', 'sonido'],
@@ -17,7 +18,7 @@ vi.mock('../../../api/incomingSound', () => ({
 vi.mock('../../../shared/entrantes/alarma', () => ({ alarmaDeLaApp: { preview: (a: unknown) => preview(a) } }));
 
 function pinta() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<Provider><QueryClientProvider client={qc}><IncomingAlertSection /></QueryClientProvider></Provider>);
 }
 
@@ -27,9 +28,11 @@ beforeEach(() => {
     platforms: [{ id: 2, name: 'Uber Eats', sound: null }, { id: 3, name: 'Rappi', sound: 'low' }],
   };
   guardar.mockReset();
+  // Como el servidor: una plataforma que no viene conserva su sonido, y responde el ajuste completo.
   guardar.mockImplementation(async (s: IncomingSoundSettings) => {
-    guardado = s;
-    return s;
+    const cambio = s.platforms ?? [];
+    guardado = { ...s, platforms: (guardado.platforms ?? []).map((p) => cambio.find((c) => c.id === p.id) ?? p) };
+    return guardado;
   });
   preview.mockClear();
 });
@@ -66,7 +69,7 @@ describe('Ajustes › Aviso de pedidos (maqueta C)', () => {
     pinta();
     fireEvent.click(await screen.findByRole('button', { name: 'Campana' }));
     await waitFor(() => expect(guardar).toHaveBeenCalled());
-    expect(guardar.mock.calls[0][0]).toMatchObject({ sound: 'bell', everySeconds: 2, volume: 100 });
+    expect(guardar.mock.calls[0][0]).toEqual({ sound: 'bell', everySeconds: 2, volume: 100, platforms: [] });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Campana' })).toHaveAttribute('aria-pressed', 'true'));
   });
 
@@ -75,11 +78,39 @@ describe('Ajustes › Aviso de pedidos (maqueta C)', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Uber Eats/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Sirena corta' }));
     await waitFor(() => expect(guardar).toHaveBeenCalledTimes(1));
-    expect(guardar.mock.calls[0][0].platforms).toEqual([{ id: 2, name: 'Uber Eats', sound: 'siren' }, { id: 3, name: 'Rappi', sound: 'low' }]);
+    // Solo la plataforma que cambió: otra pantalla con la lista vieja no pisa lo que alguien más guardó.
+    expect(guardar.mock.calls[0][0].platforms).toEqual([{ id: 2, name: 'Uber Eats', sound: 'siren' }]);
     fireEvent.click(screen.getByRole('button', { name: /Rappi/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Igual que el base' }));
     await waitFor(() => expect(guardar).toHaveBeenCalledTimes(2));
-    expect(guardar.mock.calls[1][0].platforms[1]).toEqual({ id: 3, name: 'Rappi', sound: null });
+    expect(guardar.mock.calls[1][0].platforms).toEqual([{ id: 3, name: 'Rappi', sound: null }]);
+  });
+
+  // Un sondeo que salió antes de guardar y llega después no puede desmarcar lo recién guardado.
+  it('al guardar cancela la lectura en vuelo', async () => {
+    pinta();
+    const cancelar = vi.spyOn(qc, 'cancelQueries');
+    fireEvent.click(await screen.findByRole('button', { name: 'Campana' }));
+    await waitFor(() => expect(cancelar).toHaveBeenCalledWith({ queryKey: ['pedidos-entrantes', 'sonido'] }));
+  });
+
+  it('si el navegador no deja sonar, el botón no dice «Sonando»', async () => {
+    preview.mockResolvedValueOnce(false);
+    pinta();
+    fireEvent.click(await screen.findByRole('button', { name: 'Escuchar Campana' }));
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Sonando Campana' })).not.toBeInTheDocument();
+  });
+
+  // La plataforma elegida desapareció (se desconectó su tienda): se vuelve a Base, con su pestaña
+  // marcada, en vez de mostrar los sonidos del base sin decirlo.
+  it('si la plataforma elegida desaparece, vuelve a Base marcada', async () => {
+    pinta();
+    fireEvent.click(await screen.findByRole('button', { name: /Uber Eats/ }));
+    guardado = { ...guardado, platforms: [{ id: 3, name: 'Rappi', sound: 'low' }] };
+    await qc.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Uber Eats/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /^Base/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   // Un fallo no deja marcada una elección que no se guardó.

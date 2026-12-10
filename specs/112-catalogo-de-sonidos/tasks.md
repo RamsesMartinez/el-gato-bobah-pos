@@ -56,7 +56,7 @@
 ## Phase 6: Polish
 
 - [X] T028 Renglón de la spec 112 en `docs/mecanica/plataformas.md` (reemplaza «siempre al máximo» de la 107)
-- [ ] T029 `/revision-de-codigo` sobre el diff; cada hallazgo se corrige con su test
+- [X] T029 `/revision-de-codigo` sobre el diff; cada hallazgo se corrige con su test. Corregido: lectura en vuelo que pisaba lo guardado (cancelQueries), la pantalla mandaba la lista vieja de plataformas (ahora solo la que cambia; el servidor conserva las demás), pestaña huérfana, «Sonando» sin sonar, «Escuchar» mudo en iOS tras una llamada, tope de 50 plataformas, nombres en inglés. Cada uno con su test
 - [ ] T030 `make db-restaurar` y prueba con usuario nuevo a 1024×600 contra el `make start` del worktree (capturas solo en `test-results/`); lo observado se anota aquí
 - [ ] T031 Gates: `go build ./... && go test ./...`, `make test-integration`, `bun run lint`, `bun run vitest run`, `bun run build`; luego `make ci-local`
 

@@ -235,3 +235,17 @@ describe('alarma con el ajuste de la empresa', () => {
     expect(fuentes).toHaveLength(0);
   });
 });
+
+// iOS deja el contexto `interrupted` tras una llamada y resume() rechaza para siempre: «Escuchar»
+// tiene que recuperarse igual que la alarma, con un contexto nuevo.
+describe('preview con un contexto que ya no revive', () => {
+  it('si resume() falla, crea un contexto nuevo y suena', async () => {
+    const muerto = contextoFalso(false).ctx;
+    (muerto as unknown as { resume: () => Promise<void> }).resume = vi.fn(async () => { throw new Error('interrupted'); });
+    const vivo = contextoFalso(true);
+    const crear = vi.fn().mockReturnValueOnce(muerto).mockReturnValue(vivo.ctx);
+    const a = crearAlarma({ contexto: crear });
+    expect(await a.preview({ sound: 'bell', everySeconds: 2, volume: 100 })).toBe(true);
+    expect(vivo.fuentes).toHaveLength(1);
+  });
+});

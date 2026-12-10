@@ -18,6 +18,9 @@ var IncomingSoundEverySeconds = []int{2, 3, 5, 10, 15}
 // lo que la spec 093 quiso impedir.
 var IncomingSoundVolumes = []int{100, 75, 50, 25}
 
+// MaxIncomingSoundPlatforms es el tope de plataformas en un solo cambio.
+const MaxIncomingSoundPlatforms = 50
+
 // PlatformSound es el sonido propio de una plataforma; nil = igual que el base.
 type PlatformSound struct {
 	PlatformID int64   `json:"id"`
@@ -49,12 +52,17 @@ func (s IncomingSoundSettings) Validate() error {
 	if !slices.Contains(IncomingSoundVolumes, s.Volume) {
 		return fmt.Errorf("%w: el volumen va de 25 %% a 100 %%", ErrValidation)
 	}
-	vistas := map[int64]bool{}
+	// Una empresa tiene un puñado de plataformas; el tope deja fuera un cuerpo que convierta un PUT
+	// en miles de updates dentro de una transacción.
+	if len(s.Platforms) > MaxIncomingSoundPlatforms {
+		return fmt.Errorf("%w: demasiadas plataformas", ErrValidation)
+	}
+	seen := map[int64]bool{}
 	for _, p := range s.Platforms {
-		if vistas[p.PlatformID] {
+		if seen[p.PlatformID] {
 			return fmt.Errorf("%w: la plataforma %d viene dos veces", ErrValidation, p.PlatformID)
 		}
-		vistas[p.PlatformID] = true
+		seen[p.PlatformID] = true
 		if p.Sound != nil && !slices.Contains(IncomingSounds, *p.Sound) {
 			return fmt.Errorf("%w: el sonido %q no existe", ErrValidation, *p.Sound)
 		}

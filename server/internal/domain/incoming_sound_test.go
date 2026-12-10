@@ -26,6 +26,11 @@ func TestIncomingSoundSettingsValidate(t *testing.T) {
 		{"volumen arriba del máximo", func(s *IncomingSoundSettings) { s.Volume = 150 }, true},
 		{"cada 1 s: los sonidos se encimarían", func(s *IncomingSoundSettings) { s.EverySeconds = 1 }, true},
 		{"cada 30 s: un pedido pasaría inadvertido", func(s *IncomingSoundSettings) { s.EverySeconds = 30 }, true},
+		{"más plataformas que el tope", func(s *IncomingSoundSettings) {
+			for i := range MaxIncomingSoundPlatforms + 1 {
+				s.Platforms = append(s.Platforms, PlatformSound{PlatformID: int64(i + 1)})
+			}
+		}, true},
 		{"la misma plataforma dos veces", func(s *IncomingSoundSettings) {
 			s.Platforms = []PlatformSound{{PlatformID: 1}, {PlatformID: 1, Sound: new("bell")}}
 		}, true},
