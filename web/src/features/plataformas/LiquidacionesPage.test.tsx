@@ -142,7 +142,26 @@ describe('LiquidacionesPage', () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([tienda(1, 'Centro')]);
     montar();
     expect(await screen.findByRole('columnheader', { name: 'Tienda' })).toBeInTheDocument();
-    expect(within(screen.getByTestId('liquidacion-122')).getByText('Capturado a mano')).toBeInTheDocument();
+    expect(within(await screen.findByTestId('liquidacion-122')).getByText('Sin tienda')).toBeInTheDocument();
+  });
+
+  // Una plataforma sin tiendas: la columna no diría nada en ningún renglón.
+  it('en una plataforma sin tiendas no sale la columna Tienda', async () => {
+    montar('/plataformas/liquidaciones?p=7');
+    await screen.findByTestId('liquidacion-122');
+    expect(screen.queryByRole('columnheader', { name: 'Tienda' })).not.toBeInTheDocument();
+  });
+
+  it('con una tienda elegida y sin pedidos, el mensaje nombra la tienda', async () => {
+    settlements.list.mockResolvedValue({ range: { from: '2026-12-07', to: '2026-12-13' }, total: 0, items: [] });
+    montar('/plataformas/liquidaciones?p=6&t=2');
+    expect(await screen.findByText('No hay pedidos de Sur en este periodo.')).toBeInTheDocument();
+  });
+
+  it('la hoja dice el folio y el total del pedido', async () => {
+    montar();
+    await userEvent.click(await screen.findByTestId('liquidacion-120'));
+    expect(await within(await screen.findByRole('dialog')).findByText('Liquidación de Uber Eats · 8C21F · $186')).toBeInTheDocument();
   });
 
   it('el renglón se abre también con el teclado', async () => {
@@ -169,7 +188,7 @@ describe('LiquidacionesPage', () => {
     montar();
     await userEvent.click(await screen.findByTestId('liquidacion-120'));
     const hoja = await screen.findByRole('dialog');
-    expect(within(hoja).getByText('Liquidación de Uber Eats')).toBeInTheDocument();
+    expect(within(hoja).getByText(/^Liquidación de Uber Eats/)).toBeInTheDocument();
     const listas = settlements.list.mock.calls.length;
     const resumenes = settlements.summary.mock.calls.length;
     for (const [campo, v] of [['Venta que reporta', '186'], ['Comisión', '30'], ['Depositado (neto)', '156']]) {

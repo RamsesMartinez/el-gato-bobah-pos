@@ -31,12 +31,14 @@ export interface PlatformSectionContext extends PlatformTabs {
  * solo si la plataforma elegida tiene dos o más. Pone el único `Page` de la sección: las secciones
  * no anidan otro, que serían 48 px de relleno que no separa nada.
  */
-export function PlatformSection({ title, fill, allStores, storeChips = true, toolbar, actions, children }: {
+export function PlatformSection({ title, fill, allStores, preferStores, storeChips = true, toolbar, actions, children }: {
   title: string;
   /** Columna flex de alto completo, para una tabla con scroll propio y paginador al pie. */
   fill?: boolean;
   /** Agrega el chip «Todas» y lo elige por omisión (Liquidaciones). */
   allStores?: boolean;
+  /** Sin plataforma en la URL, abre en la primera que tiene tiendas (Resumen). */
+  preferStores?: boolean;
   /** Conexión ya lista todas las tiendas: ahí los chips repetirían la lista. */
   storeChips?: boolean;
   /** Va en el renglón de los chips, a su izquierda (el periodo de Liquidaciones). */
@@ -45,7 +47,7 @@ export function PlatformSection({ title, fill, allStores, storeChips = true, too
   actions?: (ctx: PlatformSectionContext) => ReactNode;
   children: (ctx: PlatformSectionContext) => ReactNode;
 }) {
-  const tabs = usePlatformTabs({ allStores });
+  const tabs = usePlatformTabs({ allStores, preferStores });
   const { platforms, platform, stores, store } = tabs;
   const conteo = (id: number) => tabs.allConnections.filter((c) => c.platformId === id).length;
   // Con «Todas» basta una tienda para mostrar chips: si la URL eligió esa tienda, «Todas» es la
@@ -66,6 +68,7 @@ export function PlatformSection({ title, fill, allStores, storeChips = true, too
               label: platformBrand(p.name).label,
               icon: <PlatformBadge name={p.name} />,
               count: conteo(p.id),
+              countLabel: `${conteo(p.id)} tiendas`,
             }))} />
         )}
         {ctx && actions && <Box ml="auto">{actions(ctx)}</Box>}

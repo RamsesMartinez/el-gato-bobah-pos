@@ -101,6 +101,24 @@ describe('ConexionPage', () => {
   });
 
   // La acción que borra va apartada y con su confirmación: nunca un toque directo.
+  // Sin acceso posible a la app, «Conectar otra tienda» llevaba a «Primero conecta… arriba», donde no
+  // hay nada: un callejón sin salida.
+  it('una plataforma que este sistema no sabe conectar no ofrece alta y dice a quién pedírselo', async () => {
+    montar('/plataformas/conexion?p=5');
+    expect(await screen.findByText('DiDi Food todavía no se puede conectar desde aquí. Pídeselo a quien te instaló el sistema.')).toBeInTheDocument();
+    expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conectar otra tienda/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Primero conecta/)).not.toBeInTheDocument();
+  });
+
+  it('Rappi se lleva a mano y manda a Menú y precios', async () => {
+    montar('/plataformas/conexion?p=7');
+    expect(await screen.findByText('Rappi se lleva a mano: sus precios se capturan en Menú y precios.')).toBeInTheDocument();
+    expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Menú y precios/ }));
+    expect(api.tiendasDisponibles).not.toHaveBeenCalled();
+  });
+
   // Si no se pudo contar, decir «no hay nada que perder» es afirmar algo que no se sabe.
   it('si no se pudo contar las parejas lo dice y ofrece reintentar, sin ofrecer quitar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
@@ -168,6 +186,9 @@ describe('ConexionPage', () => {
   // llegue al final. Sin descartarla, la pantalla queda mostrando las tiendas de otra app —con sus
   // nombres reales, así que se ve bien— y el alta conecta la tienda a la plataforma equivocada.
   it('descarta las tiendas de una plataforma que ya no está elegida', async () => {
+    // Una segunda plataforma que este despliegue sí sabe conectar.
+    vi.mocked(api.getCredentialsState).mockImplementation(async (id: number) =>
+      ({ available: id === 6 || id === 7, environment: 'production', configured: false, needsRecapture: false }));
     let responderUber: (t: api.TiendaDePlataforma[]) => void = () => {};
     vi.mocked(api.tiendasDisponibles).mockImplementation((id) =>
       id === 6
@@ -370,7 +391,7 @@ describe('Acceso a la app de la plataforma', () => {
     montar('/plataformas/conexion?p=5');
     await screen.findByText('Tus tiendas');
     await vi.waitFor(() => expect(api.getCredentialsState).toHaveBeenCalledWith(5));
-    expect(screen.queryByRole('button', { name: /Conectar con Didi/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conectar con DiDi Food/ })).not.toBeInTheDocument();
   });
 
   // El cliente nunca ve «Prueba»/«Pruebas» (spec 107, R9): el tipo de app se nombra como el portal.
@@ -560,10 +581,10 @@ describe('DiDi (spec 105)', () => {
   // Uber: quien la abre buscaría permisos que DiDi no tiene.
   it('pide App ID y App Secret, y su ayuda no habla de Uber', async () => {
     montar('/plataformas/conexion?p=5');
-    await userEvent.click(await screen.findByRole('button', { name: /Conectar con Didi/ }));
-    expect(screen.getByLabelText('App ID de Didi')).toBeInTheDocument();
-    expect(screen.getByLabelText('App Secret de Didi')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Dónde encontrar las credenciales de Didi/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Conectar con DiDi Food/ }));
+    expect(screen.getByLabelText('App ID de DiDi Food')).toBeInTheDocument();
+    expect(screen.getByLabelText('App Secret de DiDi Food')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Dónde encontrar las credenciales de DiDi Food/ }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toMatch(/developer\.didi-food\.com/);
     expect(dialog.textContent).toMatch(/elige tu app/);
@@ -632,9 +653,9 @@ describe('DiDi (spec 105)', () => {
     vi.mocked(api.listarConexiones).mockImplementation(async () => [{ ...didiStore, credentialsConfigured: guardado }]);
     montar('/plataformas/conexion?p=5');
     expect(await screen.findByText('Falta conectar con DiDi')).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: /Conectar con Didi/ }));
-    await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
-    await userEvent.type(screen.getByLabelText('App Secret de Didi'), 'secreto-de-prueba-0123456789');
+    await userEvent.click(await screen.findByRole('button', { name: /Conectar con DiDi Food/ }));
+    await userEvent.type(screen.getByLabelText('App ID de DiDi Food'), '5764607636157235207');
+    await userEvent.type(screen.getByLabelText('App Secret de DiDi Food'), 'secreto-de-prueba-0123456789');
     await userEvent.click(screen.getByRole('button', { name: /Comprobar y guardar/ }));
     expect(await screen.findByText('Falta autorizar en DiDi')).toBeInTheDocument();
   });
@@ -649,8 +670,8 @@ describe('DiDi (spec 105)', () => {
     vi.mocked(api.estadoDeLlave).mockImplementation(async () => ({ configured: true, rotating: rotating }));
     montar('/plataformas/conexion?p=5');
     await userEvent.click(await screen.findByRole('button', { name: /Cambiar credenciales/ }));
-    await userEvent.type(screen.getByLabelText('App ID de Didi'), '5764607636157235207');
-    await userEvent.type(screen.getByLabelText('App Secret de Didi'), 'otro-secreto-de-prueba-0123');
+    await userEvent.type(screen.getByLabelText('App ID de DiDi Food'), '5764607636157235207');
+    await userEvent.type(screen.getByLabelText('App Secret de DiDi Food'), 'otro-secreto-de-prueba-0123');
     await userEvent.click(screen.getByRole('button', { name: /Comprobar y guardar/ }));
     expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
   });
@@ -673,14 +694,14 @@ describe('DiDi (spec 105)', () => {
     await screen.findByText('DiDi Centro', { exact: false });
     await vi.waitFor(() => expect(api.estadoDeLlave).toHaveBeenCalledWith(5));
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(/Pedidos de Didi|App Secret anterior/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pedidos de DiDi Food|App Secret anterior/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Poner la llave|Cambiar la llave/ })).not.toBeInTheDocument();
     unmount();
 
     vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
     montar('/plataformas/conexion?p=5');
     expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
-    expect(screen.getByText('App Secret anterior de Didi')).toBeInTheDocument();
+    expect(screen.getByText('App Secret anterior de DiDi Food')).toBeInTheDocument();
     // Su ayuda es la de la llave de webhooks de Uber: con DiDi no aplica.
     expect(screen.queryByRole('button', { name: /Dónde encontrar la llave/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Poner la llave|Cambiar la llave/ })).not.toBeInTheDocument();

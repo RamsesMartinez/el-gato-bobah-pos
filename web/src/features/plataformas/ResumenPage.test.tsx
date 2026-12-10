@@ -65,11 +65,37 @@ describe('ResumenPage', () => {
   it('la tarjeta de la tienda dice su sucursal, si recibe pedidos, cuándo se leyó y cuántos sin pareja', async () => {
     montar();
     expect(await screen.findByText('Sucursal Centro', { selector: 'p' })).toBeInTheDocument();
-    expect(screen.getByText('Matriz')).toBeInTheDocument();
+    expect(screen.getByText('Sucursal: Matriz')).toBeInTheDocument();
     expect(screen.getByText('Recibe pedidos')).toBeInTheDocument();
     expect(screen.getByText(/Menú leído el/)).toBeInTheDocument();
     expect(await screen.findByText('12 platillos sin pareja')).toBeInTheDocument();
     expect(api.diferencias).toHaveBeenCalledWith(1);
+  });
+
+  // Abrir en una plataforma vacía cuando otra tiene tiendas obligaba a buscar la pestaña buena.
+  it('abre en la primera plataforma que tiene tiendas', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([tienda({ id: 4, platformId: 5, platformName: 'Didi', label: 'DiDi Centro' })]);
+    montar();
+    expect(await screen.findByText('DiDi Centro', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('sin tiendas en ninguna, abre en la primera plataforma', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([]);
+    montar();
+    expect(await screen.findByText('Uber Eats no está conectado')).toBeInTheDocument();
+  });
+
+  it('una tienda sin conexión ofrece ir a Conexión', async () => {
+    montar('/plataformas/resumen?p=6&t=2');
+    await userEvent.click(await screen.findByRole('button', { name: /Ir a Conexión/ }));
+    expect(screen.getByTestId('donde').textContent).toBe('/plataformas/conexion?p=6');
+  });
+
+  it('el conteo de tiendas de la pestaña se anuncia como «2 tiendas»', async () => {
+    montar();
+    const globo = await screen.findByTestId('segmented-count-6');
+    expect(globo).toHaveAttribute('aria-label', '2 tiendas');
+    expect(globo).toHaveAttribute('title', '2 tiendas');
   });
 
   it('una tienda sin acceso a la app dice «Sin conexión»', async () => {
@@ -77,6 +103,13 @@ describe('ResumenPage', () => {
     expect(await screen.findByText('Sucursal Sur', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getByText('Sin conexión')).toBeInTheDocument();
     expect(screen.getByText('Nunca se ha leído su menú')).toBeInTheDocument();
+    // Con conexión no hay a dónde ir.
+  });
+
+  it('una tienda que recibe pedidos no ofrece ir a Conexión', async () => {
+    montar();
+    await screen.findByText('Recibe pedidos');
+    expect(screen.queryByRole('button', { name: /Ir a Conexión/ })).not.toBeInTheDocument();
   });
 
   // El conteo de Resumen y el de Liquidaciones tienen que ser el mismo número: mismo endpoint y la

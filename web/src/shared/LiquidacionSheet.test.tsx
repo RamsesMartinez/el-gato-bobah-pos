@@ -119,4 +119,25 @@ describe('LiquidacionSheet', () => {
       expect(api.save).toHaveBeenCalledWith(187, expect.objectContaining({ netAmount: '-31.20' }));
     });
   });
+
+  // La referencia y el documento llevan letras: con el teclado decimal no se pueden escribir.
+  it('la referencia y el documento abren el teclado de texto; los importes, el decimal', async () => {
+    montar();
+    expect(await screen.findByLabelText('Referencia del depósito')).not.toHaveAttribute('inputmode', 'decimal');
+    expect(screen.getByLabelText('Documento')).not.toHaveAttribute('inputmode', 'decimal');
+    expect(screen.getByLabelText('Comisión')).toHaveAttribute('inputmode', 'decimal');
+  });
+
+  // Con varias hojas abiertas en una tarde, el título dice de qué pedido es.
+  it('el título dice el folio y el total del pedido cuando se los pasan', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Provider>
+          <LiquidacionSheet orderId={187} plataforma="Uber Eats" folio="8C21F" total="186.00" isOpen onClose={() => {}} />
+        </Provider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Liquidación de Uber Eats · 8C21F · $186')).toBeInTheDocument();
+  });
 });

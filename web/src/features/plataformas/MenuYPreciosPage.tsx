@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, HStack, Input, Text, VStack } from '@chakra-ui/react';
 import { LuLink2, LuLock, LuSearch } from 'react-icons/lu';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import { preciosDeLaTienda, type ConexionDePlataforma } from '../../api/plataformas';
@@ -29,7 +29,7 @@ import { PlatformSection } from './PestanasDePlataforma';
 export function MenuYPreciosPage() {
   const navegar = useNavigate();
   return (
-    <PlatformSection title="Menú y precios"
+    <PlatformSection title="Menú y precios" fill
       actions={({ store }) => store && (
         <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/${store.id}/emparejar`)}>
           <LuLink2 /> Emparejar
@@ -48,9 +48,18 @@ type StoreView = 'differences' | 'prices';
 // Dos vistas y no una debajo de otra: a 1024×600 la comparación empujaba los precios de la tienda
 // fuera de la pantalla. Cada una acota su lista en dvh.
 function ConnectedStore({ store, label }: { store: ConexionDePlataforma; label: string }) {
-  const [view, setView] = useState<StoreView>('differences');
+  // En la URL (`?v=precios`) y no en el estado del componente: cambiar de tienda lo vuelve a montar
+  // (`key`), y la vista elegida tiene que sobrevivir a eso y a recargar.
+  const [params, setParams] = useSearchParams();
+  const view: StoreView = params.get('v') === 'precios' ? 'prices' : 'differences';
+  const setView = (v: StoreView) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (v === 'prices') next.set('v', 'precios');
+    else next.delete('v');
+    return next;
+  }, { replace: true });
   return (
-    <VStack align="stretch" gap={3}>
+    <VStack align="stretch" gap={3} flex="1" minH={0} overflowY="auto">
       <Segmented<StoreView> label="Vista" value={view} onChange={setView}
         options={[{ value: 'differences', label: 'Diferencias' }, { value: 'prices', label: 'Precios de la tienda' }]} />
       {view === 'differences'
@@ -142,14 +151,14 @@ function ManualPrices({ platform, label }: { platform: MenuPlatform; label: stri
   const synced = menu?.platformSynced?.[platform.id] ?? {};
 
   return (
-    <VStack align="stretch" gap={2}>
+    <VStack align="stretch" gap={2} flex="1" minH={0}>
       <HStack justify="space-between" wrap="wrap" gap={2}>
         <Text fontWeight="bold">Precios en {label}</Text>
         <SearchBox value={q} onChange={setQ} />
       </HStack>
-      {/* Acotada en dvh: `overflowY` sin alto no hace scroll, la caja crece y saca de la tableta lo
-          que viene debajo. Con ~200 productos la lista larga es el caso normal. */}
-      <Box data-testid="lista-de-precios-a-mano" maxH="60dvh" overflowY="auto" borderWidth="1px" borderRadius="lg">
+      {/* Ocupa el alto que queda de la página (`Page fill`) con scroll propio: `overflowY` sin alto
+          no hace scroll —la caja crece—, y un tope fijo en dvh dejaba ~210 px en blanco a 1280×854. */}
+      <Box data-testid="lista-de-precios-a-mano" flex="1" minH={0} overflowY="auto" borderWidth="1px" borderRadius="lg">
         {products.length === 0 && <Text p={3} color="fg.muted">Ningún producto coincide.</Text>}
         {products.map((p) => {
           const base = Number(p.price);

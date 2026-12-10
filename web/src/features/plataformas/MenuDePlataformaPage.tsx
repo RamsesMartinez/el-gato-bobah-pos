@@ -155,15 +155,17 @@ export function MenuDePlataformaPage({ conexion }: { conexion: ConexionDePlatafo
                     : `Leído el ${horaNegocio.fechaYHora(ultima.startedAt)}`}
           </Text>
         </VStack>
-        <Button
-          minH="44px"
-          onClick={pedirLectura}
-          loading={leyendo}
-          disabled={!conexion.credentialsConfigured}
-        >
-          <LuRefreshCw /> Leer ahora
-        </Button>
+        {conexion.credentialsConfigured && (
+          <Button minH="44px" onClick={pedirLectura} loading={leyendo}>
+            <LuRefreshCw /> Leer ahora
+          </Button>
+        )}
       </HStack>
+
+      {/* Sin acceso a la app no hay lectura posible: solo el mensaje de arriba, sin pestañas sobre
+          una lista que no puede existir. */}
+      {conexion.credentialsConfigured && (
+      <>
 
       {ultima?.stale && (
         <Badge colorPalette="orange" alignSelf="flex-start">
@@ -216,6 +218,8 @@ export function MenuDePlataformaPage({ conexion }: { conexion: ConexionDePlatafo
             <RenglonDeDiferencia key={`${d.kind}-${d.externalId ?? d.localId}`} d={d} />
           ))}
         </Box>
+      )}
+      </>
       )}
     </VStack>
   );

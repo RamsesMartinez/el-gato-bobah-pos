@@ -50,18 +50,19 @@ export function LiquidacionesPage() {
       {({ platform, brand, store, stores, loading }) => (
         // `key`: cambiar de periodo, plataforma o tienda vuelve a la primera página.
         <Settlements key={`${platform.id}-${store?.id ?? 'all'}-${preset}`} platformId={platform.id} label={brand.label}
-          connectionId={store?.id ?? null} preset={preset} severalStores={stores.length > 1} ready={!loading} />
+          connectionId={store?.id ?? null} storeLabel={store?.label} preset={preset} hasStores={stores.length > 0} ready={!loading} />
       )}
     </PlatformSection>
   );
 }
 
-function Settlements({ platformId, label, connectionId, preset, severalStores, ready }: {
+function Settlements({ platformId, label, connectionId, storeLabel, preset, hasStores, ready }: {
   platformId: number;
   label: string;
   connectionId: number | null;
+  storeLabel?: string;
   preset: SettlementsPreset;
-  severalStores: boolean;
+  hasStores: boolean;
   /** Las tiendas ya llegaron: antes, la tienda de la URL todavía no se sabe y se pediría «Todas». */
   ready: boolean;
 }) {
@@ -88,8 +89,8 @@ function Settlements({ platformId, label, connectionId, preset, severalStores, r
   const items = lista.data?.items ?? [];
   const total = lista.data?.total ?? 0;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  // Con «Todas»: la tienda de cada pedido si hay varias, o si alguno se capturó a mano (sin tienda).
-  const showStore = connectionId === null && (severalStores || items.some((r) => r.connectionId === null));
+  // Con «Todas» y solo si la plataforma tiene tiendas: sin ninguna, la columna no diría nada.
+  const showStore = connectionId === null && hasStores;
 
   return (
     <>
@@ -134,7 +135,7 @@ function Settlements({ platformId, label, connectionId, preset, severalStores, r
                 <Table.Cell maxW="220px">
                   <Text whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">{r.platformOrderRef || '—'}</Text>
                 </Table.Cell>
-                {showStore && <Table.Cell color="fg.muted">{r.storeLabel ?? 'Capturado a mano'}</Table.Cell>}
+                {showStore && <Table.Cell color="fg.muted">{r.storeLabel ?? 'Sin tienda'}</Table.Cell>}
                 <Table.Cell textAlign="end" fontWeight="700">{moneyExact(r.total)}</Table.Cell>
                 <Table.Cell><Estado r={r} /></Table.Cell>
               </Table.Row>
@@ -143,7 +144,7 @@ function Settlements({ platformId, label, connectionId, preset, severalStores, r
               <Table.Row>
                 <Table.Cell colSpan={showStore ? 5 : 4}>
                   <Text color="fg.muted" py={8} textAlign="center">
-                    {lista.isError ? 'No se pudo traer la lista. Intenta de nuevo en un momento.' : `No hay pedidos de ${label} en este periodo.`}
+                    {lista.isError ? 'No se pudo traer la lista. Intenta de nuevo en un momento.' : `No hay pedidos de ${storeLabel ?? label} en este periodo.`}
                   </Text>
                 </Table.Cell>
               </Table.Row>
@@ -164,7 +165,8 @@ function Settlements({ platformId, label, connectionId, preset, severalStores, r
       </HStack>
 
       {abierta && (
-        <LiquidacionSheet orderId={abierta.orderId} plataforma={label} isOpen onClose={() => setAbierta(null)} />
+        <LiquidacionSheet orderId={abierta.orderId} plataforma={label}
+          folio={abierta.platformOrderRef || abierta.reference || undefined} total={abierta.total} isOpen onClose={() => setAbierta(null)} />
       )}
     </>
   );

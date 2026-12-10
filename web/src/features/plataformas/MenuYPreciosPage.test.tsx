@@ -89,6 +89,18 @@ describe('MenuYPreciosPage · tienda conectada', () => {
     expect(within(taro).queryByRole('button')).not.toBeInTheDocument();
   });
 
+  // Cambiar de tienda no regresa a «Diferencias»: quien compara precios de dos tiendas quiere ver
+  // los de la otra, no volver a buscar la vista.
+  it('cambiar de tienda conserva la vista de precios', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([tienda, { ...tienda, id: 2, label: 'Sucursal Sur' }]);
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Precios de la tienda' }));
+    await screen.findByText('Perlas');
+    await userEvent.click(screen.getByRole('button', { name: 'Sucursal Sur' }));
+    await vi.waitFor(() => expect(api.preciosDeLaTienda).toHaveBeenCalledWith(2));
+    expect(screen.getByRole('button', { name: 'Precios de la tienda' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('Emparejar va en el renglón del título y lleva al emparejamiento de esa tienda', async () => {
     montar();
     await screen.findByRole('button', { name: /Emparejar/ });
@@ -119,7 +131,10 @@ describe('MenuYPreciosPage · plataforma a mano', () => {
     montar('/plataformas/menu?p=7');
     const caja = await screen.findByTestId('lista-de-precios-a-mano');
     expect(getComputedStyle(caja).overflowY).toBe('auto');
-    expect(getComputedStyle(caja).maxHeight).toMatch(/dvh/);
+    // Ocupa el alto que queda (Page fill + flex 1), no un tope fijo que a 1280×854 deja blanco abajo.
+    expect(getComputedStyle(caja).flexGrow).toBe('1');
+    expect(getComputedStyle(caja).minHeight).toBe('0px');
+    expect(['', 'none']).toContain(getComputedStyle(caja).maxHeight);
     await userEvent.type(screen.getByRole('textbox', { name: 'Buscar producto' }), 'mat');
     expect(screen.getByTestId('precio-a-mano-2')).toBeInTheDocument();
     expect(screen.queryByTestId('precio-a-mano-1')).not.toBeInTheDocument();

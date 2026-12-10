@@ -13,6 +13,9 @@ import { useHoraDelNegocio } from '../hooks/useHoraDelNegocio';
 interface Props {
   orderId: number;
   plataforma: string;
+  /** Para que el título diga de qué pedido es (Liquidaciones abre una hoja tras otra). */
+  folio?: string;
+  total?: string;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -25,7 +28,7 @@ interface Props {
 //
 // LOS SIETE CAMPOS DE DINERO VAN EN DOS COLUMNAS. Apilados son ~630 px y la pantalla mide 600, antes
 // del encabezado y de los ~250 px que se lleva el teclado numérico al abrirse.
-export function LiquidacionSheet({ orderId, plataforma, isOpen, onClose }: Props) {
+export function LiquidacionSheet({ orderId, plataforma, folio, total, isOpen, onClose }: Props) {
   const qc = useQueryClient();
   const horaNegocio = useHoraDelNegocio();
   const { data, isLoading } = useQuery({
@@ -79,7 +82,9 @@ export function LiquidacionSheet({ orderId, plataforma, isOpen, onClose }: Props
           pantalla completa, dejando el botón de guardar debajo del teclado. */}
       <DrawerContent borderTopRadius="l3" maxH="92dvh" display="flex" flexDirection="column">
         <DrawerHeader pb={1}>
-          <Text fontSize="lg" fontWeight="700">Liquidación de {plataforma}</Text>
+          <Text fontSize="lg" fontWeight="700">
+            {[`Liquidación de ${plataforma}`, folio, total !== undefined ? money(total) : null].filter(Boolean).join(' · ')}
+          </Text>
           <Text fontSize="sm" color="fg.muted">
             Copia los importes tal como vienen en el documento de pago.
           </Text>
@@ -111,8 +116,8 @@ export function LiquidacionSheet({ orderId, plataforma, isOpen, onClose }: Props
                 </Box>
               </Grid>
               <Campo etiqueta="Referencia del depósito" valor={valores.payoutReference}
-                onChange={cambiar('payoutReference')} ancho />
-              <Campo etiqueta="Documento" valor={valores.documentRef} onChange={cambiar('documentRef')} ancho />
+                onChange={cambiar('payoutReference')} ancho texto />
+              <Campo etiqueta="Documento" valor={valores.documentRef} onChange={cambiar('documentRef')} ancho texto />
               {faltan.length > 0 && (
                 <Text fontSize="sm" color="fg.muted">
                   Captura la venta que reporta, la comisión y el depositado. Si el documento dice
@@ -146,8 +151,10 @@ export function LiquidacionSheet({ orderId, plataforma, isOpen, onClose }: Props
   );
 }
 
-function Campo({ etiqueta, valor, onChange, ayuda, ancho }: {
+function Campo({ etiqueta, valor, onChange, ayuda, ancho, texto }: {
   etiqueta: string; valor: string; onChange: (v: string) => void; ayuda?: string; ancho?: boolean;
+  // texto: la referencia y el documento llevan letras; el teclado decimal no las tiene.
+  texto?: boolean;
 }) {
   return (
     <Box gridColumn={ancho ? '1 / -1' : undefined}>
@@ -157,7 +164,7 @@ function Campo({ etiqueta, valor, onChange, ayuda, ancho }: {
         // inputMode y no type="number": el teclado numérico sale igual y el campo no hereda las
         // flechitas ni el redondeo del navegador, que en una tableta son dos formas de cambiar un
         // importe sin querer.
-        inputMode="decimal" autoComplete="off" spellCheck={false} />
+        inputMode={texto ? 'text' : 'decimal'} autoComplete="off" spellCheck={false} />
       {ayuda && <Text fontSize="xs" color="fg.muted" mt={1}>{ayuda}</Text>}
     </Box>
   );

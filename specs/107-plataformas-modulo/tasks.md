@@ -86,9 +86,9 @@ description: "Tareas de Plataformas como módulo propio, precio por tienda y liq
 ## Phase 9: Polish
 
 - [X] T041 Documentar en `docs/mecanica/plataformas.md`: precio por tienda (tablas, regla, sucursal de precios, relleno, filas `platform` viejas ignoradas y su borrado posterior), liquidaciones (predicado único) y el módulo; quitar el renglón de `several_stores_same_platform`
-- [ ] T042 `cd server && go build ./... && go test ./...`; `make test-integration`; `cd web && bun run lint && bun run vitest run && bun run build`
-- [ ] T043 `/revision-de-codigo` y corregir lo que encuentre con su test
-- [ ] T044 Prueba con usuario nuevo contra el `make start` del worktree con base restaurada (`make db-restaurar`), a 1280×854 y 1024×600, con dos tiendas de Uber; capturas solo en `test-results/`
+- [X] T042 `cd server && go build ./... && go test ./...`; `make test-integration`; `cd web && bun run lint && bun run vitest run && bun run build`
+- [X] T043 `/revision-de-codigo` y corregir lo que encuentre con su test
+- [X] T044 Prueba con usuario nuevo contra el `make start` del worktree con base restaurada (`make db-restaurar`), a 1280×854 y 1024×600, con dos tiendas de Uber; capturas solo en `test-results/`
 - [ ] T045 `make ci-local` verde; PR a `develop`, CI verde, merge con develop al día
 
 ## Dependencies

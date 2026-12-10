@@ -15,7 +15,7 @@ import { storeStatus } from './estadoDeTienda';
 // «Resumen»: cómo está la tienda elegida y los accesos a lo que hay que hacer con ella.
 export function ResumenPage() {
   return (
-    <PlatformSection title="Resumen">
+    <PlatformSection title="Resumen" preferStores>
       {({ platform, brand, store, loading }) =>
         loading ? <Text color="fg.muted">Cargando…</Text>
           : store ? <StoreCard store={store} platform={platform} />
@@ -53,7 +53,7 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
       <HStack justify="space-between" align="start" wrap="wrap" gap={2}>
         <VStack align="start" gap={0}>
           <Text fontSize="lg" fontWeight="800">{store.label}</Text>
-          {store.branchName && <Text color="fg.muted">{store.branchName}</Text>}
+          {store.branchName && <Text color="fg.muted">Sucursal: {store.branchName}</Text>}
         </VStack>
         <Badge colorPalette={estado.ok ? 'green' : 'orange'} size="lg">{estado.label}</Badge>
       </HStack>
@@ -76,6 +76,11 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
         )}
       </VStack>
       <HStack gap={2} mt={4} wrap="wrap">
+        {!estado.ok && (
+          <Button minH="44px" onClick={() => navegar(`/plataformas/conexion${storeQuery(platform.id)}`)}>
+            <LuPlug /> Ir a Conexión
+          </Button>
+        )}
         <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/menu${storeQuery(platform.id, store.id)}`)}>
           <LuListChecks /> Menú y precios
         </Button>

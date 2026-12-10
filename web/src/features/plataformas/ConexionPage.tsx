@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
-import { LuLink2, LuPlus, LuTrash2 } from 'react-icons/lu';
+import { LuLink2, LuListChecks, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { borrarConexion, isDiDi, parejasDeLaConexion, type ConexionDePlataforma } from '../../api/plataformas';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { borrarConexion, getCredentialsState, isDiDi, parejasDeLaConexion, type ConexionDePlataforma } from '../../api/plataformas';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import type { MenuPlatform } from '../../types/pos';
 import { Alta, DiDiAuthorization, LlaveDePedidos, PlatformConnection } from './conexion';
 import { PlatformSection } from './PestanasDePlataforma';
-import { CONNECTIONS_KEY } from './usePlatformTabs';
+import { CONNECTIONS_KEY, storeQuery } from './usePlatformTabs';
 import { storeStatus } from './estadoDeTienda';
 
 /**
@@ -45,6 +45,16 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   const [refreshKey, setRefreshKey] = useState(0);
   const didi = isDiDi(platform.name);
 
+  // Sin acceso posible a la app (este sistema no sabe hablar con esa plataforma), dar de alta una
+  // tienda lleva a «primero conecta», donde no hay nada que hacer: se dice qué sí se puede.
+  const cred = useQuery({
+    queryKey: ['platform-credentials', platform.id],
+    queryFn: () => getCredentialsState(platform.id),
+    retry: false,
+  });
+  const connectable = !!cred.data?.available;
+  const handManaged = platform.name.trim().toLowerCase() === 'rappi';
+
   const refrescar = () => qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
 
   // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
@@ -76,10 +86,10 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   return (
     <VStack align="stretch" gap={4}>
       <Box>
-        <PlatformConnection platformId={platform.id} platformName={platform.name}
+        <PlatformConnection platformId={platform.id} platformName={platform.name} label={label}
           onSaved={() => { setRefreshKey((n) => n + 1); void refrescar(); }} />
         {stores.length > 0 && (
-          <LlaveDePedidos key={refreshKey} platformId={platform.id} platformName={platform.name} rotationOnly={didi} />
+          <LlaveDePedidos key={refreshKey} platformId={platform.id} platformName={label} rotationOnly={didi} />
         )}
       </Box>
 
@@ -122,8 +132,21 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
       {/* EL FORMULARIO NO OCUPA ALTO CUANDO NO SE VA A USAR. Conectar una tienda se hace una vez
           por sucursal; con el formulario siempre desplegado, la ocasional le cobra 250 px a la
           tableta. Sin ninguna tienda no hay nada más que hacer aquí, así que ahí va abierto. */}
-      {!loading && (stores.length === 0 || abrirAlta ? (
-        <Alta platformId={platform.id} platformName={platform.name}
+      {!loading && !cred.isPending && !connectable && (
+        handManaged ? (
+          <HStack gap={3} wrap="wrap">
+            <Text>{label} se lleva a mano: sus precios se capturan en Menú y precios.</Text>
+            <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/menu${storeQuery(platform.id)}`)}>
+              <LuListChecks /> Menú y precios
+            </Button>
+          </HStack>
+        ) : (
+          <Text>{label} todavía no se puede conectar desde aquí. Pídeselo a quien te instaló el sistema.</Text>
+        )
+      )}
+
+      {!loading && connectable && (stores.length === 0 || abrirAlta ? (
+        <Alta platformId={platform.id} platformName={platform.name} label={label}
           onListo={() => { setAbrirAlta(false); void refrescar(); }} />
       ) : (
         <Button minH="44px" variant="outline" alignSelf="flex-start" onClick={() => setAbrirAlta(true)}>

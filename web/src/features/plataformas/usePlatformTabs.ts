@@ -30,7 +30,7 @@ export interface PlatformTabs {
 // usePlatformTabs lee y escribe la plataforma y la tienda elegidas en la búsqueda de la URL
 // (`?p=<plataforma>&t=<tienda>`): recargar no las pierde, y un acceso desde Resumen llega a la misma
 // tienda. Por omisión, la primera plataforma y su primera tienda; con `allStores`, «Todas».
-export function usePlatformTabs({ allStores = false }: { allStores?: boolean } = {}): PlatformTabs {
+export function usePlatformTabs({ allStores = false, preferStores = false }: { allStores?: boolean; preferStores?: boolean } = {}): PlatformTabs {
   const [params, setParams] = useSearchParams();
   const { data: menu, isPending: menuPending } = useMenu();
   // La lista de tiendas la sirve el servidor a quien configura plataformas. Sin ese permiso
@@ -46,6 +46,7 @@ export function usePlatformTabs({ allStores = false }: { allStores?: boolean } =
   const byStore = allConnections.find((c) => String(c.id) === tParam);
   const platform = platforms.find((p) => p.id === pParam)
     ?? platforms.find((p) => p.id === byStore?.platformId)
+    ?? (preferStores ? platforms.find((p) => allConnections.some((c) => c.platformId === p.id)) : undefined)
     ?? platforms[0]
     ?? null;
   const stores = allConnections.filter((c) => c.platformId === platform?.id);

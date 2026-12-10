@@ -109,6 +109,9 @@ describe('MenuDePlataformaPage', () => {
   it('dice cuando la tienda no está conectada', async () => {
     montar(conexion({ credentialsConfigured: false, lastRead: null }));
     expect(await screen.findByText(/No se puede leer el menú hasta conectar con la plataforma/)).toBeInTheDocument();
+    // Solo el mensaje: las pestañas sobre una lista que no puede existir confunden.
+    expect(screen.queryByRole('button', { name: /Por corregir/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Solo en un lado/ })).not.toBeInTheDocument();
   });
 
   // Cambiar de chip cambia la tienda: la comparación se vuelve a pedir para la nueva.

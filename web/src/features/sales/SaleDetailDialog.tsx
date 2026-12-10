@@ -256,6 +256,7 @@ export function SaleDetailDialog({ venta: sale, isOpen, onClose }: {
         )}
         {sale.platform && (
           <LiquidacionSheet orderId={sale.id} plataforma={sale.platform}
+            folio={sale.platformOrderRef || orderRef(sale) || undefined} total={sale.total}
             isOpen={capturando} onClose={() => setCapturando(false)} />
         )}
       </DialogContent>

@@ -30,7 +30,9 @@ import { formatExpiryDay } from '../../utils/horaDelNegocio';
  * y cada una recibe la plataforma de la pestaña elegida.
  */
 
-export function Alta({ platformId, platformName, onListo }: { platformId: number; platformName: string; onListo: () => void }) {
+// `platformName` es el nombre guardado (decide si es DiDi); `label`, el que se muestra (marca.ts).
+export function Alta({ platformId, platformName, label: brandLabel, onListo }: { platformId: number; platformName: string; label?: string; onListo: () => void }) {
+  const shown = brandLabel ?? platformName;
   // LA TIENDA SE ELIGE, NO SE TECLEA.
   //
   // El identificador es un UUID —`3806dacf-965d-4b09-91b6-6d40ad5e15db`— y es el único dato del
@@ -90,7 +92,7 @@ export function Alta({ platformId, platformName, onListo }: { platformId: number
   return (
     <Box borderWidth="1px" borderRadius="md" p={4}>
       <Text fontWeight="semibold" mb={3}>
-        Conectar una tienda de {platformName}
+        Conectar una tienda de {shown}
       </Text>
       <VStack align="stretch" gap={3}>
         {didi && (
@@ -110,7 +112,7 @@ export function Alta({ platformId, platformName, onListo }: { platformId: number
             )}
             {noAccess && (
               <Text color="fg.warning">
-                Primero conecta con {platformName} arriba, en el acceso a la app.
+                Primero conecta con {shown} arriba, en el acceso a la app.
               </Text>
             )}
             {tiendas !== null && tiendas.length > 0 && (
@@ -198,7 +200,9 @@ export function Alta({ platformId, platformName, onListo }: { platformId: number
  * EL SECRETO NO VUELVE A LA PANTALLA: el servidor solo dice cuál app (el Client ID no es secreto) y
  * si se puede usar. Con él se aceptan pedidos a nombre del negocio.
  */
-export function PlatformConnection({ platformId, platformName, onSaved }: { platformId: number; platformName: string; onSaved?: () => void }) {
+export function PlatformConnection({ platformId, platformName: rawName, label, onSaved }: { platformId: number; platformName: string; label?: string; onSaved?: () => void }) {
+  // Lo visible con el nombre de la marca; DiDi se reconoce por el nombre guardado.
+  const platformName = label ?? rawName;
   const [estado, setEstado] = useState<CredentialsState | null>(null);
   const [editando, setEditando] = useState(false);
   const [clientId, setClientId] = useState('');
@@ -215,7 +219,7 @@ export function PlatformConnection({ platformId, platformName, onSaved }: { plat
   useEffect(cargar, [cargar]);
 
   // Cada plataforma nombra sus credenciales a su manera; se muestran como las escribe su portal.
-  const didi = isDiDi(platformName);
+  const didi = isDiDi(rawName);
   const idLabel = didi ? 'App ID' : 'Client ID';
   const secretLabel = didi ? 'App Secret' : 'Client Secret';
   // El tipo de app de Uber, con el nombre que se lee en su portal (en inglés). El cliente nunca ve
