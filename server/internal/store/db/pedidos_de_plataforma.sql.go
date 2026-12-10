@@ -851,6 +851,7 @@ type ListProductCostsForPlatformLinesRow struct {
 	CurrentCost decimal.Decimal `json:"current_cost"`
 }
 
+// El costo vigente de los platillos emparejados: el renglón de plataforma lo copia, como el mostrador.
 func (q *Queries) ListProductCostsForPlatformLines(ctx context.Context, ids []int64) ([]ListProductCostsForPlatformLinesRow, error) {
 	rows, err := q.db.Query(ctx, listProductCostsForPlatformLines, ids)
 	if err != nil {
@@ -926,6 +927,7 @@ select coalesce((select p.name::text
                    join platform_connections c on c.id = i.connection_id
                    join delivery_platforms p on p.id = c.delivery_platform_id
                   where i.order_id = $1::bigint
+                  order by i.id
                   limit 1), '')::text as platform_name
 `
 

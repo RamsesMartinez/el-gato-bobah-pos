@@ -236,3 +236,19 @@ func TestSplitPlatformOptionsSendsPairedOnesToTheLineOnce(t *testing.T) {
 		t.Fatalf("con todo emparejado la nota no lleva opciones: %q", PlatformLineNotes(n))
 	}
 }
+
+// LA MISMA OPCIÓN EN DOS RAMAS ES UNA SOLA OPCIÓN DEL RENGLÓN, con las cantidades sumadas. Con dos
+// filas de la misma opción, editar las opciones del renglón (que las indexa por opción) perdía una
+// al reescribirlas y dejaba mal el costo del renglón.
+func TestSplitPlatformOptionsMergesTheSameOptionFromTwoBranches(t *testing.T) {
+	id := func(v int64) *int64 { return &v }
+	paired, _ := SplitPlatformOptions([]PlatformLineOption{
+		{Name: "Queso extra", Quantity: price("1"), OptionID: id(5)},
+		{Name: "Combo", Quantity: price("2"), Options: []PlatformLineOption{
+			{Name: "Queso extra", Quantity: price("1"), OptionID: id(5)},
+		}},
+	})
+	if len(paired) != 1 || paired[0] != (PlatformPairedOption{OptionID: 5, Qty: 3}) {
+		t.Fatalf("opciones del renglón = %+v; quería una sola con 3 (1 suelta + 1 por cada uno de los 2 combos)", paired)
+	}
+}

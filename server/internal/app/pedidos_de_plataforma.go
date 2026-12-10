@@ -1160,7 +1160,12 @@ func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph
 			}
 			costo := snap.productCost[*producto]
 			for _, o := range emparejadas {
-				costo = costo.Add(snap.options[o.OptionID].CurrentCost.Mul(decimal.NewFromInt(int64(o.Qty))))
+				op, ok := snap.options[o.OptionID]
+				if !ok {
+					// La FK del renglón entrante garantiza que existe; sin ella se guardaría una opción sin nombre.
+					return fmt.Errorf("la opción %d del pedido no está en el catálogo", o.OptionID)
+				}
+				costo = costo.Add(op.CurrentCost.Mul(decimal.NewFromInt(int64(o.Qty))))
 			}
 			lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{
 				OrderID:     pedido,

@@ -336,6 +336,7 @@ select mo.id, mo.name::text as name, mg.name::text as group_title, mo.current_co
  where mo.id = any(sqlc.arg(ids)::bigint[]);
 
 -- name: ListProductCostsForPlatformLines :many
+-- El costo vigente de los platillos emparejados: el renglón de plataforma lo copia, como el mostrador.
 select id, current_cost from products where id = any(sqlc.arg(ids)::bigint[]);
 
 -- name: PlatformThatCollectedOrder :one
@@ -345,4 +346,5 @@ select coalesce((select p.name::text
                    join platform_connections c on c.id = i.connection_id
                    join delivery_platforms p on p.id = c.delivery_platform_id
                   where i.order_id = sqlc.arg(order_id)::bigint
+                  order by i.id
                   limit 1), '')::text as platform_name;

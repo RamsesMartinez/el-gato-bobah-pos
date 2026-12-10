@@ -212,8 +212,21 @@ type PlatformPairedOption struct {
 //
 // Las opciones del renglón son piezas enteras (smallint); una cantidad que no lo es se queda en la
 // nota. El almacén no depende de esto: lo descuenta el árbol completo al aceptar.
+//
+// La misma opción en dos ramas sale una vez, con las cantidades sumadas: la edición de opciones de
+// un renglón las indexa por opción, y con dos filas perdía una.
 func SplitPlatformOptions(opts []PlatformLineOption) (paired []PlatformPairedOption, note []PlatformLineOption) {
-	return splitPlatformOptions(opts, decimal.NewFromInt(1))
+	all, note := splitPlatformOptions(opts, decimal.NewFromInt(1))
+	pos := map[int64]int{}
+	for _, p := range all {
+		if i, ok := pos[p.OptionID]; ok && int64(paired[i].Qty)+int64(p.Qty) <= MaxOrderQty.IntPart() {
+			paired[i].Qty += p.Qty
+			continue
+		}
+		pos[p.OptionID] = len(paired)
+		paired = append(paired, p)
+	}
+	return paired, note
 }
 
 func splitPlatformOptions(opts []PlatformLineOption, factor decimal.Decimal) (paired []PlatformPairedOption, note []PlatformLineOption) {
