@@ -61,6 +61,45 @@ func (q *Queries) DeleteProductPlatformPrice(ctx context.Context, arg DeleteProd
 	return result.RowsAffected(), nil
 }
 
+const dropStoreOptionPriceWithoutCapture = `-- name: DropStoreOptionPriceWithoutCapture :exec
+delete from platform_store_option_prices sp
+ where sp.connection_id = $1 and sp.modifier_option_id = $2
+   and not exists (select 1 from platform_item_links l
+                    where l.connection_id = sp.connection_id and l.modifier_option_id = sp.modifier_option_id
+                      and l.is_capture_price)
+`
+
+type DropStoreOptionPriceWithoutCaptureParams struct {
+	ConnectionID     int64 `json:"connection_id"`
+	ModifierOptionID int64 `json:"modifier_option_id"`
+}
+
+func (q *Queries) DropStoreOptionPriceWithoutCapture(ctx context.Context, arg DropStoreOptionPriceWithoutCaptureParams) error {
+	_, err := q.db.Exec(ctx, dropStoreOptionPriceWithoutCapture, arg.ConnectionID, arg.ModifierOptionID)
+	return err
+}
+
+const dropStoreProductPriceWithoutCapture = `-- name: DropStoreProductPriceWithoutCapture :exec
+delete from platform_store_product_prices sp
+ where sp.connection_id = $1 and sp.product_id = $2
+   and not exists (select 1 from platform_item_links l
+                    where l.connection_id = sp.connection_id and l.product_id = sp.product_id
+                      and l.is_capture_price)
+`
+
+type DropStoreProductPriceWithoutCaptureParams struct {
+	ConnectionID int64 `json:"connection_id"`
+	ProductID    int64 `json:"product_id"`
+}
+
+// Al deshacer o mover una pareja: si ninguna pareja de la tienda da ya el precio de captura de ese
+// producto, su precio copiado deja de cobrarse (si no, seguiría ganando con «lo pone la plataforma»
+// un producto que la tienda ya no vende, y bloquearía la captura a mano).
+func (q *Queries) DropStoreProductPriceWithoutCapture(ctx context.Context, arg DropStoreProductPriceWithoutCaptureParams) error {
+	_, err := q.db.Exec(ctx, dropStoreProductPriceWithoutCapture, arg.ConnectionID, arg.ProductID)
+	return err
+}
+
 const getPlatformByID = `-- name: GetPlatformByID :one
 
 select id, name, price_markup_pct, is_active from delivery_platforms where id = $1

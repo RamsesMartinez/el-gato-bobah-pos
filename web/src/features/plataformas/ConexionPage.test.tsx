@@ -101,6 +101,38 @@ describe('ConexionPage', () => {
   });
 
   // La acción que borra va apartada y con su confirmación: nunca un toque directo.
+  // Si no se pudo contar, decir «no hay nada que perder» es afirmar algo que no se sabe.
+  it('si no se pudo contar las parejas lo dice y ofrece reintentar, sin ofrecer quitar', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
+    ]);
+    vi.mocked(api.parejasDeLaConexion).mockRejectedValueOnce(new Error('red')).mockResolvedValueOnce(7);
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitar Sucursal Centro' }));
+    const hoja = await screen.findByRole('dialog');
+    expect(await within(hoja).findByText(/No se pudo comprobar cuántos platillos emparejados se pierden/)).toBeInTheDocument();
+    expect(within(hoja).queryByText(/No hay platillos emparejados/)).not.toBeInTheDocument();
+    expect(within(hoja).queryByRole('button', { name: 'Quitar' })).not.toBeInTheDocument();
+    await userEvent.click(within(hoja).getByRole('button', { name: 'Reintentar' }));
+    expect(await within(hoja).findByText(/Se pierden 7 platillos/)).toBeInTheDocument();
+    expect(api.borrarConexion).not.toHaveBeenCalled();
+  });
+
+  // Un borrado que falló no se ve como hecho: la hoja sigue abierta y lo dice.
+  it('si no se pudo quitar, la hoja sigue abierta con el error', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
+    ]);
+    vi.mocked(api.parejasDeLaConexion).mockResolvedValue(3);
+    vi.mocked(api.borrarConexion).mockRejectedValue(new Error('500'));
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitar Sucursal Centro' }));
+    const hoja = await screen.findByRole('dialog');
+    await userEvent.click(await within(hoja).findByRole('button', { name: 'Quitar' }));
+    expect(await within(hoja).findByText(/No se pudo quitar la tienda/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('quitar una tienda pide confirmación antes de borrar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
       { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
@@ -232,8 +264,11 @@ describe('ConexionPage', () => {
       { id: 3, platformId: 5, platformName: 'Didi', externalStoreId: 'ghi', label: 'DiDi Centro', active: true, credentialsConfigured: true, lastRead: null },
     ]);
     montar();
-    expect(await screen.findByText('Matriz · Recibe pedidos')).toBeInTheDocument();
-    expect(screen.getByText('Sur · Falta conectar con Uber Eats')).toBeInTheDocument();
+    const centro = (await screen.findByText('Matriz')).closest('[data-testid="tienda"]') as HTMLElement;
+    expect(within(centro).getByText('Recibe pedidos')).toBeInTheDocument();
+    const sur = screen.getByText('Sur').closest('[data-testid="tienda"]') as HTMLElement;
+    // El mismo estado, con las mismas palabras, que la tarjeta de Resumen.
+    expect(within(sur).getByText('Sin conexión')).toBeInTheDocument();
     // Solo la plataforma de la pestaña.
     expect(screen.queryByText('DiDi Centro')).not.toBeInTheDocument();
   });

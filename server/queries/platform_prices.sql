@@ -129,3 +129,20 @@ select sp.modifier_option_id, o.name, o.price_delta as base_price, sp.price_delt
   join modifier_options o on o.id = sp.modifier_option_id and o.company_id = sp.company_id
  where sp.connection_id = $1
  order by o.name, sp.modifier_option_id;
+
+-- name: DropStoreProductPriceWithoutCapture :exec
+-- Al deshacer o mover una pareja: si ninguna pareja de la tienda da ya el precio de captura de ese
+-- producto, su precio copiado deja de cobrarse (si no, seguiría ganando con «lo pone la plataforma»
+-- un producto que la tienda ya no vende, y bloquearía la captura a mano).
+delete from platform_store_product_prices sp
+ where sp.connection_id = @connection_id and sp.product_id = @product_id
+   and not exists (select 1 from platform_item_links l
+                    where l.connection_id = sp.connection_id and l.product_id = sp.product_id
+                      and l.is_capture_price);
+
+-- name: DropStoreOptionPriceWithoutCapture :exec
+delete from platform_store_option_prices sp
+ where sp.connection_id = @connection_id and sp.modifier_option_id = @modifier_option_id
+   and not exists (select 1 from platform_item_links l
+                    where l.connection_id = sp.connection_id and l.modifier_option_id = sp.modifier_option_id
+                      and l.is_capture_price);

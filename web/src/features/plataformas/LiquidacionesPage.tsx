@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { Badge, Box, Button, HStack, Table, Text } from '@chakra-ui/react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
@@ -47,20 +47,23 @@ export function LiquidacionesPage() {
           <Picker size="sm" value={preset} options={PERIODS} onChange={setPreset} title="Periodo" />
         </Box>
       )}>
-      {({ platform, brand, store, stores }) => (
+      {({ platform, brand, store, stores, loading }) => (
+        // `key`: cambiar de periodo, plataforma o tienda vuelve a la primera página.
         <Settlements key={`${platform.id}-${store?.id ?? 'all'}-${preset}`} platformId={platform.id} label={brand.label}
-          connectionId={store?.id ?? null} preset={preset} showStore={stores.length > 1 && !store} />
+          connectionId={store?.id ?? null} preset={preset} severalStores={stores.length > 1} ready={!loading} />
       )}
     </PlatformSection>
   );
 }
 
-function Settlements({ platformId, label, connectionId, preset, showStore }: {
+function Settlements({ platformId, label, connectionId, preset, severalStores, ready }: {
   platformId: number;
   label: string;
   connectionId: number | null;
   preset: SettlementsPreset;
-  showStore: boolean;
+  severalStores: boolean;
+  /** Las tiendas ya llegaron: antes, la tienda de la URL todavía no se sabe y se pediría «Todas». */
+  ready: boolean;
 }) {
   const hora = useHoraDelNegocio();
   const canCapture = can('platform_settlements.capture', useSessionStore((s) => s.user));
@@ -73,25 +76,23 @@ function Settlements({ platformId, label, connectionId, preset, showStore }: {
   const resumen = useQuery({
     queryKey: ['platform-money', 'summary', filtro],
     queryFn: () => settlementsApi.summary(filtro),
+    enabled: ready,
   });
   const lista = useQuery({
     queryKey: ['platform-money', 'list', filtro, page],
     queryFn: () => settlementsApi.list({ ...filtro, page, pageSize: PAGE_SIZE }),
     placeholderData: (previa) => previa,
+    enabled: ready,
   });
 
   const items = lista.data?.items ?? [];
   const total = lista.data?.total ?? 0;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Con «Todas»: la tienda de cada pedido si hay varias, o si alguno se capturó a mano (sin tienda).
+  const showStore = connectionId === null && (severalStores || items.some((r) => r.connectionId === null));
 
   return (
     <>
-      {connectionId !== null && (
-        <Text fontSize="sm" color="fg.muted" mb={2}>
-          Los pedidos capturados a mano solo se ven en «Todas».
-        </Text>
-      )}
-
       {/* Las cinco cifras en UNA fila con desplazamiento propio (patrón de Ventas): en dos filas, a
           1024×600 la tabla se quedaba en dos renglones. */}
       <Box position="relative" mb={2} flexShrink={0}>
@@ -120,7 +121,15 @@ function Settlements({ platformId, label, connectionId, preset, showStore }: {
             {items.map((r) => (
               <Table.Row key={r.orderId} data-testid={`liquidacion-${r.orderId}`} h="52px"
                 cursor={canCapture ? 'pointer' : undefined}
-                onClick={canCapture ? () => setAbierta(r) : undefined}>
+                {...(canCapture ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': `Liquidación del pedido ${r.platformOrderRef || r.reference}`,
+                  onClick: () => setAbierta(r),
+                  onKeyDown: (e: KeyboardEvent) => {
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAbierta(r); }
+                  },
+                } : {})}>
                 <Table.Cell whiteSpace="nowrap">{diaCortoYHora(r.openedAt, hora.zona)}</Table.Cell>
                 <Table.Cell maxW="220px">
                   <Text whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">{r.platformOrderRef || '—'}</Text>

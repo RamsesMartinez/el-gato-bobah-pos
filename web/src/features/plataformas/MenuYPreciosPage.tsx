@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, Button, HStack, Input, Text, VStack } from '@chakra-ui/react';
 import { LuLink2, LuLock, LuSearch } from 'react-icons/lu';
 import { useNavigate } from 'react-router';
@@ -8,7 +8,11 @@ import { preciosDeLaTienda, type ConexionDePlataforma } from '../../api/platafor
 import { posApi } from '../../api/pos';
 import { can } from '../../app/permissions';
 import { NumericKeypad } from '../../components/NumericKeypad';
-import { useKeypadField } from '../../components/useKeypadField';
+import { Segmented } from '../../components/Segmented';
+import {
+  DrawerRoot, DrawerBackdrop, DrawerContent, DrawerBody, DrawerHeader, DrawerFooter,
+} from '../../components/ui/drawer';
+import { pressKey } from '../../components/pressKey';
 import { parseMonto } from '../../domain/cobro';
 import { precioDeLista } from '../../domain/precioPlataforma';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
@@ -23,8 +27,14 @@ import { PlatformSection } from './PestanasDePlataforma';
 // la plataforma (solo lectura: los pone la plataforma). Sin tiendas (Rappi u otra que se lleva a
 // mano): la lista de precios de esa plataforma, que se captura aquí.
 export function MenuYPreciosPage() {
+  const navegar = useNavigate();
   return (
-    <PlatformSection title="Menú y precios">
+    <PlatformSection title="Menú y precios"
+      actions={({ store }) => store && (
+        <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/${store.id}/emparejar`)}>
+          <LuLink2 /> Emparejar
+        </Button>
+      )}>
       {({ platform, brand, store, loading }) =>
         loading ? <Text color="fg.muted">Cargando…</Text>
           : store ? <ConnectedStore key={store.id} store={store} label={brand.label} />
@@ -33,17 +43,19 @@ export function MenuYPreciosPage() {
   );
 }
 
+type StoreView = 'differences' | 'prices';
+
+// Dos vistas y no una debajo de otra: a 1024×600 la comparación empujaba los precios de la tienda
+// fuera de la pantalla. Cada una acota su lista en dvh.
 function ConnectedStore({ store, label }: { store: ConexionDePlataforma; label: string }) {
-  const navegar = useNavigate();
+  const [view, setView] = useState<StoreView>('differences');
   return (
-    <VStack align="stretch" gap={4}>
-      <HStack justify="flex-end" mb={-2}>
-        <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/${store.id}/emparejar`)}>
-          <LuLink2 /> Emparejar
-        </Button>
-      </HStack>
-      <MenuDePlataformaPage conexion={store} />
-      <StorePrices store={store} label={label} />
+    <VStack align="stretch" gap={3}>
+      <Segmented<StoreView> label="Vista" value={view} onChange={setView}
+        options={[{ value: 'differences', label: 'Diferencias' }, { value: 'prices', label: 'Precios de la tienda' }]} />
+      {view === 'differences'
+        ? <MenuDePlataformaPage conexion={store} />
+        : <StorePrices store={store} label={label} />}
     </VStack>
   );
 }
@@ -84,7 +96,7 @@ function StorePrices({ store, label }: { store: ConexionDePlataforma; label: str
         <Text color="fg.muted">Todavía no hay precios copiados de {label}. Se copian al leer el menú de la tienda.</Text>
       )}
       {(products.length > 0 || options.length > 0) && (
-        <Box maxH="45dvh" overflowY="auto" borderWidth="1px" borderRadius="lg">
+        <Box data-testid="lista-de-precios-de-tienda" maxH="50dvh" overflowY="auto" borderWidth="1px" borderRadius="lg">
           {products.map((p) => (
             <PriceRow key={`p${p.productId}`} testId={`precio-de-tienda-p${p.productId}`} name={p.name}
               base={p.basePrice} price={p.price} note={`Lo pone ${label} · ${hora.fechaYHora(p.syncedAt)}`} />
@@ -119,42 +131,15 @@ function PriceRow({ testId, name, base, price, note }: { testId: string; name: s
 
 // La lista de precios de una plataforma sin API: el precio de mostrador y el de esa plataforma (la
 // excepción capturada o el calculado con su margen, con la MISMA función que usa el POS para cobrar).
-// Tocar el precio abre el teclado en pantalla; se guarda por renglón.
+// Tocar el precio abre una hoja con el teclado en pantalla; se guarda por renglón.
 function ManualPrices({ platform, label }: { platform: MenuPlatform; label: string }) {
   const { data: menu } = useMenu();
-  const qc = useQueryClient();
   const canCapture = can('platform_prices.capture', useSessionStore((s) => s.user));
   const [q, setQ] = useState('');
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const keypad = useKeypadField<string>();
-  const editing = keypad.field === null ? null : Number(keypad.field);
+  const [editing, setEditing] = useState<MenuProduct | null>(null);
 
   const products = (menu?.products ?? []).filter((p) => matches(p.name, q));
   const synced = menu?.platformSynced?.[platform.id] ?? {};
-
-  const typed = parseMonto(value);
-  const valid = typed.estado === 'valido' && typed.valor > 0;
-
-  const save = useMutation({
-    mutationFn: (productId: number) => posApi.setPlatformPrice(productId, platform.id, typed.estado === 'valido' ? typed.valor : 0),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['menu'] });
-      keypad.setField(null);
-      setValue('');
-    },
-    onError: (e: unknown) => setError(
-      e instanceof ApiError && e.code === 'PLATFORM_PRICE_MANAGED'
-        ? `Este precio lo pone ${label} y no se cambia aquí.`
-        : 'No se pudo guardar. Intenta de nuevo en un momento.',
-    ),
-  });
-
-  const open = (p: MenuProduct, current: number) => {
-    setError(null);
-    setValue(String(current));
-    keypad.setField(String(p.id));
-  };
 
   return (
     <VStack align="stretch" gap={2}>
@@ -170,49 +155,125 @@ function ManualPrices({ platform, label }: { platform: MenuPlatform; label: stri
           const base = Number(p.price);
           const current = precioDeLista(menu, platform.id, p.id, base);
           const locked = synced[p.id] !== undefined;
-          const isEditing = editing === p.id;
           return (
-            <Box key={p.id} borderBottomWidth="1px">
-              <HStack data-testid={`precio-a-mano-${p.id}`} minH="52px" px={3} py={1} justify="space-between" gap={3}>
-                <Text fontWeight="600" truncate minW={0}>{p.name}</Text>
-                <HStack gap={4} flexShrink={0}>
-                  <Text color="fg.muted" fontSize="sm">Mostrador {moneyExact(base)}</Text>
-                  {canCapture && !locked ? (
-                    <Button minH="44px" minW="96px" variant={isEditing ? 'solid' : 'outline'}
-                      aria-label={`Cambiar el precio de ${p.name} en ${label}`}
-                      onClick={() => (isEditing ? keypad.setField(null) : open(p, current))}>
-                      {moneyExact(current)}
-                    </Button>
-                  ) : (
-                    <HStack gap={1} minW="96px" justify="flex-end">
-                      {locked && <LuLock size={12} />}
-                      <Text fontWeight="800">{moneyExact(current)}</Text>
-                    </HStack>
-                  )}
-                </HStack>
-              </HStack>
-              {isEditing && (
-                <Box ref={keypad.ref(String(p.id))} px={3} pb={3}>
-                  <HStack justify="space-between" mb={2}>
-                    <Text color="fg.muted" fontSize="sm">Precio en {label}</Text>
-                    <Text data-testid="precio-tecleado" fontSize="2xl" fontWeight="800">${value || '0'}</Text>
+            <HStack key={p.id} data-testid={`precio-a-mano-${p.id}`} minH="52px" px={3} py={1} borderBottomWidth="1px"
+              justify="space-between" gap={3}>
+              <Text fontWeight="600" truncate minW={0}>{p.name}</Text>
+              <HStack gap={4} flexShrink={0}>
+                <Text color="fg.muted" fontSize="sm">Mostrador {moneyExact(base)}</Text>
+                {canCapture && !locked ? (
+                  <Button minH="44px" minW="96px" variant="outline"
+                    aria-label={`Cambiar el precio de ${p.name} en ${label}`} onClick={() => setEditing(p)}>
+                    {moneyExact(current)}
+                  </Button>
+                ) : (
+                  <HStack gap={1} minW="96px" justify="flex-end">
+                    {locked && <LuLock size={12} />}
+                    <Text fontWeight="800">{moneyExact(current)}</Text>
                   </HStack>
-                  <Box maxW="360px" ml="auto">
-                    <NumericKeypad allowDecimal onKey={(k) => { setError(null); setValue(keypad.apply(value, k, true)); }} />
-                    {error && <Text color="fg.error" mt={2}>{error}</Text>}
-                    <HStack gap={2} mt={2}>
-                      <Button flex="1" minH="52px" variant="outline" onClick={() => keypad.setField(null)}>Cancelar</Button>
-                      <Button flex="2" minH="52px" disabled={!valid} loading={save.isPending} onClick={() => save.mutate(p.id)}>
-                        Guardar
-                      </Button>
-                    </HStack>
-                  </Box>
-                </Box>
-              )}
-            </Box>
+                )}
+              </HStack>
+            </HStack>
           );
         })}
       </Box>
+      {editing && (
+        <ManualPriceSheet key={editing.id} product={editing} platform={platform} label={label}
+          onClose={() => setEditing(null)} />
+      )}
     </VStack>
+  );
+}
+
+// Dos decimales y no más: lo que se ve es lo que se guarda. Un tercero lo redondearía el servidor.
+const twoDecimals = (v: string) => !/\.\d{3,}$/.test(v);
+
+function ManualPriceSheet({ product, platform, label, onClose }: {
+  product: MenuProduct;
+  platform: MenuPlatform;
+  label: string;
+  onClose: () => void;
+}) {
+  const { data: menu } = useMenu();
+  const qc = useQueryClient();
+  const base = Number(product.price);
+  const current = precioDeLista(menu, platform.id, product.id, base);
+  const isException = menu?.platformPrices?.[platform.id]?.[product.id] !== undefined;
+  const [value, setValue] = useState(String(current));
+  const [error, setError] = useState<string | null>(null);
+  // La hoja abierta ahora. Una respuesta que llega después de cerrar ESTA hoja (y abrir la de otro
+  // producto) no debe cerrar la otra: cada hoja vive con su `key` y deja de estar vigente al cerrarse.
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const typed = parseMonto(value);
+  const valid = typed.estado === 'valido' && typed.valor > 0;
+
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ['menu'] });
+    if (alive.current) onClose();
+  };
+  const failed = (e: unknown) => {
+    if (!alive.current) return;
+    setError(e instanceof ApiError && e.code === 'PLATFORM_PRICE_MANAGED'
+      ? `Este precio lo pone ${label} y no se cambia aquí.`
+      : 'No se pudo guardar. Intenta de nuevo en un momento.');
+  };
+  const save = useMutation({
+    mutationFn: () => posApi.setPlatformPrice(product.id, platform.id, typed.estado === 'valido' ? typed.valor : 0),
+    onSuccess: done,
+    onError: failed,
+  });
+  const remove = useMutation({
+    mutationFn: () => posApi.removePlatformPrice(product.id, platform.id),
+    onSuccess: done,
+    onError: failed,
+  });
+
+  // La primera tecla reemplaza el precio que la hoja trae precargado (como `useKeypadField`): teclear
+  // 8 sobre «74.40» no debe dar «74.408».
+  const fresh = useRef(true);
+  const press = (k: string) => {
+    setError(null);
+    const first = fresh.current;
+    fresh.current = false;
+    const next = first ? (k === 'back' ? '' : pressKey('', k, true)) : pressKey(value, k, true);
+    if (twoDecimals(next)) setValue(next);
+  };
+
+  return (
+    <DrawerRoot open placement="bottom" onOpenChange={(e) => { if (!e.open) onClose(); }}>
+      <DrawerBackdrop />
+      <DrawerContent borderTopRadius="l3" maxH="92dvh" display="flex" flexDirection="column">
+        <DrawerHeader pb={1}>
+          <Text fontSize="lg" fontWeight="700">{product.name} en {label}</Text>
+          <Text fontSize="sm" color="fg.muted">Mostrador {moneyExact(base)}</Text>
+        </DrawerHeader>
+        <DrawerBody flex="1" minH={0} overflowY="auto" pb={2}>
+          <HStack justify="space-between" mb={2}>
+            <Text color="fg.muted" fontSize="sm">Precio en {label}</Text>
+            <Text data-testid="precio-tecleado" fontSize="2xl" fontWeight="800">${value || '0'}</Text>
+          </HStack>
+          <Box maxW="360px" mx="auto">
+            <NumericKeypad allowDecimal onKey={press} />
+          </Box>
+          {error && <Text color="fg.error" mt={2}>{error}</Text>}
+          {isException && (
+            <Button mt={3} minH="44px" variant="ghost" colorPalette="gray" loading={remove.isPending}
+              onClick={() => { setError(null); remove.mutate(); }}>
+              Quitar precio (vuelve al calculado)
+            </Button>
+          )}
+        </DrawerBody>
+        <DrawerFooter borderTopWidth="1px" pt={3}>
+          <HStack gap={2} w="100%">
+            <Button flex="1" minH="52px" variant="outline" onClick={onClose}>Cancelar</Button>
+            <Button flex="2" minH="52px" disabled={!valid} loading={save.isPending} onClick={() => { setError(null); save.mutate(); }}>
+              Guardar
+            </Button>
+          </HStack>
+        </DrawerFooter>
+      </DrawerContent>
+    </DrawerRoot>
   );
 }

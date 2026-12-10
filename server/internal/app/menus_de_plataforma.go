@@ -633,7 +633,7 @@ func (s *MenusDePlataformaService) GuardarPareja(ctx context.Context, in AltaDeP
 // BorrarPareja quita una pareja. Si daba el precio de captura, pasa a la más reciente de las que
 // quedan en el mismo producto u opción, sin preguntar: la captura a mano no se queda sin precio.
 func (s *MenusDePlataformaService) BorrarPareja(ctx context.Context, conexionID int64, externalID string) error {
-	return s.store.WithTx(ctx, func(q *db.Queries) error {
+	return s.store.WithTx(ctx, func(q *db.Queries) (err error) {
 		previa, err := q.GetItemLink(ctx, db.GetItemLinkParams{ConnectionID: conexionID, ExternalID: externalID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -647,6 +647,11 @@ func (s *MenusDePlataformaService) BorrarPareja(ctx context.Context, conexionID 
 		if !previa.IsCapturePrice {
 			return nil
 		}
+		defer func() {
+			if err == nil {
+				err = dropStorePriceWithoutCapture(ctx, q, conexionID, previa.ProductID, previa.ModifierOptionID)
+			}
+		}()
 		resto, err := q.ListLinksOfTarget(ctx, db.ListLinksOfTargetParams{
 			ConnectionID: conexionID, ProductID: previa.ProductID, ModifierOptionID: previa.ModifierOptionID,
 		})
@@ -659,6 +664,18 @@ func (s *MenusDePlataformaService) BorrarPareja(ctx context.Context, conexionID 
 		}
 		return q.SetCapturePrice(ctx, db.SetCapturePriceParams{ConnectionID: conexionID, ExternalID: siguiente})
 	})
+}
+
+// dropStorePriceWithoutCapture quita el precio copiado de un producto u opción de la tienda cuando
+// ya ninguna de sus parejas da el precio de captura (spec 107, revisión de código).
+func dropStorePriceWithoutCapture(ctx context.Context, q *db.Queries, connectionID int64, product, option *int64) error {
+	if product != nil {
+		return q.DropStoreProductPriceWithoutCapture(ctx, db.DropStoreProductPriceWithoutCaptureParams{ConnectionID: connectionID, ProductID: *product})
+	}
+	if option != nil {
+		return q.DropStoreOptionPriceWithoutCapture(ctx, db.DropStoreOptionPriceWithoutCaptureParams{ConnectionID: connectionID, ModifierOptionID: *option})
+	}
+	return nil
 }
 
 func linksOf(rows []db.ListLinksOfTargetRow) []domain.PairingLink {

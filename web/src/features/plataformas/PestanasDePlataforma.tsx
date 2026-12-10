@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { Box, HStack, Text } from '@chakra-ui/react';
+import { useState, type ReactNode } from 'react';
+import { Box, Button, HStack, Text } from '@chakra-ui/react';
+import { InfoButton } from '../../components/InfoButton';
 import type { ConexionDePlataforma } from '../../api/plataformas';
 import { Page } from '../../components/Page';
 import { Segmented } from '../../components/Segmented';
@@ -30,7 +31,7 @@ export interface PlatformSectionContext extends PlatformTabs {
  * solo si la plataforma elegida tiene dos o más. Pone el único `Page` de la sección: las secciones
  * no anidan otro, que serían 48 px de relleno que no separa nada.
  */
-export function PlatformSection({ title, fill, allStores, storeChips = true, toolbar, children }: {
+export function PlatformSection({ title, fill, allStores, storeChips = true, toolbar, actions, children }: {
   title: string;
   /** Columna flex de alto completo, para una tabla con scroll propio y paginador al pie. */
   fill?: boolean;
@@ -40,12 +41,18 @@ export function PlatformSection({ title, fill, allStores, storeChips = true, too
   storeChips?: boolean;
   /** Va en el renglón de los chips, a su izquierda (el periodo de Liquidaciones). */
   toolbar?: ReactNode;
+  /** Acciones de la sección, al final del renglón del título (Emparejar en Menú y precios). */
+  actions?: (ctx: PlatformSectionContext) => ReactNode;
   children: (ctx: PlatformSectionContext) => ReactNode;
 }) {
   const tabs = usePlatformTabs({ allStores });
   const { platforms, platform, stores, store } = tabs;
   const conteo = (id: number) => tabs.allConnections.filter((c) => c.platformId === id).length;
-  const showChips = storeChips && stores.length > 1;
+  // Con «Todas» basta una tienda para mostrar chips: si la URL eligió esa tienda, «Todas» es la
+  // única forma de volver.
+  const showChips = storeChips && stores.length > (allStores ? 0 : 1);
+  const [aviso, setAviso] = useState(false);
+  const ctx = platform ? { ...tabs, platform, brand: platformBrand(platform.name) } : null;
 
   return (
     <Page fill={fill} py={4}>
@@ -61,15 +68,29 @@ export function PlatformSection({ title, fill, allStores, storeChips = true, too
               count: conteo(p.id),
             }))} />
         )}
+        {ctx && actions && <Box ml="auto">{actions(ctx)}</Box>}
       </HStack>
       {(toolbar || showChips) && (
         <HStack gap={3} rowGap={2} wrap="wrap" mb={3} align="center">
           {toolbar}
           {showChips && <StoreChips stores={stores} store={store} allStores={allStores} onChange={tabs.selectStore} />}
+          {showChips && allStores && (
+            <InfoButton label="Por qué las tiendas no suman «Todas»" open={aviso} onToggle={() => setAviso((v) => !v)} />
+          )}
         </HStack>
       )}
-      {platform ? (
-        children({ ...tabs, platform, brand: platformBrand(platform.name) })
+      {aviso && showChips && allStores && (
+        <Text fontSize="sm" color="fg.muted" mt={-2} mb={2}>
+          Los pedidos capturados a mano no tienen tienda: solo se ven en «Todas».
+        </Text>
+      )}
+      {tabs.error ? (
+        <HStack gap={3} wrap="wrap">
+          <Text color="fg.muted">No se pudieron traer las tiendas.</Text>
+          <Button minH="44px" variant="outline" onClick={tabs.retry}>Reintentar</Button>
+        </HStack>
+      ) : ctx ? (
+        children(ctx)
       ) : (
         <Text color="fg.muted">{tabs.loading ? 'Cargando…' : 'No hay plataformas de reparto dadas de alta.'}</Text>
       )}

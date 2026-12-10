@@ -43,7 +43,7 @@ const montar = (url = '/plataformas/liquidaciones?p=6') =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useSessionStore.setState({ user: { id: 1, name: 'Admin', role: 'admin', permissions: ['sales.view', 'platform_settlements.capture'] } as never });
+  useSessionStore.setState({ user: { id: 1, name: 'Admin', role: 'admin', permissions: ['sales.view', 'platform_settlements.capture', 'platforms.configure'] } as never });
   vi.mocked(hookMenu.useMenu).mockReturnValue({
     data: { platforms: [{ id: 6, name: 'Uber Eats', markupPct: '35' }, { id: 7, name: 'Rappi', markupPct: '20' }] },
   } as never);
@@ -98,13 +98,61 @@ describe('LiquidacionesPage', () => {
     expect(screen.getByRole('button', { name: /Este mes/ })).toBeInTheDocument();
   });
 
-  it('elegir una tienda filtra y avisa que los capturados a mano solo salen en «Todas»', async () => {
+  it('elegir una tienda filtra lista y cifras', async () => {
     montar();
     await screen.findByText('Vendido por plataformas');
-    expect(screen.queryByText(/capturados a mano/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sur' }));
     await waitFor(() => expect(settlements.summary).toHaveBeenLastCalledWith({ preset: 'semana', platformId: 6, connectionId: 2 }));
-    expect(screen.getByText(/Los pedidos capturados a mano solo se ven en «Todas»/)).toBeInTheDocument();
+  });
+
+  // Un enlace viejo con un periodo que el servidor no conoce: se manda la semana y el selector lo dice.
+  it('un periodo desconocido en la URL manda la semana y el selector lo dice', async () => {
+    montar('/plataformas/liquidaciones?p=6&preset=foo');
+    await screen.findByText('Vendido por plataformas');
+    expect(settlements.list).toHaveBeenCalledWith(expect.objectContaining({ preset: 'semana' }));
+    expect(settlements.list).not.toHaveBeenCalledWith(expect.objectContaining({ preset: 'foo' }));
+    expect(screen.getByRole('button', { name: /Esta semana/ })).toBeInTheDocument();
+  });
+
+  // La página 2 de una tienda no existe en otra: cambiar de tienda vuelve a la primera.
+  it('cambiar de tienda estando en la página 2 vuelve a la primera', async () => {
+    settlements.list.mockResolvedValue({ range: { from: '2026-12-07', to: '2026-12-13' }, total: 120, items: [renglon()] });
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'Siguiente' }));
+    await waitFor(() => expect(settlements.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })));
+    await userEvent.click(screen.getByRole('button', { name: 'Sur' }));
+    await waitFor(() => expect(settlements.list).toHaveBeenLastCalledWith(expect.objectContaining({ connectionId: 2, page: 0 })));
+  });
+
+  // No se pide nada con la tienda a medio saber: la primera consulta saldría sin el filtro de la URL.
+  it('espera a que lleguen las tiendas antes de pedir cifras y lista', async () => {
+    let responder: (v: api.ConexionDePlataforma[]) => void = () => {};
+    vi.mocked(api.listarConexiones).mockImplementation(() => new Promise((r) => { responder = r; }));
+    montar('/plataformas/liquidaciones?p=6&t=2');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settlements.list).not.toHaveBeenCalled();
+    expect(settlements.summary).not.toHaveBeenCalled();
+    responder([tienda(1, 'Centro'), tienda(2, 'Sur')]);
+    await waitFor(() => expect(settlements.list).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 2 })));
+    expect(settlements.list).not.toHaveBeenCalledWith(expect.objectContaining({ connectionId: null }));
+  });
+
+  // Los capturados a mano no tienen tienda: si hay alguno, la columna lo dice aunque haya una sola.
+  it('con pedidos sin tienda se muestra la columna Tienda', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([tienda(1, 'Centro')]);
+    montar();
+    expect(await screen.findByRole('columnheader', { name: 'Tienda' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('liquidacion-122')).getByText('Capturado a mano')).toBeInTheDocument();
+  });
+
+  it('el renglón se abre también con el teclado', async () => {
+    montar();
+    const fila = await screen.findByTestId('liquidacion-120');
+    expect(fila).toHaveAttribute('role', 'button');
+    expect(fila).toHaveAttribute('tabIndex', '0');
+    fila.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('cada renglón dice su estado con la etiqueta común', async () => {

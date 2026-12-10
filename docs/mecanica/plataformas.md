@@ -192,6 +192,9 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   emparejado para captura, solo si era UNA. Con dos tiendas candidatas no se copió (la fila vieja no
   dice de cuál era); la siguiente lectura de cada tienda lo pone.
 - **La comparación de diferencias** de una tienda usa SU precio (tienda → manual → margen).
+- **Deshacer o mover la pareja que daba el precio** borra el precio copiado de ese producto en esa
+  tienda si ya ninguna pareja lo captura: si no, seguiría ganando con «lo pone la plataforma» un
+  producto que la tienda ya no vende y bloquearía la captura a mano.
 - Los pedidos que entran por API siguen cobrando lo que manda la plataforma; nada de esto los toca.
 - Cambiar una tienda o sus precios sube la versión del catálogo (trigger de la 0093 en las tablas
   nuevas y en `platform_connections`).

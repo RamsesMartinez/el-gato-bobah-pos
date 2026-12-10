@@ -132,7 +132,7 @@ type PlatformMoneyView struct {
 func (s *SettlementsService) Summary(ctx context.Context, f domain.SettlementsFilter) (*PlatformMoneyView, error) {
 	r, err := s.store.QC(ctx).PlatformSettlementSummary(ctx, db.PlatformSettlementSummaryParams{
 		Desde: fecha(f.Range.From), Hasta: fecha(f.Range.To),
-		PlatformID: nonZero16(f.PlatformID), ConnectionID: nonZero64(f.ConnectionID),
+		PlatformID: optionalInt16(f.PlatformID), ConnectionID: optionalInt64(f.ConnectionID),
 	})
 	if err != nil {
 		return nil, err
@@ -190,14 +190,14 @@ func (s *SettlementsService) List(ctx context.Context, f domain.SettlementsFilte
 	q := s.store.QC(ctx)
 	rows, err := q.ListPlatformSettlements(ctx, db.ListPlatformSettlementsParams{
 		Desde: fecha(f.Range.From), Hasta: fecha(f.Range.To), PlatformID: f.PlatformID,
-		ConnectionID: nonZero64(f.ConnectionID), Lim: f.Limit, Off: f.Offset,
+		ConnectionID: optionalInt64(f.ConnectionID), Lim: f.Limit, Off: f.Offset,
 	})
 	if err != nil {
 		return nil, err
 	}
 	n, err := q.CountPlatformSettlements(ctx, db.CountPlatformSettlementsParams{
 		Desde: fecha(f.Range.From), Hasta: fecha(f.Range.To), PlatformID: f.PlatformID,
-		ConnectionID: nonZero64(f.ConnectionID),
+		ConnectionID: optionalInt64(f.ConnectionID),
 	})
 	if err != nil {
 		return nil, err
@@ -219,14 +219,16 @@ func (s *SettlementsService) List(ctx context.Context, f domain.SettlementsFilte
 	return page, nil
 }
 
-func nonZero16(v int16) *int16 {
+// optionalInt16 traduce el cero de «todas» a NULL para un `sqlc.narg`.
+func optionalInt16(v int16) *int16 {
 	if v == 0 {
 		return nil
 	}
 	return &v
 }
 
-func nonZero64(v int64) *int64 {
+// optionalInt64 traduce el cero de «todas» a NULL para un `sqlc.narg`.
+func optionalInt64(v int64) *int64 {
 	if v == 0 {
 		return nil
 	}

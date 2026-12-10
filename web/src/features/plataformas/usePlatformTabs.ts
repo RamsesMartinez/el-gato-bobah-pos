@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { listarConexiones, type ConexionDePlataforma } from '../../api/plataformas';
 import { useMenu } from '../../hooks/useMenu';
+import { can } from '../../app/permissions';
+import { useSessionStore } from '../../stores/session';
 import type { MenuPlatform } from '../../types/pos';
 import { deliveryPlatforms } from './marca';
 
@@ -18,6 +20,9 @@ export interface PlatformTabs {
   store: ConexionDePlataforma | null;
   allConnections: ConexionDePlataforma[];
   loading: boolean;
+  /** No se pudo traer la lista de tiendas: no es lo mismo que «no hay ninguna». */
+  error: boolean;
+  retry: () => void;
   selectPlatform: (id: number) => void;
   selectStore: (id: number | null) => void;
 }
@@ -28,7 +33,10 @@ export interface PlatformTabs {
 export function usePlatformTabs({ allStores = false }: { allStores?: boolean } = {}): PlatformTabs {
   const [params, setParams] = useSearchParams();
   const { data: menu, isPending: menuPending } = useMenu();
-  const conns = useQuery({ queryKey: CONNECTIONS_KEY, queryFn: listarConexiones });
+  // La lista de tiendas la sirve el servidor a quien configura plataformas. Sin ese permiso
+  // (quien solo ve ventas en Liquidaciones) no se pide —sería un 403 en cada visita— y queda «Todas».
+  const canConfigure = can('platforms.configure', useSessionStore((s) => s.user));
+  const conns = useQuery({ queryKey: CONNECTIONS_KEY, queryFn: listarConexiones, enabled: canConfigure });
 
   const platforms = deliveryPlatforms(menu?.platforms ?? []);
   const allConnections = conns.data ?? [];
@@ -57,7 +65,9 @@ export function usePlatformTabs({ allStores = false }: { allStores?: boolean } =
     stores,
     store,
     allConnections,
-    loading: menuPending || conns.isPending,
+    loading: menuPending || (canConfigure && conns.isPending),
+    error: conns.isError,
+    retry: () => void conns.refetch(),
     selectPlatform: (id) => write((p) => { p.set('p', String(id)); p.delete('t'); }),
     selectStore: (id) => write((p) => {
       if (platform) p.set('p', String(platform.id));

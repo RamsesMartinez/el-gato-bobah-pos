@@ -7,6 +7,7 @@ import { Provider } from '../../components/ui/provider';
 import { PlatformSection } from './PestanasDePlataforma';
 import * as api from '../../api/plataformas';
 import * as hookMenu from '../../hooks/useMenu';
+import { useSessionStore } from '../../stores/session';
 
 vi.mock('../../api/plataformas', async () => {
   const real = await vi.importActual<typeof api>('../../api/plataformas');
@@ -39,6 +40,8 @@ const montar = (url = '/plataformas/resumen', allStores = false) =>
   );
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  useSessionStore.setState({ user: { id: 1, name: 'Admin', role: 'admin', permissions: ['platforms.configure', 'sales.view'] } as never });
   vi.mocked(hookMenu.useMenu).mockReturnValue({
     data: {
       platforms: [
@@ -122,5 +125,44 @@ describe('PlatformSection', () => {
     await screen.findByText('Elegida: Uber Eats / Centro');
     const paginas = [...container.querySelectorAll('div')].filter((d) => getComputedStyle(d).maxWidth === '1150px');
     expect(paginas).toHaveLength(1);
+  });
+
+  // Si la lista de tiendas no llegó, decir «no está conectado» sería afirmar algo que no se sabe.
+  it('si no se pudieron traer las tiendas lo dice y deja reintentar', async () => {
+    vi.mocked(api.listarConexiones).mockRejectedValueOnce(new Error('red'));
+    montar();
+    expect(await screen.findByText('No se pudieron traer las tiendas.')).toBeInTheDocument();
+    expect(screen.queryByText(/Elegida/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Elegida: Uber Eats / Centro')).toBeInTheDocument();
+  });
+
+  // La lista de tiendas es de quien configura plataformas: pedirla sin ese permiso es un 403 en cada
+  // visita a Liquidaciones. Sin él, solo «Todas».
+  it('sin permiso de configurar plataformas no pide las tiendas y queda en «Todas»', async () => {
+    useSessionStore.setState({ user: { id: 2, name: 'Cajera', role: '', permissions: ['sales.view'] } as never });
+    montar('/plataformas/liquidaciones', true);
+    expect(await screen.findByText('Elegida: Uber Eats / Todas')).toBeInTheDocument();
+    expect(api.listarConexiones).not.toHaveBeenCalled();
+    expect(screen.queryByRole('group', { name: 'Tienda' })).not.toBeInTheDocument();
+  });
+
+  // Con una sola tienda elegida por URL tiene que haber cómo volver a «Todas».
+  it('en Liquidaciones hay chips con una sola tienda, para poder volver a «Todas»', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([tienda(3, 5, 'DiDi Centro')]);
+    montar('/plataformas/liquidaciones?p=5&t=3', true);
+    const chips = within(await screen.findByRole('group', { name: 'Tienda' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['Todas', 'DiDi Centro']);
+    await userEvent.click(chips[0]);
+    expect(await screen.findByText('Elegida: Didi / Todas')).toBeInTheDocument();
+  });
+
+  // El aviso de que las tiendas no suman «Todas» va detrás de un botón: ahorra un renglón.
+  it('en Liquidaciones el aviso de los capturados a mano va detrás de un botón junto a los chips', async () => {
+    montar('/plataformas/liquidaciones', true);
+    await screen.findByRole('group', { name: 'Tienda' });
+    expect(screen.queryByText(/capturados a mano/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Por qué las tiendas no suman «Todas»' }));
+    expect(screen.getByText(/Los pedidos capturados a mano no tienen tienda: solo se ven en «Todas»/)).toBeInTheDocument();
   });
 });

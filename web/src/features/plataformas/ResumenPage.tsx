@@ -10,6 +10,7 @@ import { useSessionStore } from '../../stores/session';
 import type { MenuPlatform } from '../../types/pos';
 import { PlatformSection } from './PestanasDePlataforma';
 import { storeQuery } from './usePlatformTabs';
+import { storeStatus } from './estadoDeTienda';
 
 // «Resumen»: cómo está la tienda elegida y los accesos a lo que hay que hacer con ella.
 export function ResumenPage() {
@@ -27,7 +28,7 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
   const navegar = useNavigate();
   const hora = useHoraDelNegocio();
   const canSeeSales = can('sales.view', useSessionStore((s) => s.user));
-  const recibe = store.active && store.credentialsConfigured;
+  const estado = storeStatus(store);
 
   const cmp = useQuery({
     queryKey: ['platform-differences', store.id],
@@ -54,7 +55,7 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
           <Text fontSize="lg" fontWeight="800">{store.label}</Text>
           {store.branchName && <Text color="fg.muted">{store.branchName}</Text>}
         </VStack>
-        <Badge colorPalette={recibe ? 'green' : 'orange'} size="lg">{recibe ? 'Recibe pedidos' : 'Sin conexión'}</Badge>
+        <Badge colorPalette={estado.ok ? 'green' : 'orange'} size="lg">{estado.label}</Badge>
       </HStack>
       <VStack align="start" gap={1} mt={3}>
         <Text>
@@ -64,12 +65,12 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
                 : `Menú leído el ${hora.fechaYHora(ultima.startedAt)}`}
         </Text>
         {cmp.data && (
-          <Text color={cmp.data.unpaired > 0 ? 'orange.600' : undefined}>
+          <Text color={cmp.data.unpaired > 0 ? 'fg.warning' : undefined}>
             {cmp.data.unpaired === 1 ? '1 platillo sin pareja' : `${cmp.data.unpaired} platillos sin pareja`}
           </Text>
         )}
         {sinLiquidar !== undefined && (
-          <Text color={sinLiquidar > 0 ? 'orange.600' : undefined}>
+          <Text color={sinLiquidar > 0 ? 'fg.warning' : undefined}>
             {sinLiquidar === 1 ? '1 pedido sin liquidar esta semana' : `${sinLiquidar} pedidos sin liquidar esta semana`}
           </Text>
         )}

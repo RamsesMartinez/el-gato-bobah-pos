@@ -100,6 +100,14 @@ func guardarPareja(ctx context.Context, q *db.Queries, in AltaDePareja) error {
 		}
 	}
 
+	// Si la pareja se movió o dejó de dar el precio, el destino anterior puede quedarse sin captura en
+	// esta tienda: su precio copiado deja de cobrarse.
+	if hayPrevia && previa.IsCapturePrice && (!mismoDestino || !captura) {
+		if err := dropStorePriceWithoutCapture(ctx, q, in.ConexionID, previa.ProductID, previa.ModifierOptionID); err != nil {
+			return fmt.Errorf("quitar el precio sin pareja de captura: %w", err)
+		}
+	}
+
 	// Emparejar deshace la decisión «solo existe en la plataforma» de ese renglón, en la misma
 	// transacción: si quedaran las dos, la pantalla no sabría en qué grupo ponerlo.
 	if _, err := q.DeleteItemExclusion(ctx, db.DeleteItemExclusionParams{ConnectionID: in.ConexionID, ExternalID: in.ExternalID}); err != nil {

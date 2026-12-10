@@ -415,10 +415,13 @@ func TestStorePricesEndpointViewAndIsolation(t *testing.T) {
 		if v, err := svc.StorePrices(ctx, conn); err == nil && len(v.Products) > 0 {
 			t.Fatalf("otra sesión vio los precios de la tienda ajena")
 		}
-		var n int
-		_ = st.Pool.QueryRow(ctx, `select count(*) from platform_store_product_prices`).Scan(&n)
-		var m int
-		_ = st.Pool.QueryRow(ctx, `select count(*) from platform_store_option_prices`).Scan(&m)
+		var n, m int
+		if err := st.Pool.QueryRow(ctx, `select count(*) from platform_store_product_prices`).Scan(&n); err != nil {
+			t.Fatalf("contar precios de tienda: %v", err)
+		}
+		if err := st.Pool.QueryRow(ctx, `select count(*) from platform_store_option_prices`).Scan(&m); err != nil {
+			t.Fatalf("contar sobreprecios de tienda: %v", err)
+		}
 		if n > 0 || m > 0 {
 			t.Fatalf("otra sesión vio %d precios de producto y %d de opción de tiendas ajenas", n, m)
 		}
@@ -427,4 +430,31 @@ func TestStorePricesEndpointViewAndIsolation(t *testing.T) {
 			t.Fatalf("el menú de otra sesión trae el precio de la tienda ajena")
 		}
 	})
+}
+
+// Deshacer la pareja que daba el precio deja de cobrar ese precio (revisión de código): antes la
+// fila copiada se quedaba para siempre, seguía ganando con «lo pone la plataforma» y bloqueaba la
+// captura a mano de un producto que la tienda ya no vende.
+func TestUnpairingDropsTheStorePrice(t *testing.T) {
+	t.Parallel()
+	lector := &lectorFalso{items: menuFalso()}
+	f := newStorePricesFixture(t, lector)
+	prod := makeProduct(t, f.owner, "Desemparejar", decimal.RequireFromString("50"), false)
+	conn := f.tienda(t, "desemparejar-1")
+	leerTienda(t, f, lector, conn, []domain.ItemDePlataforma{{ID: "Desemp", Clase: domain.ItemPlatillo, Nombre: "D", Centavos: 9000, Activo: true}})
+	yes := true
+	if err := f.svc.GuardarPareja(f.ctx, app.AltaDePareja{ConexionID: conn, ExternalID: "Desemp", Clase: domain.ItemPlatillo,
+		LocalID: prod, ClaseLocal: domain.LocalProducto, UsuarioID: f.user, PrecioDeCaptura: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	f.precioDeTienda(t, conn, prod, "90.00")
+	if err := f.svc.BorrarPareja(f.ctx, conn, "Desemp"); err != nil {
+		t.Fatal(err)
+	}
+	if got := precioEnMenu(f.menu(t), f.plat, prod); got != "" {
+		t.Fatalf("sin pareja de captura, la tienda ya no pone el precio; el menú sigue con %q", got)
+	}
+	if err := app.NewPlatformPricesService(f.appSt).SetProductPrice(f.ctx, prod, f.plat, decimal.RequireFromString("60"), f.user); err != nil {
+		t.Fatalf("sin pareja, el precio vuelve a capturarse a mano: %v", err)
+	}
 }

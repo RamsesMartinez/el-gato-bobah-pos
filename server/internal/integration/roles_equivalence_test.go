@@ -53,7 +53,8 @@ func TestNoSuggestedRoleGainsOrLosesARoute(t *testing.T) {
 	param := regexp.MustCompile(`\{[^}]+\}`)
 	var lines []string
 	err := chi.Walk(router.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if !strings.HasPrefix(route, "/api/v1/") || strings.HasPrefix(route, "/api/v1/platform") ||
+		if !strings.HasPrefix(route, "/api/v1/") || route == "/api/v1/platform" || strings.HasPrefix(route, "/api/v1/platform/") ||
+			// (el prefijo a secas dejaba fuera `/platform-settlements`, que es del negocio, no de la consola)
 			strings.HasPrefix(route, "/api/v1/auth/") || strings.HasSuffix(route, "/events") ||
 			strings.HasPrefix(route, "/api/v1/webhooks") {
 			return nil

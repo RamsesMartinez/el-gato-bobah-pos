@@ -70,11 +70,17 @@ beforeEach(() => {
 });
 
 describe('MenuYPreciosPage · tienda conectada', () => {
-  it('muestra la comparación de la tienda, Emparejar y sus precios con «Lo pone»', async () => {
+  // A 1024×600 la comparación y los precios apilados dejaban los precios fuera de la pantalla: son
+  // dos vistas, cada una con su lista acotada.
+  it('abre en las diferencias y los precios de la tienda son otra vista, con «Lo pone»', async () => {
     montar();
     expect(await screen.findByText(/Menú leído|Leído el/)).toBeInTheDocument();
     expect(api.diferencias).toHaveBeenCalledWith(1, ['precio', 'disponibilidad']);
+    expect(screen.queryByText('Perlas')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Precios de la tienda' }));
+    expect(screen.queryByText(/Menú leído|Leído el/)).not.toBeInTheDocument();
     expect(await screen.findByText('Perlas')).toBeInTheDocument();
+    expect(getComputedStyle(screen.getByTestId('lista-de-precios-de-tienda')).maxHeight).toMatch(/dvh/);
     const taro = screen.getByTestId('precio-de-tienda-p1');
     expect(taro).toHaveTextContent('$84.00');
     expect(taro).toHaveTextContent(/Lo pone Uber Eats/);
@@ -83,15 +89,18 @@ describe('MenuYPreciosPage · tienda conectada', () => {
     expect(within(taro).queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('Emparejar lleva al emparejamiento de esa tienda', async () => {
+  it('Emparejar va en el renglón del título y lleva al emparejamiento de esa tienda', async () => {
     montar();
+    await screen.findByRole('button', { name: /Emparejar/ });
+    const titulo = screen.getByText('Menú y precios').parentElement as HTMLElement;
+    expect(within(titulo).getByRole('button', { name: /Emparejar/ })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /Emparejar/ }));
     expect(screen.getByTestId('donde').textContent).toBe('/plataformas/1/emparejar');
   });
 
   it('un solo contenedor de página', async () => {
     const { container } = montar();
-    await screen.findByText('Perlas');
+    await screen.findByText(/Menú leído|Leído el/);
     expect([...container.querySelectorAll('div')].filter((d) => getComputedStyle(d).maxWidth === '1150px')).toHaveLength(1);
   });
 });
@@ -116,18 +125,66 @@ describe('MenuYPreciosPage · plataforma a mano', () => {
     expect(screen.queryByTestId('precio-a-mano-1')).not.toBeInTheDocument();
   });
 
-  it('tocar el precio abre el teclado numérico y guardar lo manda por renglón e invalida el menú', async () => {
+  it('tocar el precio abre el teclado en una hoja y guardar lo manda por renglón e invalida el menú', async () => {
     const set = vi.spyOn(posApi, 'setPlatformPrice').mockResolvedValue({ productId: 1, platformId: 7, price: '80.00' });
     montar('/plataformas/menu?p=7');
     const inval = vi.spyOn(qc, 'invalidateQueries');
     await userEvent.click(await screen.findByRole('button', { name: 'Cambiar el precio de Taro en Rappi' }));
-    const teclado = screen.getByTestId('teclado');
+    // En una hoja y no dentro de la lista: dentro, el teclado quedaba en un scroll anidado.
+    const hoja = await screen.findByRole('dialog');
+    expect(screen.getByTestId('lista-de-precios-a-mano')).not.toContainElement(hoja);
+    const teclado = within(hoja).getByTestId('teclado');
     for (const k of ['8', '0']) await userEvent.click(within(teclado).getByRole('button', { name: k }));
     expect(screen.getByTestId('precio-tecleado')).toHaveTextContent('80');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(set).toHaveBeenCalledWith(1, 7, 80);
     expect(inval).toHaveBeenCalledWith({ queryKey: ['menu'] });
-    expect(screen.queryByTestId('teclado')).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByTestId('teclado')).not.toBeInTheDocument());
+  });
+
+  // Lo que se ve es lo que se guarda: un tercer decimal se redondearía en el servidor sin avisar.
+  it('no acepta un tercer decimal', async () => {
+    montar('/plataformas/menu?p=7');
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar el precio de Taro en Rappi' }));
+    const teclado = await screen.findByTestId('teclado');
+    for (const k of ['1', 'punto', '2', '3', '5']) await userEvent.click(within(teclado).getByRole('button', { name: k }));
+    expect(screen.getByTestId('precio-tecleado')).toHaveTextContent('$1.23');
+    expect(screen.getByTestId('precio-tecleado')).not.toHaveTextContent('1.235');
+  });
+
+  // Guardar A, cancelar y abrir B: la respuesta tardía de A no cierra la hoja de B.
+  it('la respuesta tardía de un renglón no cierra la hoja de otro', async () => {
+    let responder: () => void = () => {};
+    vi.spyOn(posApi, 'setPlatformPrice').mockImplementation(() => new Promise((r) => { responder = () => r({ productId: 1, platformId: 7, price: '80.00' }); }));
+    montar('/plataformas/menu?p=7');
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar el precio de Taro en Rappi' }));
+    await userEvent.click(within(await screen.findByTestId('teclado')).getByRole('button', { name: '8' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cambiar el precio de Matcha en Rappi' }));
+    expect(await screen.findByText('Matcha en Rappi')).toBeInTheDocument();
+    responder();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId('teclado')).toBeInTheDocument();
+    expect(screen.getByText('Matcha en Rappi')).toBeInTheDocument();
+  });
+
+  // Quitar la excepción devuelve el producto al calculado, como desde el POS.
+  it('un precio capturado a mano se puede quitar y vuelve al calculado', async () => {
+    const quitar = vi.spyOn(posApi, 'removePlatformPrice').mockResolvedValue(undefined);
+    montar('/plataformas/menu?p=7');
+    const inval = vi.spyOn(qc, 'invalidateQueries');
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar el precio de Matcha en Rappi' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Quitar precio/ }));
+    expect(quitar).toHaveBeenCalledWith(2, 7);
+    expect(inval).toHaveBeenCalledWith({ queryKey: ['menu'] });
+  });
+
+  it('un precio calculado no ofrece «Quitar precio»', async () => {
+    montar('/plataformas/menu?p=7');
+    await userEvent.click(await screen.findByRole('button', { name: 'Cambiar el precio de Taro en Rappi' }));
+    await screen.findByTestId('teclado');
+    expect(screen.queryByRole('button', { name: /Quitar precio/ })).not.toBeInTheDocument();
   });
 
   it('un precio en cero no se deja guardar', async () => {

@@ -109,7 +109,7 @@ export function Alta({ platformId, platformName, onListo }: { platformId: number
               </Text>
             )}
             {noAccess && (
-              <Text color="orange.600">
+              <Text color="fg.warning">
                 Primero conecta con {platformName} arriba, en el acceso a la app.
               </Text>
             )}
@@ -276,7 +276,7 @@ export function PlatformConnection({ platformId, platformName, onSaved }: { plat
       <HStack justify="space-between" wrap="wrap" gap={2}>
         <HStack gap={1}>
           <Text fontWeight="semibold">{platformName}</Text>
-          <Text color={missing ? 'orange.600' : 'fg.muted'}>· {summary}</Text>
+          <Text color={missing ? 'fg.warning' : 'fg.muted'}>· {summary}</Text>
           <IconButton aria-label={`Dónde encontrar las credenciales de ${platformName}`} size="sm" minH="44px" minW="44px" variant="ghost"
             onClick={() => setAyuda(true)}>
             <LuCircleHelp />
@@ -442,7 +442,7 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
       <HStack justify="space-between" wrap="wrap" gap={2}>
         <HStack gap={1}>
           <Text fontWeight="semibold">{rotationOnly ? `App Secret anterior de ${platformName}` : `Pedidos de ${platformName}`}</Text>
-          <Text color={estado.configured && !estado.needsRecapture ? 'fg.muted' : 'orange.600'}>
+          <Text color={estado.configured && !estado.needsRecapture ? 'fg.muted' : 'fg.warning'}>
             ·{' '}
             {rotationOnly
               ? 'sigue activo'
@@ -595,7 +595,7 @@ export function DiDiAuthorization({ connectionId, conectada, onMatch }: { connec
   };
 
   if (!conectada) {
-    return <Text fontSize="sm" color="orange.600">Falta conectar con DiDi</Text>;
+    return <Text fontSize="sm" color="fg.warning">Falta conectar con DiDi</Text>;
   }
   if (estado === null) {
     return <Text fontSize="sm" color="fg.muted">Consultando DiDi…</Text>;
@@ -614,7 +614,7 @@ export function DiDiAuthorization({ connectionId, conectada, onMatch }: { connec
   }
   return (
     <VStack align="end" gap={1}>
-      <Text fontSize="sm" color="orange.600">
+      <Text fontSize="sm" color="fg.warning">
         {expired ? 'El acceso venció · autoriza de nuevo' : estado === 'error' ? 'No se pudo consultar a DiDi' : 'Falta autorizar en DiDi'}
       </Text>
       <HStack gap={2} wrap="wrap" justify="end">

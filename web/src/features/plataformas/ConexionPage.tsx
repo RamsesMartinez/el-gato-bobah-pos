@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
+import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
 import { LuLink2, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,6 +9,7 @@ import type { MenuPlatform } from '../../types/pos';
 import { Alta, DiDiAuthorization, LlaveDePedidos, PlatformConnection } from './conexion';
 import { PlatformSection } from './PestanasDePlataforma';
 import { CONNECTIONS_KEY } from './usePlatformTabs';
+import { storeStatus } from './estadoDeTienda';
 
 /**
  * «Conexión»: solo la plataforma de la pestaña. Primero el acceso a la app —sin él no hay lista de
@@ -35,8 +36,10 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   const qc = useQueryClient();
   const navegar = useNavigate();
   const [abrirAlta, setAbrirAlta] = useState(false);
-  const [porQuitar, setPorQuitar] = useState<{ c: ConexionDePlataforma; parejas: number } | null>(null);
+  // `parejas` null = no se pudo contar: la hoja lo dice y no ofrece quitar a ciegas.
+  const [porQuitar, setPorQuitar] = useState<{ c: ConexionDePlataforma; parejas: number | null } | null>(null);
   const [quitando, setQuitando] = useState(false);
+  const [errorAlQuitar, setErrorAlQuitar] = useState(false);
   // Cambia al guardar credenciales: cambiar el secreto de DiDi abre una rotación que la fila de la
   // llave tiene que mostrar sin recargar.
   const [refreshKey, setRefreshKey] = useState(0);
@@ -47,17 +50,25 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
   // de confirmar: son decisiones manuales de una sesión completa y no se reconstruyen.
   const preguntar = async (c: ConexionDePlataforma) => {
-    const parejas = await parejasDeLaConexion(c.id).catch(() => 0);
+    setErrorAlQuitar(false);
+    const parejas = await parejasDeLaConexion(c.id).catch(() => null);
     setPorQuitar({ c, parejas });
   };
 
   const quitar = async () => {
     if (!porQuitar) return;
     setQuitando(true);
-    await borrarConexion(porQuitar.c.id).catch(() => undefined);
-    setQuitando(false);
-    setPorQuitar(null);
-    await refrescar();
+    setErrorAlQuitar(false);
+    try {
+      await borrarConexion(porQuitar.c.id);
+      setPorQuitar(null);
+      await refrescar();
+    } catch {
+      // La hoja sigue abierta: cerrarla haría creer que la tienda ya no está.
+      setErrorAlQuitar(true);
+    } finally {
+      setQuitando(false);
+    }
   };
 
   const emparejar = (c: ConexionDePlataforma) => navegar(`/plataformas/${c.id}/emparejar`);
@@ -78,14 +89,16 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         {!loading && stores.length === 0 && (
           <Text color="fg.muted">Todavía no hay ninguna tienda de {label}.</Text>
         )}
-        {stores.map((c) => (
-          <HStack key={c.id} justify="space-between" borderBottomWidth="1px" py={3} wrap="wrap" gap={2}>
+        {stores.map((c) => {
+          const estado = storeStatus(c);
+          return (
+          <HStack key={c.id} data-testid="tienda" justify="space-between" borderBottomWidth="1px" py={3} wrap="wrap" gap={2}>
             <VStack align="start" gap={0} minW={0}>
-              <Text fontWeight="semibold">{c.label}</Text>
-              <Text fontSize="sm" color={!didi && !(c.active && c.credentialsConfigured) ? 'orange.600' : 'fg.muted'}>
-                {[c.branchName, didi ? null : c.active && c.credentialsConfigured ? 'Recibe pedidos' : `Falta conectar con ${platform.name}`]
-                  .filter(Boolean).join(' · ')}
-              </Text>
+              <HStack gap={2}>
+                <Text fontWeight="semibold">{c.label}</Text>
+                <Badge colorPalette={estado.ok ? 'green' : 'orange'}>{estado.label}</Badge>
+              </HStack>
+              {c.branchName && <Text fontSize="sm" color="fg.muted">{c.branchName}</Text>}
             </VStack>
             <HStack gap={2}>
               {didi ? (
@@ -102,7 +115,8 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
               </Button>
             </HStack>
           </HStack>
-        ))}
+          );
+        })}
       </Box>
 
       {/* EL FORMULARIO NO OCUPA ALTO CUANDO NO SE VA A USAR. Conectar una tienda se hace una vez
@@ -117,19 +131,33 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         </Button>
       ))}
 
-      <ConfirmSheet
-        isOpen={porQuitar !== null}
-        title={porQuitar ? `¿Quitar ${porQuitar.c.label}?` : ''}
-        description={porQuitar && porQuitar.parejas > 0
-          ? `Se pierden ${porQuitar.parejas} platillos ya emparejados y hay que volver a hacerlos uno por uno.`
-          : 'No hay platillos emparejados que perder.'}
-        confirmLabel="Quitar"
-        cancelLabel="Mejor no"
-        destructive
-        loading={quitando}
-        onConfirm={() => void quitar()}
-        onCancel={() => setPorQuitar(null)}
-      />
+      {porQuitar && porQuitar.parejas === null ? (
+        <ConfirmSheet
+          isOpen
+          title={`¿Quitar ${porQuitar.c.label}?`}
+          description="No se pudo comprobar cuántos platillos emparejados se pierden. Vuelve a intentarlo antes de quitar la tienda."
+          confirmLabel="Reintentar"
+          cancelLabel="Mejor no"
+          onConfirm={() => void preguntar(porQuitar.c)}
+          onCancel={() => setPorQuitar(null)}
+        />
+      ) : (
+        <ConfirmSheet
+          isOpen={porQuitar !== null}
+          title={porQuitar ? `¿Quitar ${porQuitar.c.label}?` : ''}
+          description={porQuitar && (porQuitar.parejas ?? 0) > 0
+            ? `Se pierden ${porQuitar.parejas} platillos ya emparejados y hay que volver a hacerlos uno por uno.`
+            : 'No hay platillos emparejados que perder.'}
+          confirmLabel="Quitar"
+          cancelLabel="Mejor no"
+          destructive
+          loading={quitando}
+          onConfirm={() => void quitar()}
+          onCancel={() => setPorQuitar(null)}
+        >
+          {errorAlQuitar && <Text color="fg.error" mt={2}>No se pudo quitar la tienda. Intenta de nuevo en un momento.</Text>}
+        </ConfirmSheet>
+      )}
     </VStack>
   );
 }

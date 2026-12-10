@@ -111,7 +111,7 @@ func (h *Handlers) GetSettlement(w http.ResponseWriter, r *http.Request) {
 // filtro usa el rango; además acepta `platformId` y `connectionId` (spec 107), que acotan con el
 // mismo predicado que la lista. Sin ellos son las cifras de todas las plataformas, como en Ventas.
 func (h *Handlers) PlatformSettlementSummary(w http.ResponseWriter, r *http.Request) {
-	f, err := h.filtroDeLiquidaciones(r, false)
+	f, err := h.settlementsFilterFromRequest(r, false)
 	if err != nil {
 		Error(w, err)
 		return
@@ -126,7 +126,7 @@ func (h *Handlers) PlatformSettlementSummary(w http.ResponseWriter, r *http.Requ
 
 // GET /platform-settlements — los pedidos de una plataforma del periodo con su liquidación.
 func (h *Handlers) ListPlatformSettlements(w http.ResponseWriter, r *http.Request) {
-	f, err := h.filtroDeLiquidaciones(r, true)
+	f, err := h.settlementsFilterFromRequest(r, true)
 	if err != nil {
 		Error(w, err)
 		return
@@ -139,9 +139,9 @@ func (h *Handlers) ListPlatformSettlements(w http.ResponseWriter, r *http.Reques
 	JSON(w, http.StatusOK, page)
 }
 
-// filtroDeLiquidaciones lee rango y página con las reglas de Ventas, más plataforma y tienda. Un
+// settlementsFilterFromRequest lee rango y página con las reglas de Ventas, más plataforma y tienda. Un
 // valor presente y malformado es 400; nunca se convierte en «todas».
-func (h *Handlers) filtroDeLiquidaciones(r *http.Request, list bool) (domain.SettlementsFilter, error) {
+func (h *Handlers) settlementsFilterFromRequest(r *http.Request, list bool) (domain.SettlementsFilter, error) {
 	ventas, err := h.filtroDeVentas(r)
 	if err != nil {
 		return domain.SettlementsFilter{}, err

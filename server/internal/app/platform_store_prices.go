@@ -72,6 +72,7 @@ type StorePriceView struct {
 	Options  []StoreOptionPrice  `json:"options"`
 }
 
+// StoreProductPrice es el precio copiado de un producto en una tienda.
 type StoreProductPrice struct {
 	ProductID int64           `json:"productId"`
 	Name      string          `json:"name"`
@@ -80,6 +81,7 @@ type StoreProductPrice struct {
 	SyncedAt  time.Time       `json:"syncedAt"`
 }
 
+// StoreOptionPrice es el sobreprecio copiado de una opción en una tienda.
 type StoreOptionPrice struct {
 	OptionID   int64           `json:"optionId"`
 	Name       string          `json:"name"`
@@ -137,6 +139,7 @@ func storeEffectiveProducts(ctx context.Context, q *db.Queries, platformID int16
 	return out, nil
 }
 
+// storeEffectiveOptions es storeEffectiveProducts para las opciones (sobreprecio).
 func storeEffectiveOptions(ctx context.Context, q *db.Queries, platformID int16, connectionID int64) (map[int64]decimal.Decimal, error) {
 	out := map[int64]decimal.Decimal{}
 	manual, err := q.ListManualOptionPlatformPrices(ctx, platformID)
