@@ -98,6 +98,12 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   con la plataforma, para probar la alerta en local. `config.Validate` no arranca con él fuera de
   `APP_ENV=development`. Los pedidos se siembran con `make entrantes-de-prueba n=…`, que solo escribe
   en la base del worktree; aceptados ya vienen pagados y se cierran entregándolos.
+- **Las opciones de un pedido de plataforma son un árbol de cualquier profundidad** (el azúcar del
+  bubble tea que viene dentro de un combo). La tarjeta por aceptar lo arma con `incomingLinesTree`,
+  y al aceptar viaja a la **nota** del renglón (`domain.PlatformLineNotes`), que es lo que pintan
+  «En preparación» y la comanda; `order_line_modifiers` queda vacío para estos pedidos a propósito.
+  Hasta el 2026-12-10 el árbol guardaba punteros dentro de un slice que se realojaba: el primer
+  platillo de cada pedido salía sin opciones y la anidada no llegaba a cocina.
 - **Se retiran en una subida posterior**: `GET /orders/platform/pending`, `POST
   /orders/platform/{id}/accept` y los eventos `platform.order.received`/`platform.order.decided`.
   Siguen esta subida para las tabletas con el front anterior en caché; el front nuevo usa

@@ -28,6 +28,23 @@ function OrigenIcono({ nombre }: { nombre: string }) {
   );
 }
 
+/**
+ * Lo que eligió el cliente, escrito igual que la nota que el servidor deja en el renglón al aceptar
+ * (`domain.PlatformLineNotes`): así la tarjeta, «En preparación» y la comanda dicen lo mismo. La
+ * opción de una opción va entre paréntesis junto a la suya, para que no parezca del platillo.
+ */
+function textoDeOpciones(opts: RenglonEntrante[], sep = ' · '): string {
+  return opts.map((o) => {
+    const q = Number(o.quantity);
+    let t = q > 1 ? `${q}× ${o.name}` : o.name;
+    const hijas = o.options ?? [];
+    if (hijas.length > 0) t += ` (${textoDeOpciones(hijas, ', ')})`;
+    const precio = Number(o.unitPrice);
+    if (precio > 0) t += ` (+$${precio.toFixed(2)})`;
+    return t;
+  }).join(sep);
+}
+
 const piezas = (ls: RenglonEntrante[]) => ls.reduce((s, l) => s + Number(l.quantity), 0);
 
 /**
@@ -97,7 +114,7 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
               <Box flex="1" minW={0}>
                 <Text fontWeight="600" fontSize="sm" lineHeight="1.25" lineClamp={1}>{l.name}</Text>
                 {(l.options ?? []).length > 0 && (
-                  <Text fontSize="xs" color="fg.muted" lineClamp={1}>{(l.options ?? []).map((o) => o.name).join(', ')}</Text>
+                  <Text fontSize="xs" color="fg.muted" lineClamp={2}>{textoDeOpciones(l.options ?? [])}</Text>
                 )}
                 {!l.matched && <Text fontSize="xs" fontWeight="700" color="orange.600">No está en el menú</Text>}
               </Box>

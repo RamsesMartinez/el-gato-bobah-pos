@@ -191,23 +191,36 @@ type PlatformLineOption struct {
 	Name      string
 	Quantity  decimal.Decimal
 	UnitPrice decimal.Decimal
+	// Options son las opciones de esta opción: en la plataforma un modificador es un item y puede
+	// traer sus propios grupos (el azúcar del bubble tea que viene dentro de un combo).
+	Options []PlatformLineOption
 }
 
 // PlatformLineNotes escribe en una línea lo que el cliente eligió, para la nota del renglón: es lo
 // que cocina lee cuando el platillo no tiene pareja en el POS y no hay otra forma de saberlo.
+//
+// Las opciones de una opción van entre paréntesis junto a su nombre y separadas por coma, no por
+// «·»: así se lee a cuál pertenecen y no parecen hermanas del platillo.
 func PlatformLineNotes(opts []PlatformLineOption) string {
+	return platformOptionsText(opts, " · ")
+}
+
+func platformOptionsText(opts []PlatformLineOption, sep string) string {
 	parts := make([]string, 0, len(opts))
 	for _, o := range opts {
 		p := o.Name
 		if o.Quantity.GreaterThan(decimal.NewFromInt(1)) {
 			p = o.Quantity.String() + "× " + p
 		}
+		if len(o.Options) > 0 {
+			p += " (" + platformOptionsText(o.Options, ", ") + ")"
+		}
 		if o.UnitPrice.IsPositive() {
 			p += " (+$" + o.UnitPrice.StringFixed(2) + ")"
 		}
 		parts = append(parts, p)
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, sep)
 }
 
 // CapturePriceAfterUnlink dice a qué pareja pasa el precio de captura cuando se quita la que lo
