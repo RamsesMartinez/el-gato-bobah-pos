@@ -141,6 +141,13 @@ func (c *Client) decidirPedido(ctx context.Context, pedidoID, accion string, cue
 // Cualquier otra cosa —una IP interna, localhost, otro dominio, http cuando la API es https— se
 // rechaza sin pedirla. El esquema importa porque para bajar el detalle se manda el token: por http
 // viajaría en claro. Las direcciones configuradas son https; los tests usan un servidor local http.
+//
+// EXCEPCIÓN DEL SANDBOX, medida el 2026-12-10: el sandbox de Uber entrega `resource_href` con el
+// host de PRODUCCIÓN (api.uber.com) aunque el aviso sea suyo, y ahí el token del sandbox da 401; el
+// mismo pedido en test-api.uber.com responde 200. Con el cliente en sandbox, una liga con host
+// exacto api.uber.com e https se sigue con su misma ruta y query pero contra el host configurado.
+// La protección contra SSRF se conserva: el destino SIEMPRE es el host configurado, y cualquier
+// otro host (IP interna, api.uber.com.evil.com, puerto, credenciales, http) se rechaza.
 func (c *Client) ligaDeLaPlataforma(liga string) (string, error) {
 	u, err := url.Parse(liga)
 	if err != nil || !u.IsAbs() {
@@ -152,6 +159,10 @@ func (c *Client) ligaDeLaPlataforma(liga string) (string, error) {
 	}
 	if !strings.EqualFold(u.Scheme, base.Scheme) {
 		return "", fmt.Errorf("%w: la liga del pedido usa %s y la API es %s", ErrRespuesta, u.Scheme, base.Scheme)
+	}
+	if c.apiBase == apiSandbox && strings.EqualFold(u.Host, hostDeProduccion) && u.User == nil {
+		u.Host = base.Host
+		return u.String(), nil
 	}
 	if !strings.EqualFold(u.Host, base.Host) {
 		return "", fmt.Errorf("%w: la liga del pedido apunta a %s y no a %s", ErrRespuesta, u.Host, base.Host)
