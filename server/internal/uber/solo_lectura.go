@@ -9,6 +9,7 @@ package uber
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -49,7 +50,7 @@ func soloLectura(base http.RoundTripper) http.RoundTripper {
 	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet && !escrituraPermitida(r) {
 			return nil, fmt.Errorf(
-				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para aceptar o rechazar un pedido, y un %s de menú reemplaza el menú publicado completo",
+				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para aceptar, rechazar o avisar listo un pedido, y un %s de menú reemplaza el menú publicado completo",
 				NombreDeLaPlataforma, r.Method, r.URL.Path, r.Method)
 		}
 		return base.RoundTrip(r)
@@ -82,6 +83,9 @@ func escrituraPermitida(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
+	if rutaDeListo.MatchString(r.URL.Path) && !strings.Contains(r.URL.Path, "/../") {
+		return true
+	}
 	for _, ruta := range escriturasPermitidas {
 		if strings.HasSuffix(r.URL.Path, ruta) {
 			return true
@@ -89,6 +93,12 @@ func escrituraPermitida(r *http.Request) bool {
 	}
 	return false
 }
+
+// rutaDeListo es la TERCERA escritura (spec 109): avisar que un pedido está listo para recoger.
+// Va como forma exacta y no como sufijo de escriturasPermitidas: un sufijo `/ready` dejaría pasar
+// cualquier otra ruta de la plataforma que terminara igual. Un solo segmento de id, sin `..`: la
+// ruta llega ya normalizada por net/url, y `[^/]+` no cruza segmentos.
+var rutaDeListo = regexp.MustCompile(`^/v1/delivery/order/[^/]+/ready$`)
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 )
@@ -135,6 +137,64 @@ func (c *Client) decidirPedido(ctx context.Context, pedidoID, accion string, cue
 		return fmt.Errorf("%w: %s respondió HTTP %d a la decisión del pedido", ErrRespuesta, NombreDeLaPlataforma, resp.StatusCode)
 	}
 	return nil
+}
+
+// ErrPermanentRejection: la plataforma rechazó el aviso de un modo que reintentar no arregla (el
+// pedido no existe o ya no admite el aviso). Quien llama se rinde y nos avisa.
+var ErrPermanentRejection = errors.New("uber: la plataforma rechazó el aviso y reintentar no lo arregla")
+
+// readyTimeout acota la llamada de «listo» por debajo del candado del reclamo (60 s): una llamada
+// más larga que el candado dejaría a otro proceso reclamar el mismo aviso.
+const readyTimeout = 20 * time.Second
+
+// MarkReady le avisa a la plataforma que el pedido está listo para recoger (spec 109).
+//
+// La ruta la midió el dueño en el sandbox el 2026-12-10 (200 `{}` con el token de eats.order); no
+// está en la referencia pública, aparece como OrderReady en la guía de surtido. Las variantes
+// /v1/eats/orders/{id}/ready y /v2/… dan 404. Va sin cuerpo.
+func (c *Client) MarkReady(ctx context.Context, orderID string) error {
+	if strings.TrimSpace(orderID) == "" {
+		return fmt.Errorf("%w: sin id de pedido", ErrRespuesta)
+	}
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	tok, err := c.token(ctx)
+	if err != nil {
+		return err
+	}
+	destino := fmt.Sprintf("%s/v1/delivery/order/%s/ready", c.apiBase, url.PathEscape(orderID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, destino, nil)
+	if err != nil {
+		return fmt.Errorf("armar el aviso de listo: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: no se pudo avisar listo a %s", ErrRespuesta, NombreDeLaPlataforma)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: %s rechazó el token al avisar listo", ErrAuth, NombreDeLaPlataforma)
+	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusNotFound,
+		resp.StatusCode == http.StatusConflict, resp.StatusCode == http.StatusUnprocessableEntity:
+		return fmt.Errorf("%w: HTTP %d", ErrPermanentRejection, resp.StatusCode)
+	case resp.StatusCode >= 300:
+		return fmt.Errorf("%w: %s respondió HTTP %d al aviso de listo", ErrRespuesta, NombreDeLaPlataforma, resp.StatusCode)
+	}
+	return nil
+}
+
+// FetchOrder lee el pedido por su id (GET /v2/eats/order/{id}) para seguir la entrega. Devuelve el
+// cuerpo crudo: interpretarlo es del dominio. A diferencia del detalle del aviso, aquí no hay liga
+// que seguir; el id es el que la propia plataforma dio y se escapa como segmento.
+func (c *Client) FetchOrder(ctx context.Context, orderID string) ([]byte, error) {
+	if strings.TrimSpace(orderID) == "" {
+		return nil, fmt.Errorf("%w: sin id de pedido", ErrRespuesta)
+	}
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	return c.TraerDetalleDePedido(ctx, fmt.Sprintf("%s/v2/eats/order/%s", c.apiBase, url.PathEscape(orderID)))
 }
 
 // ligaDeLaPlataforma acepta solo URLs absolutas con el MISMO esquema y host que la API configurada.

@@ -1625,7 +1625,8 @@ const listActiveOrders = `-- name: ListActiveOrders :many
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce(pi.display_id, '')::text as platform_display_id,
+       pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
@@ -1633,33 +1634,46 @@ select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
+left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
+                          i.platform_cancelled_at
+                     from platform_incoming_orders i
+                    where i.order_id = o.id
+                    order by i.id desc limit 1) pi on true
 where o.status in ('abierta','lista')
 order by o.opened_at
 `
 
 type ListActiveOrdersRow struct {
-	ID                 int64              `json:"id"`
-	DailyNumber        int32              `json:"daily_number"`
-	Reference          *string            `json:"reference"`
-	FolioName          *string            `json:"folio_name"`
-	Status             OrderStatus        `json:"status"`
-	ServiceType        ServiceType        `json:"service_type"`
-	DeliveryPlatformID *int16             `json:"delivery_platform_id"`
-	CustomerName       *string            `json:"customer_name"`
-	Total              decimal.Decimal    `json:"total"`
-	Currency           string             `json:"currency"`
-	RefundAmount       decimal.Decimal    `json:"refund_amount"`
-	WrittenOffAmount   decimal.Decimal    `json:"written_off_amount"`
-	OpenedAt           time.Time          `json:"opened_at"`
-	ReadyAt            pgtype.Timestamptz `json:"ready_at"`
-	PlatformDisplayID  string             `json:"platform_display_id"`
-	PlatformName       string             `json:"platform_name"`
-	Paid               decimal.Decimal    `json:"paid"`
-	LineasVivas        int32              `json:"lineas_vivas"`
-	LineasEntregadas   int32              `json:"lineas_entregadas"`
+	ID                  int64                  `json:"id"`
+	DailyNumber         int32                  `json:"daily_number"`
+	Reference           *string                `json:"reference"`
+	FolioName           *string                `json:"folio_name"`
+	Status              OrderStatus            `json:"status"`
+	ServiceType         ServiceType            `json:"service_type"`
+	DeliveryPlatformID  *int16                 `json:"delivery_platform_id"`
+	CustomerName        *string                `json:"customer_name"`
+	Total               decimal.Decimal        `json:"total"`
+	Currency            string                 `json:"currency"`
+	RefundAmount        decimal.Decimal        `json:"refund_amount"`
+	WrittenOffAmount    decimal.Decimal        `json:"written_off_amount"`
+	OpenedAt            time.Time              `json:"opened_at"`
+	ReadyAt             pgtype.Timestamptz     `json:"ready_at"`
+	PlatformDisplayID   string                 `json:"platform_display_id"`
+	DeliveryState       *PlatformDeliveryState `json:"delivery_state"`
+	CourierName         *string                `json:"courier_name"`
+	CourierVehicle      *string                `json:"courier_vehicle"`
+	PickupEta           pgtype.Timestamptz     `json:"pickup_eta"`
+	PlatformCancelledAt pgtype.Timestamptz     `json:"platform_cancelled_at"`
+	PlatformName        string                 `json:"platform_name"`
+	Paid                decimal.Decimal        `json:"paid"`
+	LineasVivas         int32                  `json:"lineas_vivas"`
+	LineasEntregadas    int32                  `json:"lineas_entregadas"`
 }
 
 // Board / detalle
+// El pedido entrante del pedido (spec 109): el más reciente (`order_id` no es único; antes era un
+// `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
+// número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
 func (q *Queries) ListActiveOrders(ctx context.Context) ([]ListActiveOrdersRow, error) {
 	rows, err := q.db.Query(ctx, listActiveOrders)
 	if err != nil {
@@ -1685,6 +1699,11 @@ func (q *Queries) ListActiveOrders(ctx context.Context) ([]ListActiveOrdersRow, 
 			&i.OpenedAt,
 			&i.ReadyAt,
 			&i.PlatformDisplayID,
+			&i.DeliveryState,
+			&i.CourierName,
+			&i.CourierVehicle,
+			&i.PickupEta,
+			&i.PlatformCancelledAt,
 			&i.PlatformName,
 			&i.Paid,
 			&i.LineasVivas,
@@ -1735,7 +1754,8 @@ const listDeliveredToday = `-- name: ListDeliveredToday :many
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
-       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce(pi.display_id, '')::text as platform_display_id,
+       pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
@@ -1743,34 +1763,47 @@ select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
+left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
+                          i.platform_cancelled_at
+                     from platform_incoming_orders i
+                    where i.order_id = o.id
+                    order by i.id desc limit 1) pi on true
 where o.status = 'entregada' and o.completed_at >= $1
 order by o.completed_at desc nulls last, o.id desc
 `
 
 type ListDeliveredTodayRow struct {
-	ID                 int64              `json:"id"`
-	DailyNumber        int32              `json:"daily_number"`
-	Reference          *string            `json:"reference"`
-	FolioName          *string            `json:"folio_name"`
-	Status             OrderStatus        `json:"status"`
-	ServiceType        ServiceType        `json:"service_type"`
-	DeliveryPlatformID *int16             `json:"delivery_platform_id"`
-	CustomerName       *string            `json:"customer_name"`
-	Total              decimal.Decimal    `json:"total"`
-	Currency           string             `json:"currency"`
-	RefundAmount       decimal.Decimal    `json:"refund_amount"`
-	WrittenOffAmount   decimal.Decimal    `json:"written_off_amount"`
-	OpenedAt           time.Time          `json:"opened_at"`
-	ReadyAt            pgtype.Timestamptz `json:"ready_at"`
-	PlatformDisplayID  string             `json:"platform_display_id"`
-	PlatformName       string             `json:"platform_name"`
-	Paid               decimal.Decimal    `json:"paid"`
-	LineasVivas        int32              `json:"lineas_vivas"`
-	LineasEntregadas   int32              `json:"lineas_entregadas"`
+	ID                  int64                  `json:"id"`
+	DailyNumber         int32                  `json:"daily_number"`
+	Reference           *string                `json:"reference"`
+	FolioName           *string                `json:"folio_name"`
+	Status              OrderStatus            `json:"status"`
+	ServiceType         ServiceType            `json:"service_type"`
+	DeliveryPlatformID  *int16                 `json:"delivery_platform_id"`
+	CustomerName        *string                `json:"customer_name"`
+	Total               decimal.Decimal        `json:"total"`
+	Currency            string                 `json:"currency"`
+	RefundAmount        decimal.Decimal        `json:"refund_amount"`
+	WrittenOffAmount    decimal.Decimal        `json:"written_off_amount"`
+	OpenedAt            time.Time              `json:"opened_at"`
+	ReadyAt             pgtype.Timestamptz     `json:"ready_at"`
+	PlatformDisplayID   string                 `json:"platform_display_id"`
+	DeliveryState       *PlatformDeliveryState `json:"delivery_state"`
+	CourierName         *string                `json:"courier_name"`
+	CourierVehicle      *string                `json:"courier_vehicle"`
+	PickupEta           pgtype.Timestamptz     `json:"pickup_eta"`
+	PlatformCancelledAt pgtype.Timestamptz     `json:"platform_cancelled_at"`
+	PlatformName        string                 `json:"platform_name"`
+	Paid                decimal.Decimal        `json:"paid"`
+	LineasVivas         int32                  `json:"lineas_vivas"`
+	LineasEntregadas    int32                  `json:"lineas_entregadas"`
 }
 
 // Órdenes entregadas del día (para la sección de reembolsos del tablero). Acotada a la
 // fecha de negocio para no arrastrar todo el histórico.
+// El pedido entrante del pedido (spec 109): el más reciente (`order_id` no es único; antes era un
+// `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
+// número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
 // Desde un INSTANTE, y mirando cuándo se COMPLETÓ.
 //
 // Filtraba `business_date = <hoy según el reloj del servidor>`, que corre en UTC: en México la
@@ -1806,6 +1839,11 @@ func (q *Queries) ListDeliveredToday(ctx context.Context, completedAt pgtype.Tim
 			&i.OpenedAt,
 			&i.ReadyAt,
 			&i.PlatformDisplayID,
+			&i.DeliveryState,
+			&i.CourierName,
+			&i.CourierVehicle,
+			&i.PickupEta,
+			&i.PlatformCancelledAt,
 			&i.PlatformName,
 			&i.Paid,
 			&i.LineasVivas,

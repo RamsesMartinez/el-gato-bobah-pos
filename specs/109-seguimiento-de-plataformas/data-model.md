@@ -28,6 +28,7 @@ create type platform_delivery_state as enum
 | `courier_name` | text null (1..100) | Nombre de pila del repartidor (dato personal) |
 | `courier_vehicle` | text null (1..200) | Marca, modelo y color del vehículo |
 | `pickup_eta` | timestamptz null | Hora estimada de recogida |
+| `platform_cancelled_at` | timestamptz null | Cuándo la consulta vio el pedido cancelado o rechazado en la plataforma estando aceptado en el POS (constancia; el pedido del POS no se toca) |
 | `tracked_at` | timestamptz null | Última consulta (o reclamo) del seguimiento |
 | `tracking_ended_at` | timestamptz null | Cuándo dejó de consultarse |
 
@@ -49,9 +50,10 @@ seguimiento**: un parcial `where tracking_ended_at is null` conservaría todo el
 
 ## «El pedido entrante de un pedido»
 
-`order_id` no es único. En todo lugar (pedir el aviso, el seguimiento y el tablero) se toma **la
-fila `aceptado` más reciente** del pedido: `order by i.id desc limit 1`, con
-`i.company_id = o.company_id`.
+`order_id` no es único. Para pedir el aviso y para el seguimiento se toma **la fila `aceptado` más
+reciente** del pedido (`order by i.id desc limit 1`). El tablero toma la más reciente sin filtrar
+el estado, para que un entrante `cancelado` con pedido siga dando su número; el seguimiento solo
+existe en filas `aceptado`, así que lo que muestra es el mismo.
 
 ## Cancelación
 

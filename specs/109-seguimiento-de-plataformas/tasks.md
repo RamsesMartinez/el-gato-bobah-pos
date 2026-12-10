@@ -56,6 +56,7 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 - [ ] T017 [P] [US2] Tests table-driven de `ParseUberTracking` con los fixtures de T001 (estados, sin entregas → `unassigned`, `PICK_UP` → terminado sin estado, desconocido → nulo, JSON roto → error, nombre vacío → nulo, nombre de 300 → recortado, hora estimada de la entrega o del pedido) en `server/internal/domain/platform_fulfillment_test.go`
 - [ ] T018 [P] [US2] Test del cliente: `FetchOrder` hace `GET /v2/eats/order/{id}` en `server/internal/uber/pedidos_test.go`
 - [ ] T019 [US2] Integración en `server/internal/integration/platform_fulfillment_test.go`: (a) una pasada guarda estado, repartidor, vehículo, hora y `delivery_state_at`; (b) una segunda pasada antes de 55 s no consulta; (c) estado igual no mueve `delivery_state_at`; (d) terminal (`COMPLETED`) pone `tracking_ended_at` y deja de consultar; (e) pedido de más de 3 h o cancelado no se consulta; (f) fallo de la plataforma conserva el último estado; (g) RLS de `ClaimDueTracking` y `SaveTracking` con `inTheThreeCases`
+- [ ] T019b [US2] Integración: aceptado en el POS y `DENIED` en Uber → `platform_cancelled_at`, una alerta, seguimiento terminado, pedido del POS y su cobro intactos; segunda pasada sin segundo correo (FR-014), en `server/internal/integration/platform_fulfillment_test.go`; columna `platform_cancelled_at` en la 0142 y consulta `MarkPlatformCancelled`
 - [ ] T020 [US2] Integración del contrato: `GET /orders/active` y `/orders/delivered` traen `platformTracking` con los campos, y lo OMITEN (JSON crudo) en un pedido del local; las dos listas con `inTheThreeCases`, en `server/internal/integration/platform_fulfillment_test.go`
 - [ ] T021 [P] [US2] Tests de `seguimiento.ts` (texto por estado, renglón sin separador suelto, ausente → nada) en `web/src/features/orders/seguimiento.test.ts`
 
@@ -79,7 +80,8 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 ## Phase 6: User Story 4 - En «Cerrados», entregado al repartidor o al cliente (P3)
 
 - [ ] T030 [US4] Test en `web/src/features/orders/OrdersBoardPage.test.tsx`: renglón de «Cerrados» con `delivered` → «Entregado al cliente», con `to_dropoff` → «Con el repartidor», sin dato → ninguna
-- [ ] T031 [US4] Etiqueta de estado (`Badge` subtle verde/azul) a la derecha del renglón de «Cerrados» en `web/src/features/orders/OrdersBoardPage.tsx`, según la fila «Pedidos › Cerrados (renglón)» de «Maquetas»
+- [ ] T031 [US4] Etiqueta roja «Cancelado en Uber Eats» y renglón rojo en «En curso» cuando `platformCancelled` (FR-014), con su test en `OrdersBoardPage.test.tsx`
+- [ ] T031a [US4] Etiqueta de estado (`Badge` subtle verde/azul) a la derecha del renglón de «Cerrados» en `web/src/features/orders/OrdersBoardPage.tsx`, según la fila «Pedidos › Cerrados (renglón)» de «Maquetas»
 
 ## Phase 7: Polish & Cross-Cutting
 

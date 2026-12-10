@@ -171,6 +171,9 @@ type OrderView struct {
 	// mostrador o de plataforma capturado a mano.
 	PlatformName      string `json:"platformName"`
 	PlatformDisplayID string `json:"platformDisplayId"`
+	// PlatformTracking es lo último que se supo de la entrega de la plataforma (spec 109). Falta —no
+	// viaja como `null` con campos— en un pedido que no vino por la API o del que no se sabe nada.
+	PlatformTracking *BoardTracking `json:"platformTracking,omitempty"`
 }
 
 // PaymentView es un pago del pedido como lo pinta la hoja de cobro.
@@ -898,10 +901,39 @@ type BoardOrder struct {
 	// pedido de mostrador.
 	PlatformName      string `json:"platformName"`
 	PlatformDisplayID string `json:"platformDisplayId"`
+	// PlatformTracking es lo último que se supo de la entrega de la plataforma (spec 109). Falta —no
+	// viaja como `null` con campos— en un pedido que no vino por la API o del que no se sabe nada.
+	PlatformTracking *BoardTracking `json:"platformTracking,omitempty"`
 	// Los renglones vivos con lo que falta de cada uno. El tablero los pinta desplegados: lo que
 	// falta por entregar ES lo que el operador vino a leer, no algo que deba destapar con un tap.
 	// Vacío en las entregadas, que ya no tienen nada pendiente.
 	Lines []BoardLine `json:"lines"`
+}
+
+// BoardTracking es el seguimiento de la entrega tal como lo pinta la tarjeta. Los estados son los
+// del dominio (domain.DeliveryState), no los de una plataforma.
+type BoardTracking struct {
+	DeliveryState     string     `json:"deliveryState,omitempty"`
+	CourierName       string     `json:"courierName,omitempty"`
+	CourierVehicle    string     `json:"courierVehicle,omitempty"`
+	PickupETA         *time.Time `json:"pickupEta,omitempty"`
+	PlatformCancelled bool       `json:"platformCancelled,omitempty"`
+}
+
+// boardTracking arma el seguimiento de una fila del tablero, o nil si no hay nada que decir.
+func boardTracking(state *db.PlatformDeliveryState, name, vehicle *string, eta, cancelled pgtype.Timestamptz) *BoardTracking {
+	t := BoardTracking{CourierName: derefStr(name), CourierVehicle: derefStr(vehicle), PlatformCancelled: cancelled.Valid}
+	if state != nil {
+		t.DeliveryState = string(*state)
+	}
+	if eta.Valid {
+		e := eta.Time
+		t.PickupETA = &e
+	}
+	if t == (BoardTracking{}) {
+		return nil
+	}
+	return &t
 }
 
 // BoardLine es un renglón visto desde el tablero. No trae precio: entregar no mueve dinero, y en
@@ -942,7 +974,8 @@ func (s *OrdersService) Board(ctx context.Context) ([]BoardOrder, error) {
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
 			PlatformName: r.PlatformName, PlatformDisplayID: r.PlatformDisplayID,
-			Total: r.Total, Currency: domain.Currency(r.Currency),
+			PlatformTracking: boardTracking(r.DeliveryState, r.CourierName, r.CourierVehicle, r.PickupEta, r.PlatformCancelledAt),
+			Total:            r.Total, Currency: domain.Currency(r.Currency),
 			Paid:        domain.PedidoSaldado(r.Paid, r.Total),
 			Outstanding: domain.Owed(r.Total, r.Paid, r.WrittenOffAmount),
 			Refund:      r.RefundAmount,
@@ -1029,7 +1062,8 @@ func (s *OrdersService) DeliveredToday(ctx context.Context) ([]BoardOrder, error
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
 			PlatformName: r.PlatformName, PlatformDisplayID: r.PlatformDisplayID,
-			Total: r.Total, Currency: domain.Currency(r.Currency),
+			PlatformTracking: boardTracking(r.DeliveryState, r.CourierName, r.CourierVehicle, r.PickupEta, r.PlatformCancelledAt),
+			Total:            r.Total, Currency: domain.Currency(r.Currency),
 			Paid:        domain.PedidoSaldado(r.Paid, r.Total),
 			Outstanding: domain.Owed(r.Total, r.Paid, r.WrittenOffAmount),
 			Refund:      r.RefundAmount,

@@ -2,6 +2,7 @@ package uber
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -80,5 +81,82 @@ func TestElDetalleTieneTecho(t *testing.T) {
 	crudo, err := c.TraerDetalleDePedido(context.Background(), srv.URL+"/v1/eats/order/ped-1")
 	if err == nil && len(crudo) > maxBytesDeDetalle {
 		t.Fatalf("se leyeron %d bytes, por encima del techo de %d", len(crudo), maxBytesDeDetalle)
+	}
+}
+
+// «LISTO» (spec 109): un POST sin cuerpo a la ruta medida en el sandbox, y el rechazo que no se
+// arregla reintentando se distingue del que sí.
+func TestMarkReadyPostsToTheMeasuredRoute(t *testing.T) {
+	var metodo, ruta, cuerpo string
+	codigo := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/v2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			return
+		}
+		metodo, ruta = r.Method, r.URL.Path
+		b := make([]byte, 64)
+		n, _ := r.Body.Read(b)
+		cuerpo = string(b[:n])
+		w.WriteHeader(codigo)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := clienteContra(t, srv)
+
+	if err := c.MarkReady(context.Background(), "ped-1"); err != nil {
+		t.Fatalf("listo: %v", err)
+	}
+	if metodo != "POST" || ruta != "/v1/delivery/order/ped-1/ready" || cuerpo != "" {
+		t.Fatalf("mandó %s %s con cuerpo %q", metodo, ruta, cuerpo)
+	}
+
+	for _, c2 := range []struct {
+		code int
+		want error
+	}{
+		{http.StatusNotFound, ErrPermanentRejection},
+		{http.StatusBadRequest, ErrPermanentRejection},
+		{http.StatusConflict, ErrPermanentRejection},
+		{http.StatusUnprocessableEntity, ErrPermanentRejection},
+		{http.StatusInternalServerError, ErrRespuesta},
+		{http.StatusTooManyRequests, ErrRespuesta},
+		{http.StatusUnauthorized, ErrAuth},
+	} {
+		codigo = c2.code
+		err := c.MarkReady(context.Background(), "ped-1")
+		if !errors.Is(err, c2.want) {
+			t.Errorf("HTTP %d dio %v; quería %v", c2.code, err, c2.want)
+		}
+		if c2.want != ErrPermanentRejection && errors.Is(err, ErrPermanentRejection) {
+			t.Errorf("HTTP %d se trató como definitivo: no se reintentaría", c2.code)
+		}
+	}
+	if err := c.MarkReady(context.Background(), " "); err == nil {
+		t.Error("un pedido sin id llegó a la plataforma")
+	}
+}
+
+// EL SEGUIMIENTO lee el pedido por su id, con GET (sin aviso de por medio no hay liga que seguir).
+func TestFetchOrderReadsTheOrderByID(t *testing.T) {
+	var metodo, ruta string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/v2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			return
+		}
+		metodo, ruta = r.Method, r.URL.EscapedPath()
+		_, _ = w.Write([]byte(`{"id":"ped-1","current_state":"ACCEPTED"}`))
+	}))
+	defer srv.Close()
+	crudo, err := clienteContra(t, srv).FetchOrder(context.Background(), "ped/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metodo != http.MethodGet || ruta != "/v2/eats/order/ped%2F1" {
+		t.Fatalf("pidió %s %s", metodo, ruta)
+	}
+	if !strings.Contains(string(crudo), "ACCEPTED") {
+		t.Fatalf("respuesta: %s", crudo)
 	}
 }

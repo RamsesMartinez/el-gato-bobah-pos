@@ -84,6 +84,20 @@
 - Esquema según la referencia pública v2 (ejemplo de la página); los estados reales del repartidor
   quedan **no verificados** hasta un pedido real.
 
+## R6b. Aceptado aquí, cancelado allá
+
+- **Decision**: si el detalle dice `DENIED` o `CANCELED` en un pedido aceptado, el intérprete marca
+  `PlatformCancelled`; el proceso guarda `platform_cancelled_at` (solo la primera vez, `where … is
+  null`), termina el seguimiento, nos manda un correo (notifier 070, `platform_order_cancelled_upstream`,
+  sin datos personales) y deja un log con ids. **No** cancela el pedido del POS ni mueve cobro o
+  inventario: la cancelación con devolución ya existe para cuando la plataforma AVISA
+  (`orders.cancel`); hacerlo por una lectura que no se entiende (28 de 35 pedidos de la tienda de
+  prueba, hipótesis no verificada de que sea cosa del sandbox) reescribiría ventas reales en
+  producción sin que nadie lo decida. La tarjeta lo dice en rojo y «Cerrados» lleva la etiqueta.
+- **Alternatives**: cancelar con devolución como con el aviso (rechazado: principio III, y el caso no
+  está entendido); callarlo (rechazado: un pedido entregado que la plataforma no pagará pasa sin
+  rastro).
+
 ## R7. Lugar para DiDi (principio VIII)
 
 - **Decision**: `DecisorDePedidos` suma `MarkReady(ctx, tienda, pedido)` y

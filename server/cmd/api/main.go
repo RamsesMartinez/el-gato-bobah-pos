@@ -232,6 +232,14 @@ func main() {
 		pedidosPlataforma.SimulateDecisions()
 		slog.Warn("platform_orders_simulated", "detail", "aceptar y rechazar pedidos de plataforma no hablan con la plataforma")
 	}
+	// El aviso de «listo» y el seguimiento del repartidor (spec 109).
+	surtido := app.NewPlatformFulfillmentService(st, credentials, cfg.AlertEnvironment(), nil)
+	if notifier != nil {
+		surtido.WithAlerts(notifier.Report)
+	}
+	if cfg.PlatformOrdersSimulated {
+		surtido.SimulateDecisions()
+	}
 	logMenuConfig(cfg)
 	media, err := catalogMedia(cfg, st)
 	if err != nil {
@@ -331,6 +339,11 @@ func main() {
 	}
 	fondo.Go(func() {
 		app.SendSummariesPeriodically(ctxRecorte, 15*time.Minute, resumen, activeCompanies)
+	})
+	// Cada 10 s: el aviso de «listo» sale a lo más 10 s después de entregar, y cada pedido se consulta
+	// a lo más una vez por minuto (el servicio lleva la cuenta por pedido).
+	fondo.Go(func() {
+		app.RunPlatformFulfillmentPeriodically(ctxRecorte, 10*time.Second, surtido, activeCompanies)
 	})
 	// Los avisos de inventario en vivo (spec 084): lo que abre el trigger de existencias llega a la
 	// campana sin recargar. Con la conexión de la aplicación: LISTEN no lee tablas.
@@ -996,6 +1009,15 @@ func (d didiClient) RechazarPedido(ctx context.Context, shopID, orderID, reason,
 
 func (d didiClient) ClaseDeFallo(err error) domain.ClaseDeFallo { return didi.FailureKind(err) }
 
+// MarkReady y FetchTracking no están conectados para DiDi (spec 109 lo deja fuera): el aviso queda
+// como «no aplica» y la tarjeta sin seguimiento. Enchufarlo es implementar estos dos.
+func (d didiClient) MarkReady(context.Context, string, string) error {
+	return domain.ErrPlatformFeatureUnsupported
+}
+func (d didiClient) FetchTracking(context.Context, string, string) ([]byte, error) {
+	return nil, domain.ErrPlatformFeatureUnsupported
+}
+
 func (d didiClient) AuthorizationLink(ctx context.Context, shopID string) (string, error) {
 	u, err := d.c.AuthorizationURL(ctx, shopID)
 	return u, didiError(err)
@@ -1047,7 +1069,13 @@ func (simulatedDiDi) RechazarPedido(context.Context, string, string, string, str
 	return nil
 }
 func (simulatedDiDi) ClaseDeFallo(error) domain.ClaseDeFallo { return domain.FalloRespuestaInvalida }
-func (simulatedDiDi) Verify(context.Context) error           { return nil }
+func (simulatedDiDi) MarkReady(context.Context, string, string) error {
+	return domain.ErrPlatformFeatureUnsupported
+}
+func (simulatedDiDi) FetchTracking(context.Context, string, string) ([]byte, error) {
+	return nil, domain.ErrPlatformFeatureUnsupported
+}
+func (simulatedDiDi) Verify(context.Context) error { return nil }
 
 // simulatedLinked: la tienda simulada queda ligada al pedir su enlace, para que en local se vea el
 // paso de «Falta autorizar» antes de «Ligada».
@@ -1110,6 +1138,19 @@ func (u uberClient) RechazarPedido(ctx context.Context, _, pedidoID, motivo, exp
 }
 
 func (u uberClient) ClaseDeFallo(err error) domain.ClaseDeFallo { return uber.ClaseDeFalloDe(err) }
+
+// MarkReady traduce el rechazo que reintentar no arregla al vocabulario del negocio.
+func (u uberClient) MarkReady(ctx context.Context, _, orderID string) error {
+	err := u.c.MarkReady(ctx, orderID)
+	if errors.Is(err, uber.ErrPermanentRejection) {
+		return fmt.Errorf("%w: %w", domain.ErrPlatformRejectedPermanently, err)
+	}
+	return err
+}
+
+func (u uberClient) FetchTracking(ctx context.Context, _, orderID string) ([]byte, error) {
+	return u.c.FetchOrder(ctx, orderID)
+}
 
 // Verify traduce el rechazo de Uber a lo que la pantalla le dice a quien captura.
 func (u uberClient) Verify(ctx context.Context) error {

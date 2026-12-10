@@ -72,6 +72,8 @@ Uber de solo lectura salvo lista blanca
     nombre vacío o de 300 caracteres (`ParseUberTracking`, table-driven).
 11. Pedido de más de 3 h: no se consulta.
 12. La ruta `/ready` no abre otra ruta terminada igual (test del guardia).
+12b. Aceptado en el POS y DENIED/CANCELED en Uber: constancia, un correo, sin tocar el pedido; la
+    segunda pasada no repite el correo (integración).
 13. `platformTracking` ausente en el JSON crudo del tablero cuando no hay nada.
 
 ## Pantallas y maquetas
@@ -113,6 +115,9 @@ Ajustes de la revisión de tableta (2026-12-10), parte de la opción elegida:
 - **Cerrados**: etiqueta a la derecha, como eligió el dueño, con `Badge variant="subtle"`
   `colorPalette="green"` («Entregado al cliente») o `"blue"` («Con el repartidor»), nunca hex. El
   título se recorta (`minW={0}`) si el renglón trae además deuda y Devolver.
+- **Cancelado en la plataforma** (FR-014): en «En curso» el renglón de seguimiento dice en rojo
+  (`fg.error`) «Uber Eats lo marca como cancelado»; en «Cerrados», `Badge colorPalette="red"`
+  «Cancelado en Uber Eats». Es accionable: no entregarlo a ciegas y revisarlo en la app.
 - `platformTracking` ausente → sin renglón; «Sin repartidor todavía» → renglón gris.
 
 | Pantalla | Maquetas | Elegida | Por qué |

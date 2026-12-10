@@ -172,6 +172,14 @@ o solo entregado al repartidor (en camino), cuando se sabe.
   «listo» deja de reintentarse a las dos horas de pedido (y entonces se nos avisa).
 - El nombre del repartidor y del cliente son datos personales: no salen en bitácoras ni en el
   respaldo anónimo.
+- **Aceptado en el POS y cancelado o rechazado en la plataforma sin aviso** (medido el 2026-12-10 en
+  la tienda de prueba: 28 de 35 pedidos aceptados aparecen después DENIED en Uber sin que llegara un
+  aviso, y uno CANCELED con el pedido ya entregado en el POS). La consulta del seguimiento lo
+  detecta: el POS **no** reescribe el pedido (cobro e inventario se quedan como están, principio
+  III), deja constancia con la hora en que lo vio, nos avisa por correo una vez y deja de consultar.
+  La tarjeta lo dice en rojo («Uber Eats lo marca como cancelado») para que quien opera no lo entregue
+  a ciegas; en «Cerrados», la etiqueta roja «Cancelado en Uber Eats». Que sea un comportamiento propio
+  del ambiente de prueba es una **hipótesis no verificada**.
 - Respuesta de la plataforma con un estado de entrega nuevo que no conocemos: se trata como
   desconocido y no se muestra nada inventado.
 
@@ -207,6 +215,9 @@ o solo entregado al repartidor (en camino), cuando se sabe.
   anónimo.
 - **FR-012**: Conectar otra plataforma (DiDi) después MUST requerir solo implementar su aviso de
   «listo» y su lectura del estado; la pantalla y el registro no cambian.
+- **FR-014**: Si la consulta encuentra cancelado o rechazado en la plataforma un pedido que el POS
+  tiene aceptado, el sistema MUST dejar constancia (cuándo lo vio), avisarnos por correo una sola vez,
+  mostrarlo en la tarjeta y en «Cerrados», y NO cambiar el pedido, su cobro ni el inventario.
 - **FR-013**: Las pruebas automáticas MUST no llamar a la plataforma: usan respuestas grabadas y
   anonimizadas.
 
