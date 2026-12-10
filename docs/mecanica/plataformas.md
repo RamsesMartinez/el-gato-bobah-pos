@@ -107,7 +107,7 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   opciones. Una opción no se escribe en los dos lados: cocina la leería dos veces. Tres reglas:
   - **La opción entra con `price_delta` 0**: el precio del platillo que manda la plataforma ya la
     incluye, y con el precio del catálogo cualquier recálculo del renglón la cobraría dos veces.
-    Con «imprimir opciones sin costo» apagado, el ticket no las muestra.
+    Por eso el ticket las imprime aunque el negocio apague «imprimir adicionales sin costo».
   - **El costo sí es copia**: el de la opción y el del renglón (platillo + opciones), como el
     mostrador. Hasta el 2026-12-10 el renglón de plataforma nacía con costo 0.
   - **El almacén no cambia**: lo descuenta el árbol completo al aceptar (`extrasEmparejados`);

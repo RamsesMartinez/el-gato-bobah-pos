@@ -637,6 +637,12 @@ describe('ticket de un pedido que entró por la API de una plataforma', () => {
     expect(html).toContain('Uber Eats · Pedido CBDAF');
   });
 
+  // Sus opciones entran sin precio (el del platillo ya las trae): con «imprimir adicionales sin costo»
+  // apagado se caían del papel y la reimpresión volvía a salir sin opciones.
+  it('las opciones salen aunque el negocio no imprima los adicionales sin costo', () => {
+    expect(buildReceiptHtml(uber, baseBusiness, { printFreeModifiers: false })).toContain('+ Búfalo x2');
+  });
+
   it('la nota del renglón de un pedido del POS sigue sin ir al ticket del cliente', () => {
     const mostrador: ReceiptOrder = { ...uber, platformName: '', platformDisplayId: '' };
     const html = buildReceiptHtml(mostrador, baseBusiness);

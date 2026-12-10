@@ -59,7 +59,7 @@ function paymentRows(
       const l = lines.find((x) => x.id === c.lineId);
       if (!l) return '';
       const mods = (l.modifiers ?? [])
-        .filter((m) => printFreeModifiers !== false || Number(m.priceDelta) !== 0)
+        .filter((m) => printFreeModifiers !== false || Number(m.priceDelta) !== 0 || order.platformName)
         .map((m) => `<tr><td class="mod">+ ${esc(m.name)}${m.quantity > 1 ? ` x${m.quantity}` : ''}</td><td class="r mod"></td></tr>`)
         .join('');
       return `<tr><td>${esc(String(Number(c.qty)))}x ${esc(l.productName)}</td>` +
@@ -106,7 +106,9 @@ export function buildReceiptHtml(
           // Sin costo: se lista sin cifra. La ausencia de número es lo que hace que los que sí
           // cuestan salten a la vista, y el negocio puede apagarlos para no alargar el papel.
           if (delta === 0) {
-            if (opts.printFreeModifiers === false) return '';
+            // Las de un pedido de plataforma entran sin precio porque el del platillo ya las trae: no
+            // son «adicionales sin costo», y apagarlas dejaba el renglón sin lo que el cliente pidió.
+            if (opts.printFreeModifiers === false && !order.platformName) return '';
             return `<tr><td class="mod">+ ${esc(m.name)}${veces}</td><td class="r mod"></td></tr>`;
           }
           const importe = delta * m.quantity * qty;
