@@ -91,3 +91,26 @@ func TestRequestLogger_OmitsBodiesUnlessDebugOrError(t *testing.T) {
 		t.Fatal("Debug/200 debe incluir cuerpos")
 	}
 }
+
+// UN AVISO DE PLATAFORMA QUE FALLA NO ESCRIBE SU CUERPO EN EL JOURNAL (spec 106). Responde 5xx a
+// propósito, para que la plataforma reintente, y la regla general de «5xx vuelca el cuerpo» metía el
+// nombre y la dirección del cliente de DiDi en la bitácora una vez por reintento.
+func TestRequestLoggerNeverLogsWebhookBodies(t *testing.T) {
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: level})))
+		h := RequestLogger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/didi",
+			strings.NewReader(`{"receive_address":{"first_name":"Ana"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		slog.SetDefault(prev)
+		if strings.Contains(buf.String(), "Ana") {
+			t.Fatalf("nivel %v: el cuerpo de un aviso de plataforma salió al log: %s", level, buf.String())
+		}
+	}
+}

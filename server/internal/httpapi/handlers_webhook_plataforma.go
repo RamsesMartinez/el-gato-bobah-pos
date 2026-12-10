@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -33,13 +35,26 @@ const uberEatsPlatformName = "Uber Eats"
 // único que hace falta saber para intentarlo.
 func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	plataforma := plataformaDeRuta(chi.URLParam(r, "plataforma"))
+	if plataforma == "" {
+		// No es un aviso de ninguna plataforma nuestra: no se registra.
+		Error(w, domain.ErrNotFound)
+		return
+	}
+	d := app.WebhookDelivery{
+		Platform:          plataforma,
+		EnvironmentHeader: r.Header.Get("X-Environment"),
+		ContentType:       r.Header.Get("Content-Type"),
+		UserAgent:         r.Header.Get("User-Agent"),
+	}
 	// DiDi apagado (DIDI_ENV vacío) es como si la ruta no existiera: un aviso firmado con
 	// credenciales que quedaron de cuando estaba prendido entraría y sonaría hasta vencer, sin cliente
 	// con qué confirmarlo. Uber igual (spec 106): sin UBER_EATS_ENV no hay contra qué comparar el
-	// ambiente del aviso.
-	if plataforma == "" || (plataforma == domain.DiDiPlatformName && !h.cfg.DiDiEnabled()) ||
+	// ambiente del aviso. Se registra sin leer el cuerpo.
+	if (plataforma == domain.DiDiPlatformName && !h.cfg.DiDiEnabled()) ||
 		(plataforma == uberEatsPlatformName && !h.cfg.UberEatsEnabled()) {
+		d.Outcome, d.Reason, d.StatusCode = domain.OutcomeRejected, domain.ReasonPlatformDisabled, http.StatusNotFound
 		Error(w, domain.ErrNotFound)
+		h.afterWebhook(w, r, d)
 		return
 	}
 
@@ -47,28 +62,39 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	// evitar. MaxBytesReader corta el cuerpo y hace que el Read devuelva error.
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytesDeAviso)
 	crudo, err := io.ReadAll(r.Body)
-	if plataforma == domain.DiDiPlatformName {
-		if err != nil {
+	d.Body = crudo
+	if err != nil {
+		d.Outcome, d.Reason, d.StatusCode, d.BodyTooLarge = domain.OutcomeRejected, domain.ReasonTooLarge, http.StatusRequestEntityTooLarge, true
+		if plataforma == domain.DiDiPlatformName {
 			didiReply(w, http.StatusRequestEntityTooLarge, "too large")
-			return
+		} else {
+			JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "cuerpo demasiado grande"})
 		}
-		h.didiWebhook(w, r, crudo)
+		h.afterWebhook(w, r, d)
 		return
 	}
-	if err != nil {
-		JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "cuerpo demasiado grande"})
+	if plataforma == domain.DiDiPlatformName {
+		d.HasSignature = r.Header.Get("didi-header-sign") != ""
+		h.didiWebhook(w, r, crudo, &d)
+		h.afterWebhook(w, r, d)
 		return
 	}
 
+	// El nombre de la cabecera lo fija la plataforma.
+	firma := r.Header.Get("X-Uber-Signature")
+	d.HasSignature = firma != ""
 	recibido, err := h.pedidosPlataforma.RecibirAviso(r.Context(), plataforma, app.AvisoEntrante{
-		Crudo: crudo,
-		// El nombre de la cabecera lo fija la plataforma.
-		Firma:    r.Header.Get("X-Uber-Signature"),
-		Ambiente: r.Header.Get("X-Environment"),
+		Crudo: crudo, Firma: firma, Ambiente: d.EnvironmentHeader,
 	})
+	d.CompanyID, d.ConnectionID, d.EventType, d.StoreID = recibido.Empresa, recibido.Conexion, recibido.EventType, recibido.StoreID
+	d.KnownStore, d.EnvironmentUnknown = recibido.KnownStore, recibido.EnvironmentUnknown
 
 	switch {
 	case err == nil:
+		d.Outcome, d.StatusCode = domain.OutcomeAccepted, http.StatusOK
+		if recibido.Duplicate {
+			d.Outcome = domain.OutcomeDuplicate
+		}
 		// Después de confirmado en la base, nunca antes: una tableta que consulta al oír el evento
 		// tiene que encontrar el pedido. Sin datos, a propósito: la tableta vuelve a pedir la
 		// lista, que ya sale filtrada por su empresa y su rol.
@@ -84,6 +110,9 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 
 	case errors.Is(err, domain.ErrFirmaInvalida):
+		d.Outcome, d.Reason, d.StatusCode = domain.OutcomeRejected, domain.ReasonUnauthenticated, http.StatusUnauthorized
+		// Sin empresa: lo que no se autenticó no se le atribuye a nadie.
+		d.CompanyID, d.ConnectionID = 0, 0
 		// El evento de seguridad lleva clave estable e identificadores, NUNCA el cuerpo (que trae
 		// datos del cliente) ni la llave. Es lo que permite notar un barrido sin guardar el barrido.
 		logging.SecurityEvent(r.Context(), "webhook_no_autenticado",
@@ -91,21 +120,37 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusUnauthorized, map[string]string{"error": "no autorizado"})
 
 	case errors.Is(err, domain.ErrAmbienteEquivocado):
+		d.Outcome, d.Reason, d.StatusCode = domain.OutcomeRejected, domain.ReasonWrongEnvironment, http.StatusBadRequest
 		logging.SecurityEvent(r.Context(), "webhook_de_otro_ambiente",
 			"platform", plataforma, "ip", clientIP(r))
 		JSON(w, http.StatusBadRequest, map[string]string{"error": "solicitud inválida"})
 
 	case errors.Is(err, domain.ErrValidation):
+		d.Outcome, d.Reason, d.StatusCode = domain.OutcomeRejected, domain.ReasonInvalid, http.StatusBadRequest
 		JSON(w, http.StatusBadRequest, map[string]string{"error": "solicitud inválida"})
 
 	default:
+		d.Outcome, d.Reason, d.StatusCode, d.FailureKind = domain.OutcomeFailed, domain.ReasonProcessing, http.StatusBadGateway, recibido.FailureKind
 		// 5xx A PROPÓSITO: es lo que hace que la plataforma reintente. Contestar 200 a un aviso que
 		// falló lo pierde en silencio, y el cliente se queda esperando comida que nadie prepara.
 		// El detalle del error ya quedó en el registro del aviso, con su clase y sin el mensaje
 		// crudo de la API ajena.
 		JSON(w, http.StatusBadGateway, map[string]string{"error": "no se pudo procesar"})
 	}
+	h.afterWebhook(w, r, d)
 }
+
+// afterWebhook registra el aviso DESPUÉS de responder (spec 106): con la base lenta, la plataforma
+// no espera —DiDi corta a los 6 s—. Sin cancelarse si la plataforma cuelga, pero con plazo.
+func (h *Handlers) afterWebhook(w http.ResponseWriter, r *http.Request, d app.WebhookDelivery) {
+	_ = http.NewResponseController(w).Flush()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), webhookAuditTimeout)
+	defer cancel()
+	h.webhookAudit.Record(ctx, d)
+}
+
+// webhookAuditTimeout acota cuánto puede tardar el registro de un aviso ya respondido.
+const webhookAuditTimeout = 2 * time.Second
 
 // plataformaDeRuta traduce el segmento de la URL al nombre de la plataforma, contra una lista
 // cerrada. No se interpola lo que venga: el valor viaja a una consulta y a los mensajes de error, y
@@ -127,12 +172,18 @@ func plataformaDeRuta(s string) string {
 //
 // La confirmación del pedido ante DiDi NO se hace aquí: DiDi corta a los 6 s, y confirmar (token +
 // confirmar) puede tardar más. Se responde y AutoAccept sigue en segundo plano.
-func (h *Handlers) didiWebhook(w http.ResponseWriter, r *http.Request, raw []byte) {
+func (h *Handlers) didiWebhook(w http.ResponseWriter, r *http.Request, raw []byte, d *app.WebhookDelivery) {
 	received, err := h.pedidosPlataforma.ReceiveDiDiWebhook(r.Context(), app.DiDiWebhook{
 		Raw: raw, Signature: r.Header.Get("didi-header-sign"), ContentType: r.Header.Get("Content-Type"),
 	})
+	d.CompanyID, d.ConnectionID, d.EventType, d.StoreID = received.CompanyID, received.ConnectionID, received.EventType, received.StoreID
+	d.KnownStore = received.KnownStore
 	switch {
 	case err == nil:
+		d.Outcome, d.StatusCode = domain.OutcomeAccepted, http.StatusOK
+		if received.Duplicate {
+			d.Outcome = domain.OutcomeDuplicate
+		}
 		if received.IncomingID > 0 {
 			h.broker.Publish(received.CompanyID, realtime.Event{Type: "platform.order.received"})
 		}
@@ -148,13 +199,17 @@ func (h *Handlers) didiWebhook(w http.ResponseWriter, r *http.Request, raw []byt
 			h.pedidosPlataforma.AutoAccept(received.CompanyID, received.IncomingID)
 		}
 	case errors.Is(err, domain.ErrFirmaInvalida):
+		d.Outcome, d.Reason, d.StatusCode = domain.OutcomeRejected, domain.ReasonUnauthenticated, http.StatusUnauthorized
+		d.CompanyID, d.ConnectionID = 0, 0
 		// Mismo evento y misma respuesta que Uber para firma mala y tienda desconocida.
 		logging.SecurityEvent(r.Context(), "webhook_no_autenticado",
 			"platform", domain.DiDiPlatformName, "ip", clientIP(r), "bytes", len(raw))
 		didiReply(w, http.StatusUnauthorized, "unauthorized")
 	case errors.Is(err, domain.ErrValidation):
+		d.Outcome, d.Reason, d.StatusCode = domain.OutcomeRejected, domain.ReasonInvalid, http.StatusBadRequest
 		didiReply(w, http.StatusBadRequest, "bad request")
 	default:
+		d.Outcome, d.Reason, d.StatusCode, d.FailureKind = domain.OutcomeFailed, domain.ReasonProcessing, http.StatusBadGateway, received.FailureKind
 		// errno ≠ 0 a propósito: DiDi reintenta, y el reintento se vuelve a procesar (el aviso quedó
 		// «fallido»). Confirmarlo perdería el pedido en silencio. El error va al log (sin el cuerpo):
 		// un aviso que falla en bucle tiene que verse en algún lugar además de su fila.

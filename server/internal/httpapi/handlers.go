@@ -131,6 +131,8 @@ type Deps struct {
 	// porque su mapa de lectores viene vacío. No es lo mismo que un servicio nil, que reventaría.
 	MenusPlataforma   *app.MenusDePlataformaService
 	PedidosPlataforma *app.PedidosDePlataformaService
+	// WebhookAudit registra cada aviso de plataforma (spec 106); nil = no se registra.
+	WebhookAudit *app.WebhookAuditService
 	// IncomingOrders es el módulo común de pedidos entrantes (spec 093).
 	IncomingOrders *app.IncomingOrdersService
 	// Credenciales de la app de cada plataforma, capturadas en pantalla (0075).
@@ -223,6 +225,7 @@ type Handlers struct {
 	platformPrices    *app.PlatformPricesService
 	menusPlataforma   *app.MenusDePlataformaService
 	pedidosPlataforma *app.PedidosDePlataformaService
+	webhookAudit      *app.WebhookAuditService
 	incomingOrders    *app.IncomingOrdersService
 	credentials       *app.PlatformCredentialsService
 	sales             *app.SalesService
@@ -331,6 +334,7 @@ func newHandlers(d Deps) *Handlers {
 		platformPrices:    d.PlatformPrices,
 		menusPlataforma:   d.MenusPlataforma,
 		pedidosPlataforma: d.PedidosPlataforma,
+		webhookAudit:      d.WebhookAudit,
 		incomingOrders:    d.IncomingOrders,
 		credentials:       d.Credentials,
 		sales:             d.Sales,

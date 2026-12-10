@@ -276,6 +276,7 @@ func main() {
 		PlatformPrices:    app.NewPlatformPricesService(st),
 		MenusPlataforma:   menusPlataforma,
 		PedidosPlataforma: pedidosPlataforma,
+		WebhookAudit:      app.NewWebhookAuditService(st, nil),
 		IncomingOrders:    app.NewIncomingOrdersService(pedidosPlataforma),
 		Credentials:       credentials,
 		Sales:             app.NewSalesService(st, nil),
