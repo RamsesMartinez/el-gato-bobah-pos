@@ -3,6 +3,7 @@ import { Button, HStack, Text, VStack } from '@chakra-ui/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { posApi } from '../api/pos';
+import { backofficeApi } from '../api/backoffice';
 import { can } from '../app/permissions';
 import { useSessionStore } from '../stores/session';
 import { FranjaDeAviso } from '../components/FranjaDeAviso';
@@ -16,6 +17,22 @@ export function useEstadoDeCaja() {
   return useQuery({ queryKey: ['cash', 'status'], queryFn: posApi.cashStatus, refetchInterval: 30000 });
 }
 
+// useAbrirCaja lleva directo a la caja PRINCIPAL, la que vende: en la prueba con usuario nuevo, «/caja»
+// abría con otra caja abierta en pantalla y su «Cerrar caja» grande, y casi se cierra la equivocada.
+// Si no se puede leer la lista, cae a la pantalla de cajas.
+function useAbrirCaja() {
+  const navigate = useNavigate();
+  return async () => {
+    try {
+      const { items } = await backofficeApi.cashRegisters();
+      const principal = items.find((c) => c.isPrimary && c.isActive);
+      navigate(principal ? `/caja/${principal.id}` : '/caja');
+    } catch {
+      navigate('/caja');
+    }
+  };
+}
+
 function usePuedeAbrirCaja() {
   return can('cash.operate', useSessionStore((s) => s.user));
 }
@@ -24,11 +41,11 @@ function usePuedeAbrirCaja() {
 export function AvisoDeCajaCerrada() {
   const estado = useEstadoDeCaja();
   const puede = usePuedeAbrirCaja();
-  const navigate = useNavigate();
+  const abrirCaja = useAbrirCaja();
   if (!estado.data || estado.data.open) return null;
   return (
     <FranjaDeAviso acciones={puede ? (
-      <Button size="xs" variant="outline" minH="44px" px={3} onClick={() => navigate('/caja')}>Abrir caja</Button>
+      <Button size="xs" variant="outline" minH="44px" px={3} onClick={() => void abrirCaja()}>Abrir caja</Button>
     ) : undefined}>
       {/* Sin el permiso, corto: sin botón, la franja trunca y se perdía justo la instrucción. */}
       <b>La caja está cerrada.</b>{puede ? ' Puedes vender; para cobrar hay que abrirla.' : ' Puedes vender; para cobrar, pide que la abran.'}
@@ -71,7 +88,7 @@ export function useCobrarConCaja() {
 // AvisoCobrarSinCaja es el diálogo al tocar «Cobrar» con la caja cerrada (maqueta A).
 export function AvisoCobrarSinCaja({ abierto, onCerrar }: { abierto: boolean; onCerrar: () => void }) {
   const puede = usePuedeAbrirCaja();
-  const navigate = useNavigate();
+  const abrirCaja = useAbrirCaja();
   return (
     <DialogRoot open={abierto} onOpenChange={(e) => { if (!e.open) onCerrar(); }} placement="center" size="sm">
       <DialogBackdrop />
@@ -85,7 +102,7 @@ export function AvisoCobrarSinCaja({ abierto, onCerrar }: { abierto: boolean; on
               {puede ? (
                 <>
                   <Button variant="outline" minH="48px" px={5} onClick={onCerrar}>Ahora no</Button>
-                  <Button minH="48px" px={5} onClick={() => { onCerrar(); navigate('/caja'); }}>Abrir caja</Button>
+                  <Button minH="48px" px={5} onClick={() => { onCerrar(); void abrirCaja(); }}>Abrir caja</Button>
                 </>
               ) : (
                 <Button minH="48px" px={5} onClick={onCerrar}>Entendido</Button>

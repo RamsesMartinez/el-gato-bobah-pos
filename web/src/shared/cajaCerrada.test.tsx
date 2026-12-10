@@ -3,13 +3,15 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChakraProvider, defaultSystem } from '@chakra-ui/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import type { ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
 
 const estado = vi.hoisted(() => ({ current: { open: false } as { open: boolean } }));
 const cashStatus = vi.hoisted(() => vi.fn());
 vi.mock('../api/pos', () => ({ posApi: { cashStatus } }));
+const cashRegisters = vi.hoisted(() => vi.fn());
+vi.mock('../api/backoffice', () => ({ backofficeApi: { cashRegisters } }));
 
 import { AvisoCobrarSinCaja, AvisoDeCajaCerrada, useCobrarConCaja } from './cajaCerrada';
 
@@ -124,4 +126,31 @@ test('un segundo toque mientras se pregunta no cobra dos veces', async () => {
   await vi.waitFor(() => expect(cobrar).toHaveBeenCalledTimes(1));
   await new Promise((r) => setTimeout(r, 20));
   expect(cobrar).toHaveBeenCalledTimes(1);
+});
+
+// «Abrir caja» lleva a la caja principal, no a la pantalla de cajas: ahí se veía otra caja abierta con
+// su «Cerrar caja» grande, y en la prueba con usuario nuevo casi se cierra la equivocada.
+test('«Abrir caja» lleva directo a la caja principal', async () => {
+  entrar(['cash.operate']);
+  cashRegisters.mockResolvedValue({ items: [
+    { id: 4, name: 'Caja clip', isPrimary: false, isActive: true, openSessionId: 9 },
+    { id: 2, name: 'Caja principal', isPrimary: true, isActive: true, openSessionId: null },
+  ] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <ChakraProvider value={defaultSystem}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/pos']}>
+          <Routes>
+            <Route path="/pos" element={<AvisoDeCajaCerrada />} />
+            <Route path="/caja/2" element={<span>en la caja principal</span>} />
+            <Route path="/caja/4" element={<span>en otra caja</span>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ChakraProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Abrir caja' }));
+  expect(await screen.findByText("en la caja principal")).toBeInTheDocument();
+  expect(cashRegisters).toHaveBeenCalled();
 });
