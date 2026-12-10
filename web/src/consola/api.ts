@@ -217,6 +217,8 @@ export interface FiltroDeAvisos {
   from: string;
   to: string;
   page: number;
+  // El nombre del intervalo («Hoy», «Últimos 7 días»); no viaja al servidor.
+  preset?: string;
 }
 
 export function avisos(f: FiltroDeAvisos): Promise<PaginaDeAvisos> {

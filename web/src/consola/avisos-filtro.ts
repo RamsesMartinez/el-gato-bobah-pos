@@ -2,6 +2,12 @@ import type { FiltroDeAvisos, PlataformaDeAviso, ResultadoDeAviso } from './api'
 
 // Etiquetas y fechas de los avisos de plataformas (spec 106), aparte de la pantalla para que el
 // shell pueda crear el filtro inicial sin importar componentes.
+//
+// LAS FECHAS Y LAS HORAS SON DE LA ZONA DEL NEGOCIO, no del navegador: el servidor corta el filtro
+// por día en America/Mexico_City, y un «Hoy» calculado en la zona de quien mira pedía otro día
+// pasada la medianoche de su reloj. Distinto de fecha.ts, que pinta una fecha suelta.
+
+export const ZONA_DEL_NEGOCIO = 'America/Mexico_City';
 
 export const PLATAFORMAS: Record<PlataformaDeAviso, string> = { 'uber-eats': 'Uber Eats', didi: 'DiDi' };
 
@@ -23,14 +29,11 @@ export const RAZONES: Record<string, string> = {
   processing: 'no se pudo procesar',
 };
 
-export function isoLocal(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-export function haceDias(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return isoLocal(d);
+// fechaDeNegocio: el día de hace `n` días en la zona del negocio, como YYYY-MM-DD.
+export function fechaDeNegocio(n: number): string {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_DEL_NEGOCIO }).format(new Date());
+  const [y, m, d] = hoy.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10);
 }
 
 export const FECHAS = [
@@ -40,12 +43,38 @@ export const FECHAS = [
   { nombre: 'Últimos 30 días', desde: 29, hasta: 0 },
 ];
 
+// presetDeFechas fija el rango de un intervalo con nombre. El nombre viaja con el filtro: deducirlo
+// de las fechas dejaba de reconocerlo en cuanto la pantalla cruzaba la medianoche.
+export function presetDeFechas(nombre: string): Pick<FiltroDeAvisos, 'from' | 'to' | 'preset'> {
+  const p = FECHAS.find((x) => x.nombre === nombre) ?? FECHAS[2];
+  return { from: fechaDeNegocio(p.desde), to: fechaDeNegocio(p.hasta), preset: p.nombre };
+}
+
 export function filtroInicial(): FiltroDeAvisos {
-  return { from: haceDias(6), to: haceDias(0), page: 1 };
+  return { ...presetDeFechas('Últimos 7 días'), page: 1 };
+}
+
+function diaLegible(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 export function nombreDeFechas(f: FiltroDeAvisos): string {
-  const p = FECHAS.find((x) => f.from === haceDias(x.desde) && f.to === haceDias(x.hasta));
-  return p ? p.nombre : `${f.from} a ${f.to}`;
+  if (f.preset) return f.preset;
+  return f.from === f.to ? diaLegible(f.from) : `${diaLegible(f.from)} – ${diaLegible(f.to)}`;
 }
 
+// horaDeNegocio pinta la hora de un aviso en la zona del negocio, la misma con la que se filtra.
+export function horaDeNegocio(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('es-MX', {
+    timeZone: ZONA_DEL_NEGOCIO,
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}

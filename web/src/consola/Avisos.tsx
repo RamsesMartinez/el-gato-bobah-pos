@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { FECHAS, PLATAFORMAS, RAZONES, RESULTADOS, haceDias, nombreDeFechas } from './avisos-filtro';
+import { useEffect, useState, type ReactNode } from 'react';
+import { FECHAS, PLATAFORMAS, RAZONES, RESULTADOS, horaDeNegocio, nombreDeFechas, presetDeFechas } from './avisos-filtro';
+import { formatJson, marcarInvisibles } from './formato-json';
 import {
   aviso as pedirAviso,
   avisos as pedirAvisos,
@@ -21,11 +22,6 @@ import {
 // El cuerpo y los encabezados los escribió un tercero —a veces cualquiera—: se pintan SIEMPRE como
 // texto de React, nunca como HTML.
 
-function hora(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
 
 function tamano(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
@@ -48,9 +44,12 @@ export function Avisos({
 }) {
   const [abierto, setAbierto] = useState<number | null>(null);
   const [hoja, setHoja] = useState<Hoja>(null);
-  const [empresas, setEmpresas] = useState<Referencia[]>([]);
-  const [sucursales, setSucursales] = useState<Referencia[]>([]);
-  const clave = JSON.stringify(filtro);
+  const [empresas, setEmpresas] = useState<{ items: Referencia[]; error: string }>({ items: [], error: '' });
+  // Las sucursales llevan la empresa a la que pertenecen: al cambiar de empresa, la lista vieja no
+  // puede ofrecerse mientras llega la nueva (ofrecería sucursales de otra empresa).
+  const [sucursales, setSucursales] = useState<{ company: number; items: Referencia[]; error: string } | null>(null);
+  const [intento, setIntento] = useState(0);
+  const clave = JSON.stringify(filtro) + '#' + intento;
   const [resultado, setResultado] = useState<{ clave: string; pagina: PaginaDeAvisos | null; error: string }>({
     clave: '',
     pagina: null,
@@ -75,23 +74,34 @@ export function Avisos({
   useEffect(() => {
     let vigente = true;
     pedirEmpresas()
-      .then((e) => vigente && setEmpresas((e.items ?? []).map((x) => ({ id: x.id, name: x.name }))))
-      .catch(() => {});
+      .then((e) => vigente && setEmpresas({ items: (e.items ?? []).map((x) => ({ id: x.id, name: x.name })), error: '' }))
+      .catch((err: unknown) => {
+        if (!vigente) return;
+        if (esNoAutorizado(err)) return alSalir();
+        setEmpresas({ items: [], error: 'No se pudieron cargar las empresas.' });
+      });
     return () => {
       vigente = false;
     };
-  }, []);
+  }, [alSalir]);
 
   useEffect(() => {
-    if (typeof filtro.company !== 'number') return;
+    const company = filtro.company;
+    if (typeof company !== 'number') return;
     let vigente = true;
-    sucursalesDeAvisos(filtro.company)
-      .then((s) => vigente && setSucursales(s.items ?? []))
-      .catch(() => vigente && setSucursales([]));
+    sucursalesDeAvisos(company)
+      .then((s) => vigente && setSucursales({ company, items: s.items ?? [], error: '' }))
+      .catch((err: unknown) => {
+        if (!vigente) return;
+        if (esNoAutorizado(err)) return alSalir();
+        setSucursales({ company, items: [], error: 'No se pudieron cargar las sucursales.' });
+      });
     return () => {
       vigente = false;
     };
-  }, [filtro.company]);
+  }, [filtro.company, alSalir]);
+
+  const sucursalesDeEmpresa = sucursales && sucursales.company === filtro.company ? sucursales : null;
 
   function cambiar(parcial: Partial<FiltroDeAvisos>) {
     alCambiarFiltro({ ...filtro, ...parcial, page: parcial.page ?? 1 });
@@ -109,11 +119,15 @@ export function Avisos({
     filtro.company === 'none'
       ? 'Sin empresa'
       : filtro.company !== undefined
-        ? (empresas.find((e) => e.id === filtro.company)?.name ?? `#${filtro.company}`)
+        ? (empresas.items.find((e) => e.id === filtro.company)?.name ?? 'Empresa elegida')
         : 'Todas';
   const sucursalNombre =
-    filtro.branch !== undefined ? (sucursales.find((s) => s.id === filtro.branch)?.name ?? `#${filtro.branch}`) : 'Todas';
+    filtro.branch !== undefined
+      ? (sucursalesDeEmpresa?.items.find((s) => s.id === filtro.branch)?.name ?? 'Sucursal elegida')
+      : 'Todas';
   const primero = (filtro.page - 1) * (pagina?.pageSize ?? 50) + 1;
+  // Una página que quedó fuera del total (el filtro y la página sobreviven a ir y volver).
+  const paginaVacia = !cargando && !resultado.error && items.length === 0 && filtro.page > 1;
 
   return (
     <div className="avisos">
@@ -131,19 +145,32 @@ export function Avisos({
       </div>
 
       {resultado.error && !cargando && (
-        <p className="error" role="alert">
-          {resultado.error}
-        </p>
+        <div className="error avisos-error" role="alert">
+          <span>{resultado.error}</span>
+          <button className="avisos-boton" onClick={() => setIntento(intento + 1)}>
+            Reintentar
+          </button>
+        </div>
       )}
 
       <div className="avisos-lista">
         {cargando && <p className="vacio">Cargando…</p>}
-        {!cargando && !resultado.error && items.length === 0 && <p className="vacio">No hay avisos con este filtro.</p>}
+        {paginaVacia && (
+          <div className="vacio">
+            <p>Esta página ya no tiene avisos.</p>
+            <button className="avisos-boton" onClick={() => cambiar({ page: 1 })}>
+              Ir a la primera página
+            </button>
+          </div>
+        )}
+        {!cargando && !resultado.error && items.length === 0 && filtro.page === 1 && (
+          <p className="vacio">No hay avisos con este filtro.</p>
+        )}
         {!cargando && items.length > 0 && (
           <table className="avisos-tabla">
             <thead>
               <tr>
-                <th>Hora</th>
+                <th>Hora (CDMX)</th>
                 <th>Plataforma</th>
                 <th>Empresa · sucursal</th>
                 <th>Evento</th>
@@ -162,7 +189,9 @@ export function Avisos({
       </div>
 
       <div className="avisos-pie">
-        <span className="num">{total > 0 ? `${primero}–${primero + items.length - 1} de ${total} avisos` : ''}</span>
+        <span className="num">
+          {items.length > 0 && primero <= total ? `${primero}–${primero + items.length - 1} de ${total} avisos` : ''}
+        </span>
         <div className="avisos-paginas">
           <button className="avisos-boton" disabled={filtro.page <= 1} onClick={() => cambiar({ page: filtro.page - 1 })}>
             Anterior
@@ -203,7 +232,8 @@ export function Avisos({
       )}
       {hoja === 'empresa' && (
         <HojaDeEmpresas
-          empresas={empresas}
+          empresas={empresas.items}
+          error={empresas.error}
           actual={filtro.company}
           alElegir={(c) => cambiar({ company: c, branch: undefined })}
           alCerrar={() => setHoja(null)}
@@ -211,10 +241,12 @@ export function Avisos({
       )}
       {hoja === 'sucursal' && (
         <HojaDeOpciones titulo="Sucursal" alCerrar={() => setHoja(null)}>
+          {!sucursalesDeEmpresa && <p className="vacio">Cargando…</p>}
+          {sucursalesDeEmpresa?.error && <p className="error">{sucursalesDeEmpresa.error}</p>}
           <Opcion activa={filtro.branch === undefined} onClick={() => cambiar({ branch: undefined })}>
             Todas
           </Opcion>
-          {sucursales.map((s) => (
+          {(sucursalesDeEmpresa?.items ?? []).map((s) => (
             <Opcion key={s.id} activa={filtro.branch === s.id} onClick={() => cambiar({ branch: s.id })}>
               {s.name}
             </Opcion>
@@ -226,8 +258,8 @@ export function Avisos({
           {FECHAS.map((p) => (
             <Opcion
               key={p.nombre}
-              activa={nombreDeFechas(filtro) === p.nombre}
-              onClick={() => cambiar({ from: haceDias(p.desde), to: haceDias(p.hasta) })}
+              activa={filtro.preset === p.nombre}
+              onClick={() => cambiar(presetDeFechas(p.nombre))}
             >
               {p.nombre}
             </Opcion>
@@ -257,11 +289,18 @@ function Ambiente({ valor, desconocido }: { valor: string | null; desconocido: b
 }
 
 function Renglon({ aviso: a, alAbrir }: { aviso: Aviso; alAbrir: () => void }) {
+  // Todo el renglón abre el detalle (el dedo cae en lo que se está leyendo); el botón de la hora es
+  // la entrada para teclado y lector de pantalla.
   return (
-    <tr>
+    <tr className="avisos-renglon" onClick={alAbrir}>
       <td>
-        <button className="avisos-abrir num" onClick={alAbrir} aria-label={`Abrir el aviso de las ${hora(a.receivedAt)}`}>
-          {hora(a.receivedAt)}
+        <button
+          className="avisos-abrir num"
+          onClick={(e) => {
+            e.stopPropagation();
+            alAbrir();
+          }} aria-label={`Abrir el aviso de las ${horaDeNegocio(a.receivedAt)}`}>
+          {horaDeNegocio(a.receivedAt)}
         </button>
       </td>
       <td>{PLATAFORMAS[a.platform] ?? a.platform}</td>
@@ -284,7 +323,12 @@ function Renglon({ aviso: a, alAbrir }: { aviso: Aviso; alAbrir: () => void }) {
   );
 }
 
-function HojaDeOpciones({ titulo, alCerrar, children }: { titulo: string; alCerrar: () => void; children: React.ReactNode }) {
+function HojaDeOpciones({ titulo, alCerrar, children }: { titulo: string; alCerrar: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => e.key === 'Escape' && alCerrar();
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  }, [alCerrar]);
   return (
     <div className="avisos-velo" onClick={alCerrar}>
       <div className="avisos-hoja" role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()}>
@@ -295,7 +339,7 @@ function HojaDeOpciones({ titulo, alCerrar, children }: { titulo: string; alCerr
   );
 }
 
-function Opcion({ activa, onClick, children }: { activa: boolean; onClick: () => void; children: React.ReactNode }) {
+function Opcion({ activa, onClick, children }: { activa: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button className={activa ? 'avisos-opcion activa' : 'avisos-opcion'} onClick={onClick} aria-pressed={activa}>
       {children}
@@ -305,11 +349,13 @@ function Opcion({ activa, onClick, children }: { activa: boolean; onClick: () =>
 
 function HojaDeEmpresas({
   empresas,
+  error,
   actual,
   alElegir,
   alCerrar,
 }: {
   empresas: Referencia[];
+  error: string;
   actual: FiltroDeAvisos['company'];
   alElegir: (c: FiltroDeAvisos['company']) => void;
   alCerrar: () => void;
@@ -332,11 +378,13 @@ function HojaDeEmpresas({
       <Opcion activa={actual === 'none'} onClick={() => alElegir('none')}>
         Sin empresa
       </Opcion>
+      {error && <p className="error">{error}</p>}
       {visibles.map((e) => (
         <Opcion key={e.id} activa={actual === e.id} onClick={() => alElegir(e.id)}>
           {e.name}
         </Opcion>
       ))}
+      {!error && busca.trim() !== '' && visibles.length === 0 && <p className="vacio">Ninguna empresa coincide.</p>}
     </HojaDeOpciones>
   );
 }
@@ -361,13 +409,8 @@ function Detalle({ id, alVolver, alSalir }: { id: number; alVolver: () => void; 
   }, [id, alSalir]);
 
   let cuerpo = d?.body ?? null;
-  if (d?.body && d.bodyIsJson && !crudo) {
-    try {
-      cuerpo = JSON.stringify(JSON.parse(d.body), null, 2);
-    } catch {
-      cuerpo = d.body;
-    }
-  }
+  if (cuerpo !== null && d?.bodyIsJson && !crudo) cuerpo = formatJson(cuerpo);
+  if (cuerpo !== null) cuerpo = marcarInvisibles(cuerpo);
 
   return (
     <div className="avisos">
@@ -382,7 +425,7 @@ function Detalle({ id, alVolver, alSalir }: { id: number; alVolver: () => void; 
             <span className="tenue">
               {d.reason ? `${RAZONES[d.reason] ?? d.reason} · ` : ''}respondió {d.statusCode}
             </span>
-            <span className="tenue num avisos-hora">{hora(d.receivedAt)}</span>
+            <span className="tenue num avisos-hora">{horaDeNegocio(d.receivedAt)}</span>
           </>
         )}
       </div>

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Consola } from './Consola';
+import { fechaDeNegocio } from './avisos-filtro';
 
 // Los avisos de plataformas en la consola (spec 106). Maquetas: «Lista de avisos» A y «Detalle de un
 // aviso» A del plan. Lo que se prueba es lo que el backend no puede atrapar: que la pantalla pida lo
@@ -107,8 +108,7 @@ describe('los avisos de plataformas en la consola', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Fechas/ }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hoy' }));
-    const hoy = new Date();
-    const iso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    const iso = fechaDeNegocio(0);
     await waitFor(() => expect(calls.some((c) => c.includes(`from=${iso}`) && c.includes(`to=${iso}`))).toBe(true));
   });
 
@@ -125,7 +125,7 @@ describe('los avisos de plataformas en la consola', () => {
     expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
     // Sin JSON no hay nada que «ver crudo».
     expect(screen.queryByRole('button', { name: 'Ver crudo' })).not.toBeInTheDocument();
-    expect(screen.getByText('"Sandbox "')).toBeInTheDocument();
+    expect(screen.getAllByText('"Sandbox "').length).toBeGreaterThan(0);
 
     const antes = calls.length;
     await userEvent.click(screen.getByRole('button', { name: '← Avisos' }));
@@ -152,5 +152,65 @@ describe('los avisos de plataformas en la consola', () => {
     const { fn } = stub({ '/platform/webhooks?': () => respuesta({ error: { message: 'no autenticado' } }, 401) });
     await abrirAvisos(fn);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Entrar' })).toBeInTheDocument());
+  });
+
+  it('al cambiar de empresa, la hoja no ofrece las sucursales de la anterior', async () => {
+    let soltar: (r: Response) => void = () => {};
+    const { fn, calls } = stub({
+      'branches?company=3': () => new Promise<Response>((res) => (soltar = res)),
+      '/platform/companies': () =>
+        respuesta({
+          items: [
+            { id: 2, slug: 'tn', name: 'Taquería Norte', activa: true, createdAt: '2026-08-26T18:21:06Z' },
+            { id: 3, slug: 'fe', name: 'Fonda La Esquina', activa: true, createdAt: '2026-08-26T18:21:06Z' },
+          ],
+          schema: { version: 139 },
+        }),
+    });
+    await abrirAvisos(fn);
+    await screen.findByText('Rechazado');
+    await userEvent.click(screen.getByRole('button', { name: /^Empresa:/ }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Taquería Norte' }));
+    await waitFor(() => expect(calls.some((c) => c.includes('branches?company=2'))).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: /^Empresa:/ }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Fonda La Esquina' }));
+    await userEvent.click(screen.getByRole('button', { name: /Sucursal/ }));
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Centro' })).not.toBeInTheDocument();
+    soltar(await respuesta({ items: [] }));
+  });
+
+  it('una página fuera del total lo dice y lleva a la primera, sin rango contradictorio', async () => {
+    let n = 0;
+    const { fn, calls } = stub({
+      '/platform/webhooks?': () =>
+        n++ === 0
+          ? respuesta({ items: [RENGLON], total: 60, page: 1, pageSize: 50 })
+          : calls.at(-1)!.includes('page=2')
+            ? respuesta({ items: [], total: 40, page: 2, pageSize: 50 })
+            : respuesta({ items: [RENGLON], total: 40, page: 1, pageSize: 50 }),
+    });
+    await abrirAvisos(fn);
+    await screen.findByText('Rechazado');
+    await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(await screen.findByText('Esta página ya no tiene avisos.')).toBeInTheDocument();
+    expect(screen.queryByText(/de 40 avisos/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ir a la primera página' }));
+    expect(await screen.findByText('1–1 de 40 avisos')).toBeInTheDocument();
+  });
+
+  it('Escape cierra la hoja', async () => {
+    const { fn } = stub();
+    await abrirAvisos(fn);
+    await userEvent.click(await screen.findByRole('button', { name: /Plataforma/ }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('un carácter que invierte el texto se ve como marca en el cuerpo', async () => {
+    const { fn } = stub({ '/platform/webhooks/7': () => respuesta({ ...DETALLE, body: 'monto \u202E001' }) });
+    await abrirAvisos(fn);
+    await userEvent.click(await screen.findByRole('button', { name: /Abrir el aviso/ }));
+    expect(await screen.findByText('monto ⟨U+202E⟩001')).toBeInTheDocument();
   });
 });

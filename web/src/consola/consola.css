@@ -284,7 +284,9 @@ tr.accion td:first-child {
   align-items: center;
   gap: 16px;
   padding: 0 20px;
-  min-height: 56px;
+  /* Alto FIJO y sin saltos de línea: la vista de avisos descuenta exactamente esto (57 px con el borde). */
+  height: 56px;
+  flex-wrap: nowrap;
   border-bottom: 1px solid var(--borde);
   flex: none;
 }
@@ -295,6 +297,10 @@ tr.accion td:first-child {
 
 .barra-consola .operador {
   margin-left: auto;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .barra-consola .salir {
@@ -375,6 +381,12 @@ tr.accion td:first-child {
 
 .avisos-filtro .valor {
   font-weight: 600;
+  /* Un nombre de empresa largo no empuja Sucursal y Fechas fuera de la pantalla. */
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }
 
 .avisos-lista {
@@ -392,6 +404,12 @@ tr.accion td:first-child {
   top: 0;
   background: var(--fondo);
   padding: 8px 10px;
+  /* Con border-collapse, el borde de un th fijo se queda atrás al desplazar; la sombra no. */
+  box-shadow: inset 0 -1px 0 var(--borde);
+}
+
+.avisos-renglon {
+  cursor: pointer;
 }
 
 .avisos-tabla td {
@@ -436,6 +454,14 @@ tr.accion td:first-child {
 .avisos-pastilla.duplicate {
   color: var(--tenue);
   background: #20242e;
+}
+
+.avisos-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 20px 0;
 }
 
 .avisos-razon {
