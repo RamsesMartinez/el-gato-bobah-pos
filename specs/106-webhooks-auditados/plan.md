@@ -92,7 +92,7 @@ journal o correo; la consola no gana permisos sobre tablas del negocio
 | VI. YAGNI | Sin cola ni worker: inserción síncrona. Sin jsonb ni índices GIN. El cupo anti-abuso es un contador en memoria (`// ponytail:` con su techo). |
 | VII. Idioma | Identificadores nuevos en inglés; texto de consola y comentarios en español. |
 | VIII. Puertas | ¿Se puede agregar después al mismo costo? Lo único irrecuperable es el aviso que llega y no se guarda: por eso se guarda todo hoy. Ninguna puerta de la tabla se cierra. |
-| Restricciones UI | El POS no gana nada. Consola: sin `<select>` ni `input type="date"` nativos (chips y selector de fecha propio de la consola, ver Maquetas), controles ≥ 44 px. |
+| Restricciones UI | El POS no gana nada. Consola: sin `<select>` ni `input type="date"` nativos (filtros en hoja inferior propia de la consola, fechas por intervalos predefinidos; ver Maquetas), controles ≥ 44 px. |
 
 ## Pantallas y maquetas
 

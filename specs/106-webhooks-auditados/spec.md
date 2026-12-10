@@ -162,7 +162,7 @@ inmediato y un resumen; ninguno trae el cuerpo ni datos del cliente.
   el encabezado de ambiente. Un aviso no auténtico recibe la misma respuesta sin importar ese
   encabezado.
 - **FR-002**: El valor recibido del encabezado de ambiente MUST quedar registrado con cada aviso, tal
-  como llegó (acotado en largo).
+  como llegó, acotado en largo y con los caracteres de control reemplazados.
 - **FR-003**: Con el aviso auténtico, el sistema MUST decidir por ambiente así:
 
   | Este sistema | Encabezado recibido (sin mayúsculas ni espacios a los lados) | Decisión |
@@ -194,7 +194,7 @@ inmediato y un resumen; ninguno trae el cuerpo ni datos del cliente.
 - **FR-008**: Guardar el registro MUST NOT cambiar la respuesta a la plataforma ni retrasarla de forma
   apreciable; un fallo al guardar va al log del servidor sin el cuerpo.
 - **FR-009**: Los datos personales del cuerpo (nombre del cliente en avisos de DiDi) MUST quedar solo en
-  el registro; MUST NOT ir al log del servidor ni al correo.
+  tablas de la base; MUST NOT ir al log del servidor ni al correo.
 - **FR-010**: Las columnas nuevas de texto MUST quedar cubiertas por el respaldo anónimo.
 
 **Consola de plataforma**
