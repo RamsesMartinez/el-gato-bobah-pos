@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryPlatforms, platformBrand } from './marca';
+import { deliveryPlatforms, esPlataforma, platformBrand } from './marca';
 
 describe('platformBrand', () => {
   // Los nombres vienen de la base de cada empresa, con la capitalización que alguien les puso.
@@ -33,5 +33,23 @@ describe('deliveryPlatforms', () => {
   it('deja fuera «Propio» se escriba como se escriba', () => {
     const ps = [{ id: 1, name: 'Uber Eats', markupPct: '0' }, { id: 2, name: 'propio', markupPct: '0' }, { id: 3, name: 'Propio', markupPct: '0' }];
     expect(deliveryPlatforms(ps).map((p) => p.id)).toEqual([1]);
+  });
+
+  // La franja de la tarjeta usa `accent`: el negro de Uber desaparece en el tema oscuro.
+  it('el acento de la franja nunca es negro', () => {
+    expect(platformBrand('Uber Eats').accent).toBe('#06c167');
+    expect(platformBrand('Didi').accent).toBe('#fc4c02');
+    expect(platformBrand('Rappi').accent).toBe('#ff441f');
+    expect(platformBrand('Otra').accent).toBe('#71717a');
+  });
+});
+
+describe('esPlataforma', () => {
+  it('«Propio» es reparto del negocio, no plataforma; vacío tampoco', () => {
+    expect(esPlataforma('Propio')).toBe(false);
+    expect(esPlataforma(' propio ')).toBe(false);
+    expect(esPlataforma('')).toBe(false);
+    expect(esPlataforma(undefined)).toBe(false);
+    expect(esPlataforma('Uber Eats')).toBe(true);
   });
 });

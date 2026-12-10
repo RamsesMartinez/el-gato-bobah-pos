@@ -1,0 +1,47 @@
+import type { PlatformTracking } from '../../types/pos';
+import { soloHora } from '../../utils/horaDelNegocio';
+
+// El seguimiento de la entrega en palabras de quien opera (spec 109). Los estados vienen del
+// servidor ya traducidos al vocabulario del POS, no al de una plataforma.
+
+export type Tono = 'neutro' | 'normal' | 'bien' | 'mal';
+
+const ESTADOS: Record<string, { estado: string; tono: Tono }> = {
+  unassigned: { estado: 'Sin repartidor todavía', tono: 'neutro' },
+  to_pickup: { estado: 'El repartidor va por el pedido', tono: 'normal' },
+  at_pickup: { estado: 'El repartidor llegó', tono: 'normal' },
+  to_dropoff: { estado: 'Recogido, va con el cliente', tono: 'normal' },
+  delivered: { estado: 'Entregado al cliente', tono: 'bien' },
+  failed: { estado: 'La entrega falló', tono: 'mal' },
+};
+
+export interface RenglonDeSeguimiento {
+  estado: string;
+  // Lo que va después del estado, en orden de utilidad: la hora de recogida (lo accionable) y luego
+  // quién viene. Vacío si no hay nada.
+  detalle: string;
+  tono: Tono;
+}
+
+// renglonDeSeguimiento: el renglón de la tarjeta en «En curso», o null si no hay nada que decir.
+export function renglonDeSeguimiento(t: PlatformTracking | undefined, zona: string, plataforma = 'La plataforma'): RenglonDeSeguimiento | null {
+  if (!t) return null;
+  if (t.platformCancelled) return { estado: `${plataforma} lo marca como cancelado`, detalle: '', tono: 'mal' };
+  const e = t.deliveryState ? ESTADOS[t.deliveryState] : undefined;
+  if (!e) return null;
+  const partes = [
+    t.pickupEta ? `recoge ${soloHora(t.pickupEta, zona)}` : '',
+    t.courierName ?? '',
+    t.courierVehicle ?? '',
+  ].filter((x) => x !== '');
+  return { ...e, detalle: partes.join(' · ') };
+}
+
+// estadoDeCerrado: la etiqueta de un pedido de plataforma en «Cerrados», o null si no se sabe.
+export function estadoDeCerrado(t: PlatformTracking | undefined, plataforma: string): { texto: string; color: 'green' | 'blue' | 'red' } | null {
+  if (!t) return null;
+  if (t.platformCancelled) return { texto: `Cancelado en ${plataforma}`, color: 'red' };
+  if (t.deliveryState === 'delivered') return { texto: 'Entregado al cliente', color: 'green' };
+  if (t.deliveryState === 'to_dropoff') return { texto: 'Con el repartidor', color: 'blue' };
+  return null;
+}
