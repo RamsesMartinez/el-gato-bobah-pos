@@ -2,34 +2,37 @@
 
 ## R1. Qué acción del POS dispara el aviso de «listo»
 
-- **Decision**: la primera vez que un pedido que entró por la API pasa a `lista` o a `entregada`
+- **Decision**: que el pedido del POS de un pedido aceptado por API esté en `lista` o `entregada`
   (hoy el tablero solo usa `entregada`: «Entregar todo», o el último producto entregado, que cierra
-  el pedido con `cerrarSiYaSeEntregoTodo`). La regla vive en `domain.SignalsPlatformReady(status)`;
-  `app` la aplica en los tres caminos que cambian el estado hacia allá (`SetStatus`, `DeliverAll`,
-  `DeliverLine`) con una sola función, `requestPlatformReady`.
-- **Rationale**: cero toques nuevos (SC-002). El tablero no tiene botón «Listo» y la columna «A
-  entregar» casi nunca se llena; agregar un paso para la plataforma es un toque más por pedido, y
-  es el que se olvida con tres pedidos a la vez. Si algún día existe «Listo» (`lista`), el mismo
-  helper ya lo cubre.
-- **Alternatives**: botón «Listo» solo en pedidos de plataforma (rechazado: toque extra y dos
-  conceptos de «terminado»); avisar al aceptar más el tiempo de preparación (rechazado: miente si
-  cocina se atrasa).
+  el pedido con `cerrarSiYaSeEntregoTodo`). La regla de estados vive en
+  `domain.PlatformReadyStatuses`. **No se engancha en cada camino de entrega**: el proceso de fondo
+  barre cada 10 s los pedidos que cumplen y que pasaron a ese estado hace ≤ 15 min, y les pide el
+  aviso (`RequestDuePlatformReady`, idempotente por `ready_state is null`).
+- **Rationale**: cero toques nuevos (SC-002). Un barrido no depende de que cada camino que cambia el
+  estado se acuerde de encolar (el «hermano que no se movió»), cubre la API anterior durante la
+  subida azul/verde (la versión vieja entrega sin conocer la columna) y es idempotente con dos
+  procesos. La ventana de 15 min evita que, al subir, salga un aviso por cada pedido histórico. El
+  costo: el aviso sale en ≤ 10 s y no al instante.
+- **Alternatives**: encolar dentro de la transacción de entrega (rechazado: tres caminos que tocar y
+  la versión vieja no encola); botón «Listo» (rechazado: toque extra); avisar al aceptar más el
+  tiempo de preparación (rechazado: miente si cocina se atrasa).
 
 ## R2. Cómo se avisa sin trabar al operador y sin duplicar
 
-- **Decision**: buzón de salida en la propia fila del pedido entrante. En la transacción de la
-  entrega se marca `ready_state = 'pending'` solo si estaba nulo y el pedido entrante sigue
-  `aceptado` (`RequestPlatformReady`, `:execrows`). Un proceso de fondo reclama los pendientes con
-  un `update … returning` atómico que corre `ready_next_at` como candado de 60 s, llama a la
-  plataforma y anota el desenlace. Después del commit de la entrega se le da un empujón al proceso
-  para que el aviso salga en ~1 s y no en el siguiente ciclo (15 s).
-- **Rationale**: la entrega nunca espera a la plataforma (FR-003, SC-003); sobrevive a reinicios y a
-  la subida azul/verde porque el estado está en la base; dos tabletas no duplican porque solo una
-  transacción encuentra `ready_state is null`, y dos procesos no duplican porque el reclamo es
-  atómico.
+- **Decision**: buzón de salida en la propia fila del pedido entrante. El proceso de fondo corre por
+  empresa (lista de empresas activas de la conexión de plataforma, como el resumen diario; luego
+  `AcquireTenant` de cada una para que RLS y el descifrado de credenciales usen esa empresa). El
+  reclamo es una transacción corta y confirmada **antes** de llamar a la plataforma:
+  `update … where id in (select id … for update skip locked) and ready_state = 'pending' and
+  ready_next_at <= now() returning …`, que suma el intento y corre `ready_next_at` 60 s como candado.
+  El desenlace se escribe con cerco sobre el `ready_next_at` reclamado.
+- **Rationale**: la entrega nunca espera a la plataforma (FR-003, SC-003); sobrevive a reinicios;
+  dos procesos no reclaman el mismo aviso (skip locked + condición repetida afuera) ni se pisan el
+  desenlace (cerco); un proceso que muere a media llamada no reintenta sin tope (el intento se contó
+  al reclamar).
 - **Alternatives**: llamar a la plataforma dentro de la entrega (rechazado: la tableta espera y un
   fallo se volvería error del operador); goroutine sin estado (rechazado: un reinicio pierde el
-  aviso — es justo lo que la 105 documenta como límite de DiDi).
+  aviso).
 
 ## R3. Reintentos y alerta
 
@@ -38,7 +41,7 @@
   plataforma (400/404/409/422) se rinde de inmediato. Al rendirse: `ready_state = 'failed'` y un
   aviso por correo con el notifier de la spec 070 (`Title` propio, sin datos personales: id interno
   del pedido entrante, número corto, plataforma y la clase del fallo). Una plataforma sin la función
-  (DiDi hoy) queda `unsupported`, sin alerta.
+  (DiDi hoy) queda `unsupported`, sin alerta. Timeout de la llamada: 20 s (< candado de 60 s).
 - **Rationale**: FR-004; quien opera no puede accionar nada. Ocho intentos en ~30 min cubren una
   caída corta sin seguir golpeando una ruta que rechaza.
 
@@ -56,9 +59,10 @@
 ## R5. Seguimiento: consulta y frecuencia
 
 - **Decision**: `GET {api}/v2/eats/order/{order_id}` (lectura; ya pasa el guardia). Cada pedido
-  entrante `aceptado`, con seguimiento no terminado y recibido hace menos de 3 h, se consulta como
-  máximo **una vez por minuto**; el ciclo corre cada 15 s y reclama solo los que tocan (`tracked_at`
-  más viejo que 55 s), corriendo `tracked_at` en el mismo `update` atómico.
+  entrante `aceptado` (la fila más reciente de su pedido), cuyo pedido del POS no está cancelado,
+  con seguimiento no terminado y recibido hace menos de 3 h, se consulta como máximo **una vez por
+  minuto**; el ciclo corre cada 10 s y reclama solo los que tocan (`tracked_at` más viejo que 55 s)
+  con el mismo patrón `for update skip locked` del aviso, corriendo `tracked_at`.
 - **Rationale**: Uber no tiene avisos del repartidor y no documenta límite de tasa. Con 10 pedidos
   activos son ~600 consultas/hora, del orden de las que ya se hacen por avisos; los estados del
   repartidor cambian en minutos. 3 h acota un pedido que nadie cerró.
@@ -73,7 +77,8 @@
   toma la **última** entrega de `deliveries[]`; estados `SCHEDULED→unassigned`,
   `EN_ROUTE_TO_PICKUP→to_pickup`, `ARRIVED_AT_PICKUP→at_pickup`, `EN_ROUTE_TO_DROPOFF→to_dropoff`,
   `COMPLETED→delivered`, `FAILED→failed`; sin entregas en `DELIVERY_BY_UBER` → `unassigned`; estado
-  desconocido → nulo (no se inventa). Repartidor: `first_name`; vehículo: `vehicle.make`, `model`,
+  desconocido → nulo (no se inventa). Textos de la plataforma recortados (nombre 100, vehículo 200)
+  y vacío → nulo. `delivery_state_at` solo se mueve si el estado cambió. Repartidor: `first_name`; vehículo: `vehicle.make`, `model`,
   `color` unidos; **no** se guardan teléfono, foto ni placa. Hora estimada: `estimated_pickup_time`
   de la entrega, o `estimated_ready_for_pickup_at` del pedido si no hay.
 - Esquema según la referencia pública v2 (ejemplo de la página); los estados reales del repartidor
