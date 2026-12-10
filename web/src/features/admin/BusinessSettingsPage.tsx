@@ -17,10 +17,11 @@ import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
 import { ZONAS_MEXICO } from './zonas';
 import { montoTecleado } from '../../domain/numeros';
-import { LuGlobe, LuPackage, LuShoppingCart, LuStore, LuUsers, LuWallet, LuCalculator, LuMapPin } from 'react-icons/lu';
+import { LuGlobe, LuPackage, LuShoppingCart, LuStore, LuUsers, LuWallet, LuCalculator, LuMapPin, LuBell } from 'react-icons/lu';
 import { SettingsLayout, type SeccionDeAjustes } from './settings/SettingsLayout';
 import { VentaEnWebSection } from './settings/VentaEnWebSection';
 import { BranchCodesSection } from './settings/BranchCodesSection';
+import { IncomingAlertSection } from './settings/IncomingAlertSection';
 
 // Los tres momentos en los que se puede limpiar la lista de entregados. El texto dice QUÉ pasa, no
 // por qué: el porqué de cada uno es una decisión del dueño, no algo que el operador tenga que leer
@@ -356,6 +357,8 @@ export function BusinessSettingsPage() {
       </Box>
       </VStack>
     ) },
+    // El sonido del aviso de pedido entrante (spec 112, maqueta C): de toda la empresa, con el permiso de la página.
+    { id: 'aviso', label: 'Aviso de pedidos', icon: LuBell, resumen: 'Sonido de cada plataforma, cada cuánto se repite y volumen', contenido: <IncomingAlertSection /> },
     // La merma general es del menú, no del almacén (spec 096): sección propia con menu.configure.
     ...(can('menu.configure', user) ? [{ id: 'costos', label: 'Costos', icon: LuCalculator, resumen: 'Merma al preparar', contenido: <CostSettingsSection /> }] : []),
     ...(can('inventory.configure', user) ? [{ id: 'inventario', label: 'Inventario', icon: LuPackage, resumen: 'Costeo, lugares de conteo, merma', contenido: <InventorySettingsSection /> }] : []),

@@ -5,6 +5,8 @@ import { alarmaDeLaApp, type Alarma } from './alarma';
 import { useColumnaPorAceptar, usePestanaDePedidos } from './estado';
 import { FranjaDeEntrantes } from './FranjaDeEntrantes';
 import { useEntrantes } from './useEntrantes';
+import { soundFor } from './sounds';
+import { useIncomingSound } from './useIncomingSound';
 
 /**
  * AlertaDeEntrantes vive en el shell, así que suena y se ve en cualquier pantalla (spec 093). Une
@@ -23,6 +25,13 @@ export function AlertaDeEntrantes({ alarma = alarmaDeLaApp }: { alarma?: Alarma 
     const t = setInterval(() => setAhora(Date.now()), 15_000);
     return () => clearInterval(t);
   }, []);
+
+  // El sonido se fija ANTES de pedir que suene: así el primer ciclo ya es el de la empresa.
+  const ajuste = useIncomingSound();
+  const sound = soundFor(pedidos, ajuste.sound);
+  useEffect(() => {
+    alarma.configure({ sound, everySeconds: ajuste.everySeconds, volume: ajuste.volume });
+  }, [alarma, sound, ajuste.everySeconds, ajuste.volume]);
 
   const hay = pedidos.length > 0;
   useEffect(() => {

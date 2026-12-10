@@ -1,3 +1,5 @@
+import { DEFAULT_ALERT_SOUND, samplesFor, type AlertSound } from './sounds';
+
 // La alarma de pedido entrante (spec 093): un sonido continuo mientras haya algo por aceptar.
 //
 // UN BÚFER EN BUCLE Y NO UN TEMPORIZADOR. El navegador frena `setInterval` en cuanto la pestaña
@@ -24,30 +26,16 @@ export interface ContextoDeAudio {
 /** Genera el sonido que se repite. Cambiar el tono es cambiar esta función (FR-013). */
 export type Tono = (ctx: ContextoDeAudio) => AudioBuffer;
 
-// AMPLITUD_MAXIMA: el timbre suena siempre al máximo (spec 107). No hay control de volumen: el
-// volumen ES la amplitud de las muestras, y el destino de audio recorta todo lo que pase de ±1, que
-// es la distorsión. 0.97 deja margen al redondeo del remuestreo del navegador.
-export const AMPLITUD_MAXIMA = 0.97;
-
-// Dos pitidos agudos y una pausa, en un ciclo de 2 s: se oye sobre el ruido de una cocina sin ser
-// un timbre continuo que nadie aguanta.
-export const tonoPorOmision: Tono = (ctx) => {
-  const largo = Math.floor(ctx.sampleRate * 2);
-  const buf = ctx.createBuffer(1, largo, ctx.sampleRate);
-  const datos = buf.getChannelData(0);
-  const pitido = (inicio: number, dur: number) => {
-    const a = Math.floor(inicio * ctx.sampleRate);
-    const n = Math.floor(dur * ctx.sampleRate);
-    for (let i = 0; i < n && a + i < largo; i++) {
-      // Rampa de 5 ms al entrar y al salir: sin ella cada pitido suena con un chasquido.
-      const rampa = Math.min(1, i / (0.005 * ctx.sampleRate), (n - i) / (0.005 * ctx.sampleRate));
-      datos[a + i] = AMPLITUD_MAXIMA * rampa * Math.sin((2 * Math.PI * 880 * i) / ctx.sampleRate);
-    }
-  };
-  pitido(0, 0.18);
-  pitido(0.3, 0.18);
+function bufferFor(ctx: ContextoDeAudio, sound: AlertSound): AudioBuffer {
+  const samples = samplesFor(sound, ctx.sampleRate);
+  const buf = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+  buf.getChannelData(0).set(samples);
   return buf;
-};
+}
+
+// El timbre de siempre: dos pitidos agudos y una pausa, en un ciclo de 2 s. Vive en sounds.ts con
+// el resto del catálogo (spec 112).
+export const tonoPorOmision: Tono = (ctx) => bufferFor(ctx, DEFAULT_ALERT_SOUND);
 
 function contextoDelNavegador(): ContextoDeAudio | null {
   // En iOS, Web Audio obedece el interruptor de silencio: la alarma diría «sonando» sin que se oiga.
@@ -63,13 +51,18 @@ export interface Alarma {
   sonar(debe: boolean): void;
   /** Intenta destrabar el audio. Se llama en el primer toque y al volver la tableta. */
   desbloquear(): void;
+  /** Cambia cómo suena (spec 112). Si ya suena, cambia de sonido sin callar ni encimar dos. */
+  configure(alert: AlertSound): void;
+  /** Suena una vez, sin bucle, sin tocar la alarma. Dice si el navegador lo dejó sonar. */
+  preview(alert: AlertSound): Promise<boolean>;
   estado(): EstadoAlarma;
   suscribir(fn: () => void): () => void;
 }
 
 export function crearAlarma(opts: { contexto?: () => ContextoDeAudio | null; tono?: Tono } = {}): Alarma {
   const crear = opts.contexto ?? contextoDelNavegador;
-  const tono = opts.tono ?? tonoPorOmision;
+  let current = DEFAULT_ALERT_SOUND;
+  const tono: Tono = opts.tono ?? ((c) => bufferFor(c, current));
   let ctx: ContextoDeAudio | null | undefined;
   let fuente: AudioBufferSourceNode | null = null;
   let debe = false;
@@ -104,14 +97,18 @@ export function crearAlarma(opts: { contexto?: () => ContextoDeAudio | null; ton
     oyentes.forEach((f) => f());
   }
 
+  function detener() {
+    try {
+      fuente?.stop();
+    } catch {
+      /* ya estaba detenida */
+    }
+    fuente = null;
+  }
+
   function aplicar() {
     if (!debe) {
-      try {
-        fuente?.stop();
-      } catch {
-        /* ya estaba detenida */
-      }
-      fuente = null;
+      detener();
       fijar('callada');
       return;
     }
@@ -156,6 +153,35 @@ export function crearAlarma(opts: { contexto?: () => ContextoDeAudio | null; ton
         }
         nuevo.resume().then(aplicar, aplicar);
       });
+    },
+    configure(next) {
+      if (next.sound === current.sound && next.everySeconds === current.everySeconds && next.volume === current.volume) return;
+      current = next;
+      // Detener y volver a aplicar en el mismo paso: el bucle nuevo arranca sin hueco y nunca hay dos.
+      if (fuente) {
+        detener();
+        aplicar();
+      }
+    },
+    async preview(sound) {
+      if (ctx && (ctx.state as string) === 'closed') descartar();
+      const c = contexto();
+      if (!c) return false;
+      if (c.state !== 'running') {
+        try {
+          await c.resume();
+        } catch {
+          return false;
+        }
+      }
+      if (c.state !== 'running') return false;
+      aplicar(); // si había pendientes esperando el permiso, también empiezan
+      const f = c.createBufferSource();
+      f.buffer = bufferFor(c, sound);
+      f.loop = false;
+      f.connect(c.destination as AudioNode);
+      f.start();
+      return true;
     },
     estado: () => estado,
     suscribir(fn) {

@@ -279,6 +279,18 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - La interfaz del cliente no dice «Pruebas» ni distingue tiendas de prueba, y las fallas de avisos
   no se le muestran (van a la consola de staff).
 - El timbre de pedido entrante suena con amplitud 0.97 (`AMPLITUD_MAXIMA`): el máximo sin recortar.
+  Desde la spec 112 eso es el 100 % del volumen que elige la empresa (abajo).
+
+## El sonido del aviso de pedido entrante (spec 112)
+
+- Por empresa, en Ajustes → Negocio → «Aviso de pedidos» (`business.configure`): sonido base, el de
+  cada plataforma con tienda conectada (nulo = el base), cada cuánto se repite (2–15 s) y volumen
+  (25–100 %). Sin configurar suena el timbre de siempre, cada 2 s, al máximo.
+- Los sonidos los genera `web/src/shared/entrantes/sounds.ts` (sin archivos de audio). Sus ids son
+  dato guardado y la lista es la misma que `domain.IncomingSounds`: un sonido nuevo se agrega en los
+  dos lados (lo vigila `sounds.test.ts`), nunca se renombra. La base no valida el id a propósito.
+- Con pendientes de plataformas cuyo sonido difiere suena el base; nunca dos sonidos a la vez.
+- La tableta toma un ajuste nuevo en el siguiente sondeo de 15 s; sin respuesta suena el timbre.
 ## El registro de avisos y la regla de ambiente (spec 106)
 
 - **Cada petición a la puerta pública queda en `platform_webhook_deliveries`**, aceptada o
