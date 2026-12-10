@@ -98,6 +98,18 @@ func auditOrder(ctx context.Context, q *db.Queries, action domain.AuditAction, o
 	return recordAudit(ctx, q, ev)
 }
 
+// auditOrderByPlatform registra una acción sobre un pedido que hizo una plataforma de reparto (su
+// aviso), no una persona.
+func auditOrderByPlatform(ctx context.Context, q *db.Queries, action domain.AuditAction, orderID int64, platform string, after any) error {
+	branch, err := q.GetOrderBranch(ctx, orderID)
+	if err != nil {
+		return fmt.Errorf("sucursal del pedido %d para la bitácora: %w", orderID, err)
+	}
+	return recordAudit(ctx, q, domain.AuditEvent{Action: action, EntityType: "order", EntityID: orderID,
+		OrderID: &orderID, BranchID: &branch, After: after,
+		ActorKind: domain.ActorPlatform, ActorLabel: platform})
+}
+
 // auditEntity registra una acción sobre algo que no es un pedido (caja, gasto, precio, asistencia).
 func auditEntity(ctx context.Context, q *db.Queries, action domain.AuditAction, entityType string, entityID int64,
 	branch *int64, actor *int64, before, after any) error {

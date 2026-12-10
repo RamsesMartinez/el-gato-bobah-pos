@@ -104,6 +104,35 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   «En preparación» y la comanda; `order_line_modifiers` queda vacío para estos pedidos a propósito.
   Hasta el 2026-12-10 el árbol guardaba punteros dentro de un slice que se realojaba: el primer
   platillo de cada pedido salía sin opciones y la anidada no llegaba a cocina.
+- **Lo que pasa después de decidir** (pruebas reales contra el sandbox de Uber, 2026-12-10):
+  - **Aceptar registra primero y le confirma a la plataforma al final, dentro de la misma
+    transacción.** Antes se confirmaba primero: un pedido de $0 (regalo, 2x1) reventaba el check de
+    `order_payments` y Uber quedaba con el pedido ACCEPTED mientras el POS lo dejaba pendiente y sin
+    orden. Ahora lo que el POS no registra nunca se confirma, y si la plataforma no confirma la
+    transacción se deshace. El costo: la transacción espera a la plataforma hasta
+    `decisionTimeout` (10 s) con las existencias del pedido tomadas (`ponytail:` en `accept`). Un
+    pedido de $0 nace sin pago (saldado).
+  - **Un pedido aceptado que la plataforma cancela** (`orders.cancel` de Uber, `orderCancel` de
+    DiDi) se cancela en el POS con devolución por el método de la plataforma, con el motivo
+    «Cancelado en Uber Eats» / «Cancelado en DiDi»: sale del tablero, deja de ser venta (el neto del
+    método queda en cero, sin tocar el efectivo) y lo que ya salió a cocina no repone inventario.
+    Responde por la cancelación quien lo aceptó. Entregado o con entregas, no se aplica y queda el
+    log `platform_cancel_not_applied`. Las tabletas reciben `order.updated` y
+    `platform.order.cancelled`, que pinta un aviso con el número del cliente; nadie decide nada.
+  - **El vencido no tiene estado propio**: Uber lo pasa a DENIED a los ~11.5 min y no manda aviso.
+    Se deriva del plazo (`pendiente` con `decide_before` vencido) en la lista de no entregados, y un
+    Aceptar tardío responde 409 `INCOMING_EXPIRED`; cancelado allá, `INCOMING_CANCELLED`; la
+    plataforma que no confirma, `PLATFORM_DID_NOT_CONFIRM`. La tableta dice cada uno con sus
+    palabras: antes un fallo del POS salía como «Uber Eats no lo confirmó».
+  - **«Pedidos › Cerrados» lista lo que no se entregó** (`GET /orders/platform-not-delivered`,
+    permiso de ver entregados, misma ventana): vencido, rechazado, cancelado antes de decidir y
+    cancelado después de aceptarlo. La fila de una cancelación que llegó antes que su pedido no sale.
+  - **Rechazar en el sandbox no cambia el estado del pedido en Uber**: `deny_pos_order` responde
+    204 y `GET /v2/eats/order/{id}` sigue en CREATED hasta vencer. El cuerpo que mandamos
+    (`reason.code` de la lista documentada y `reason.explanation`) coincide con la referencia, que
+    dice que el rechazo «no necesariamente cancela el pedido de inmediato» porque la tienda podría
+    aceptarlo en la tableta de Uber. No se puede saber si en producción pasa igual sin un pedido
+    real; el POS ya lo da por rechazado y no hay aviso posterior que lo contradiga.
 - **Se retiran en una subida posterior**: `GET /orders/platform/pending`, `POST
   /orders/platform/{id}/accept` y los eventos `platform.order.received`/`platform.order.decided`.
   Siguen esta subida para las tabletas con el front anterior en caché; el front nuevo usa
@@ -170,7 +199,7 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Cancelación**: pendiente → cancelado; desconocida → fila `cancelado` sin datos (su `orderNew`
   tardío no se confirma); aceptado → pedido del POS cancelado con devolución, motivo «Cancelado en
   DiDi». Entregado, con entregas o efectivo sin caja abierta: no se aplica y queda el log
-  `didi_cancel_not_applied`.
+  `platform_cancel_not_applied` (hasta el 2026-12-10, `didi_cancel_not_applied`).
 - **Probar en local**: `DIDI_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en el `deploy/.env` del
   worktree (DiDi simulado acepta cualquier credencial y da enlace y acceso de mentira), y
   `make didi-aviso-de-prueba secreto=… [tipo=orderCancel pedido=…] [efectivo=1]`.

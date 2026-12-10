@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   businessSettings: vi.fn(),
   activeOrders: vi.fn(),
   deliveredOrders: vi.fn(),
+  platformOrdersNotDelivered: vi.fn(),
   deliverOrder: vi.fn(),
   deliverLine: vi.fn(),
   cancelOrder: vi.fn(),
@@ -92,6 +93,7 @@ const tarjeta = async (folio = 'Persa') => {
 beforeEach(() => {
   entrar(['orders.cancel_pending', 'orders.move_lines']);
   api.deliveredOrders.mockResolvedValue({ items: [] });
+  api.platformOrdersNotDelivered.mockResolvedValue([]);
   api.paymentMethods.mockResolvedValue({ items: [] });
 });
 afterEach(() => {
@@ -585,6 +587,31 @@ describe('las entregadas dicen cuándo y cuánto se devolvió', () => {
   test('abonado y devuelto el abono, no ofrece «Devolver» aunque deba', async () => {
     pintarEntregada({ total: '110', outstanding: '60', paid: false, refund: '50' });
     expect(within(await renglon()).queryByRole('button', { name: 'Devolver' })).toBeNull();
+  });
+});
+
+// LO QUE LA PLATAFORMA CANCELÓ O DEJÓ VENCER QUEDA EN «CERRADOS» (pruebas con Uber del 2026-12-10).
+// Antes desaparecía de la tableta sin rastro: quien operaba no sabía que se había perdido un pedido.
+describe('los pedidos de plataforma que no se entregaron quedan en Cerrados', () => {
+  test('cada uno con su número de la plataforma, cómo terminó y el total tachado', async () => {
+    useSessionStore.setState({
+      token: 't', status: 'authed',
+      user: { id: 1, companyId: 2, name: 'Ana', role: 'cajero', permissions: ['orders.delivered_view'] },
+    });
+    api.businessSettings.mockResolvedValue({ timezone: 'America/Mexico_City', corteDeVista: '' });
+    api.activeOrders.mockResolvedValue({ items: [] });
+    api.platformOrdersNotDelivered.mockResolvedValue([
+      { incomingId: 1, platform: 'Uber Eats', displayId: 'BFCCD', total: '112', outcome: 'expired', closedAt: '2026-10-08T02:25:00Z' },
+      { incomingId: 2, platform: 'Uber Eats', displayId: 'BA452', total: '140', outcome: 'cancelled_after_accept',
+        reason: 'Cancelado en Uber Eats', orderId: 903, closedAt: '2026-10-08T02:30:00Z' },
+    ]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<Provider><QueryClientProvider client={qc}><OrdersBoardPage /></QueryClientProvider></Provider>);
+    await abrirCerrados();
+    expect(await screen.findByText('Uber Eats · BFCCD')).toBeInTheDocument();
+    expect(screen.getByText('Venció sin aceptar')).toBeInTheDocument();
+    expect(screen.getByText('Cancelado después de aceptarlo')).toBeInTheDocument();
+    expect(screen.getByLabelText('$140, no se cobró')).toBeInTheDocument();
   });
 });
 

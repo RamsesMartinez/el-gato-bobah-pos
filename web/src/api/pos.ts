@@ -1,5 +1,21 @@
 import type { CardTerminal } from './backoffice';
 import { api } from './client';
+
+/** Cómo terminó un pedido de plataforma que no se entregó. */
+export type NotDeliveredOutcome = 'expired' | 'rejected' | 'cancelled' | 'cancelled_after_accept';
+
+export interface PlatformOrderNotDelivered {
+  incomingId: number;
+  orderId?: number;
+  platform: string;
+  /** El número que ve el cliente en la aplicación de la plataforma. */
+  displayId: string;
+  customerName?: string;
+  total: string;
+  outcome: NotDeliveredOutcome;
+  reason?: string;
+  closedAt: string;
+}
 import type {
   BoardOrder,
   CobroHecho,
@@ -172,6 +188,10 @@ export const posApi = {
       reason === undefined ? undefined : { reason }),
   // Entregadas del día + reembolso (solo admin/gerente; el backend aplica el 403).
   deliveredOrders: () => api.get<{ items: BoardOrder[] }>('/orders/delivered'),
+  // Lo que entró de una plataforma y no se entregó (vencido, rechazado, cancelado), con la misma
+  // ventana y el mismo permiso que los entregados.
+  platformOrdersNotDelivered: () =>
+    api.get<{ items?: PlatformOrderNotDelivered[] }>('/orders/platform-not-delivered').then((r) => r.items ?? []),
   // `amount` vacío = todo lo que queda por devolver, que es el caso de todos los días. Con monto,
   // devuelve una parte: un platillo de tres.
   refundOrder: (id: number, reason: string, amount?: number, lineId?: number, cardFolio?: string) =>

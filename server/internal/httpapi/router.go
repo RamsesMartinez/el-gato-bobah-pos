@@ -289,6 +289,8 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// pedido que cerró otro usuario (068). Devolver dinero de uno es la misma capacidad
 					// que devolver un pago: saca dinero cobrado del corte.
 					r.With(RequirePermission(h.permissions, domain.PermOrdersDeliveredView)).Get("/delivered", h.DeliveredOrders)
+					// Vive en la misma pestaña que los entregados, con el mismo permiso.
+					r.With(RequirePermission(h.permissions, domain.PermOrdersDeliveredView)).Get("/platform-not-delivered", h.PlatformOrdersNotDelivered)
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsVoid)).Post("/{id}/refund", h.RefundOrder)
 					r.With(RequirePermission(h.permissions, domain.PermPaymentsVoid)).Get("/{id}/refund-info", h.RefundInfo) // mismo gate que /refund
 					// Cancelar UN renglón no mueve dinero por sí solo —baja el total de un pedido que

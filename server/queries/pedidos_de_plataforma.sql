@@ -164,7 +164,7 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
  where o.id = $1;
 
 -- name: GetIncomingOrderByExternalID :one
-select id, connection_id, state, order_id
+select id, connection_id, state, order_id, decided_by, coalesce(display_id, external_order_id)::text as display_id
   from platform_incoming_orders
  where connection_id = $1 and external_order_id = $2;
 
@@ -292,3 +292,37 @@ insert into platform_incoming_orders (connection_id, external_order_id, service_
 values ($1, $2, 'domicilio', 'cancelado', now())
 on conflict (company_id, connection_id, external_order_id) do nothing
 returning id;
+
+-- name: ListPlatformOrdersNotDelivered :many
+-- Lo que entró de una plataforma y no se entregó, para «Pedidos › Cerrados»: rechazado, cancelado
+-- antes de decidir, vencido sin decidir y cancelado después de aceptado. Sin esto, el pedido que la
+-- plataforma canceló o dejó vencer desaparecía de la tableta sin rastro.
+--
+-- El VENCIDO no tiene estado propio: la plataforma no avisa cuando vence (medido con Uber el
+-- 2026-12-10), así que se deriva del plazo con la hora del servicio (@now), la misma con la que
+-- `domain.IsPending` decide si todavía se acepta. Guardarlo exigiría un proceso que lo marque.
+--
+-- La fila sin hora del pedido es la cancelación que llegó antes que su aviso (InsertCancelledIncomingOrder):
+-- no tiene nada que mostrar.
+select o.id, o.order_id, p.name as platform_name, o.external_order_id, o.display_id,
+       o.customer_name, o.total, o.placed_at, o.deny_reason,
+       (case
+          when o.state in ('pendiente', 'expirado') then 'expired'
+          when o.state = 'rechazado' then 'rejected'
+          when o.state = 'cancelado' then 'cancelled'
+          else 'cancelled_after_accept'
+        end)::text as outcome,
+       coalesce(ord.cancel_reason, '')::text as order_cancel_reason,
+       coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at)::timestamptz as closed_at
+  from platform_incoming_orders o
+  join platform_connections c on c.id = o.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+  left join orders ord on ord.id = o.order_id
+ where o.placed_at is not null
+   -- `expirado` existe en el enum y hoy nada lo escribe; si algo lo escribe, sigue saliendo aquí.
+   and (o.state in ('rechazado', 'cancelado', 'expirado')
+        or (o.state = 'pendiente' and o.decide_before <= @now::timestamptz)
+        or (o.state = 'aceptado' and ord.status = 'cancelada'))
+   and coalesce(ord.cancelled_at, o.settled_at, o.decide_before, o.placed_at) >= @since::timestamptz
+ order by closed_at desc, o.id desc
+ limit 200;

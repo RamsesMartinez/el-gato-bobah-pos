@@ -20,6 +20,15 @@ var (
 	ErrAvisoRepetido = errors.New("ese aviso ya se procesó")
 	// ErrPedidoYaDecidido: aceptar o rechazar dos veces se rechaza DICIÉNDOLO, no en silencio.
 	ErrPedidoYaDecidido = errors.New("ese pedido ya fue decidido")
+	// ErrIncomingExpired: se acabó el plazo para decidir y la plataforma ya lo canceló sola. Envuelve
+	// a ErrPedidoYaDecidido; la tableta lo distingue para no decir «otra tableta ya lo atendió».
+	ErrIncomingExpired = fmt.Errorf("%w: venció el plazo para aceptarlo y la plataforma ya lo canceló", ErrPedidoYaDecidido)
+	// ErrIncomingCancelledByPlatform: el cliente o la plataforma lo canceló antes de decidir.
+	ErrIncomingCancelledByPlatform = fmt.Errorf("%w: la plataforma ya lo canceló", ErrPedidoYaDecidido)
+	// ErrPlatformDidNotConfirm: la plataforma no confirmó la decisión. Envuelve ErrConflict; la
+	// tableta lo distingue de un fallo del propio POS para no culpar a la plataforma de lo que no
+	// hizo (pruebas con Uber del 2026-12-10).
+	ErrPlatformDidNotConfirm = fmt.Errorf("%w: la plataforma no confirmó", ErrConflict)
 	// ErrAmbienteEquivocado: procesar un aviso de producción contra el ambiente de pruebas, o al
 	// revés, mezclaría un pedido real con datos de prueba.
 	ErrAmbienteEquivocado = errors.New("el aviso viene de otro ambiente")

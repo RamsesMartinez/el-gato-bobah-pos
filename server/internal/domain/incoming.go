@@ -125,3 +125,16 @@ func (r IncomingRejectReason) Label() string { return incomingRejectReasons[r].l
 
 // PlatformCode es el código que admite la plataforma de reparto.
 func (r IncomingRejectReason) PlatformCode() string { return incomingRejectReasons[r].platformCode }
+
+// Cómo terminó un pedido de plataforma que no se entregó («Pedidos › Cerrados»). Van en inglés
+// porque viajan como dato a la tableta, que los traduce.
+const (
+	// IncomingOutcomeExpired: nadie lo decidió a tiempo y la plataforma lo canceló sola.
+	IncomingOutcomeExpired = "expired"
+	// IncomingOutcomeRejected: se rechazó desde el POS.
+	IncomingOutcomeRejected = "rejected"
+	// IncomingOutcomeCancelled: el cliente o la plataforma lo canceló antes de decidir.
+	IncomingOutcomeCancelled = "cancelled"
+	// IncomingOutcomeCancelledAfterAccept: se aceptó y luego se canceló su pedido del POS.
+	IncomingOutcomeCancelledAfterAccept = "cancelled_after_accept"
+)

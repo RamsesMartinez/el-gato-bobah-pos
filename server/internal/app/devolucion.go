@@ -46,6 +46,10 @@ type CancelacionCmd struct {
 	Devolver bool
 	// CardFolio: como en DevolucionCmd, si se devuelve algo cobrado con tarjeta.
 	CardFolio string
+	// Platform: la plataforma que canceló el pedido, cuando la cancelación llegó por su aviso. La
+	// bitácora la nombra como autora: la persona de ActorID solo responde por ella (lo aceptó),
+	// no tocó nada.
+	Platform string
 }
 
 // Devolver registra una devolución y, si el dinero salió del cajón, su movimiento de caja.
@@ -276,8 +280,11 @@ func (s *OrdersService) CancelarConDevolucion(ctx context.Context, cmd Cancelaci
 		for _, p := range refundedParts {
 			refunds = append(refunds, map[string]any{"methodId": p.MetodoID, "method": p.Nombre, "amount": p.Monto, "tip": p.Tip})
 		}
-		return auditOrder(ctx, q, "order.cancelled", cmd.OrderID, &cmd.ActorID, nil,
-			map[string]any{"reason": motivo, "refunds": refunds})
+		after := map[string]any{"reason": motivo, "refunds": refunds}
+		if cmd.Platform != "" {
+			return auditOrderByPlatform(ctx, q, "order.cancelled", cmd.OrderID, cmd.Platform, after)
+		}
+		return auditOrder(ctx, q, "order.cancelled", cmd.OrderID, &cmd.ActorID, nil, after)
 	})
 }
 
