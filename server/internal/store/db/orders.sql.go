@@ -703,6 +703,41 @@ func (q *Queries) FolioNamesUsedInSession(ctx context.Context, registerSessionID
 	return items, nil
 }
 
+const folioNamesUsedWithoutShift = `-- name: FolioNamesUsedWithoutShift :many
+select o.folio_name::text from orders o
+where o.register_session_id is null and o.folio_name is not null
+  and o.branch_id = current_branch_id()
+  and o.opened_at > coalesce(
+    (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
+      where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada'),
+    now() - interval '24 hours')
+`
+
+// Los nombres de los pedidos SIN turno de la sucursal desde el último cierre de su caja principal (sin
+// cierre: las últimas 24 h). Es el periodo que la siguiente apertura reclama; incluye los de
+// plataforma, así que es un superconjunto de lo reclamado: de más solo descarta nombres.
+//
+// EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN ListOrphanCounterOrders, y se editan juntos.
+func (q *Queries) FolioNamesUsedWithoutShift(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, folioNamesUsedWithoutShift)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var o_folio_name string
+		if err := rows.Scan(&o_folio_name); err != nil {
+			return nil, err
+		}
+		items = append(items, o_folio_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLineMoveBatch = `-- name: GetLineMoveBatch :one
 select from_order_id, to_order_id from order_line_move_batches where client_uuid = $1
 `
@@ -3027,6 +3062,19 @@ func (q *Queries) LockSessionStatusForShare(ctx context.Context, id int64) (stri
 	return status, err
 }
 
+const lockShiftlessFolioNames = `-- name: LockShiftlessFolioNames :exec
+select pg_advisory_xact_lock(hashtextextended(
+  'folio:sin-turno:' || current_setting('app.company_id', true) || ':' || current_branch_id()::text, 0))
+`
+
+// Serializa la elección del nombre de los pedidos SIN turno de una sucursal (spec 108): el índice único
+// de nombres es por turno y no ve los nulos, así que este candado es la única unicidad entre ellos. La
+// llave lleva la empresa: los candados de transacción son de toda la base y no pasan por RLS.
+func (q *Queries) LockShiftlessFolioNames(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockShiftlessFolioNames)
+	return err
+}
+
 const marcarRenglonesEnviadosACocina = `-- name: MarcarRenglonesEnviadosACocina :exec
 update order_lines set enviado_a_cocina_at = now()
 where order_id = $1 and id = any($2::bigint[])
@@ -3358,6 +3406,21 @@ func (q *Queries) RegistrarLoteDeRenglones(ctx context.Context, arg RegistrarLot
 	var order_id int64
 	err := row.Scan(&order_id)
 	return order_id, err
+}
+
+const renameOrderFolio = `-- name: RenameOrderFolio :exec
+update orders set folio_name = $1 where id = $2
+`
+
+type RenameOrderFolioParams struct {
+	FolioName *string `json:"folio_name"`
+	ID        int64   `json:"id"`
+}
+
+// Cambia el nombre de un pedido sin turno que, al reclamarlo, chocaría con otro del turno (spec 108).
+func (q *Queries) RenameOrderFolio(ctx context.Context, arg RenameOrderFolioParams) error {
+	_, err := q.db.Exec(ctx, renameOrderFolio, arg.FolioName, arg.ID)
+	return err
 }
 
 const restockCancelledLine = `-- name: RestockCancelledLine :exec

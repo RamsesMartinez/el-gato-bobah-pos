@@ -177,7 +177,8 @@ func (s *CashShiftService) OpenSession(ctx context.Context, registerID int64, cm
 			//
 			// Va DENTRO de esta transacción a propósito: si la apertura se deshace, los pedidos tienen
 			// que quedar huérfanos otra vez y no colgando de un turno que no existe.
-			if err := ReclamarPedidosDePlataformaHuerfanos(ctx, q, abierta.ID,
+			// Y LOS DE MOSTRADOR TOMADOS CON LA CAJA CERRADA (spec 108), con la misma razón.
+			if err := ReclaimOrphanOrders(ctx, q, abierta.ID,
 				pgtype.Date{Time: s.businessDate(ctx), Valid: true}); err != nil {
 				return err
 			}

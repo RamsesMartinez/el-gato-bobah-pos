@@ -118,6 +118,28 @@ func (q *Queries) CandidatasDelAviso(ctx context.Context, arg CandidatasDelAviso
 	return items, nil
 }
 
+const claimCounterOrder = `-- name: ClaimCounterOrder :execrows
+update orders o
+   set register_session_id = $1
+ where o.id = $2 and o.register_session_id is null
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+`
+
+type ClaimCounterOrderParams struct {
+	SessionID *int64 `json:"session_id"`
+	ID        int64  `json:"id"`
+}
+
+// Le da al pedido de mostrador sin turno el turno en el que se cobra (spec 108): la red de lo que la
+// apertura no alcanzó. Los de plataforma por API se quedan con su regla.
+func (q *Queries) ClaimCounterOrder(ctx context.Context, arg ClaimCounterOrderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimCounterOrder, arg.SessionID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimPlatformOrder = `-- name: ClaimPlatformOrder :exec
 update orders
    set register_session_id = $2
@@ -639,6 +661,52 @@ func (q *Queries) ListOptionSnapshotsForPlatformLines(ctx context.Context, ids [
 			&i.GroupTitle,
 			&i.CurrentCost,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrphanCounterOrders = `-- name: ListOrphanCounterOrders :many
+select o.id, o.folio_name
+  from orders o
+ where o.register_session_id is null
+   and o.branch_id = (select r.branch_id from register_sessions rs
+                        join cash_registers r on r.id = rs.register_id
+                       where rs.id = $1)
+   and not exists (select 1 from platform_incoming_orders pio where pio.order_id = o.id)
+   and o.opened_at > coalesce(
+     (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
+       where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada'),
+     now() - interval '24 hours')
+ order by o.opened_at
+`
+
+type ListOrphanCounterOrdersRow struct {
+	ID        int64   `json:"id"`
+	FolioName *string `json:"folio_name"`
+}
+
+// Los pedidos de MOSTRADOR (no llegaron por la API de una plataforma) tomados sin turno en la sucursal
+// del turno que se abre, desde el último cierre de su caja principal (sin cierre: las últimas 24 h).
+// Spec 108. Sin filtro de día, a diferencia de ListOrphanPlatformOrders: un pedido de mostrador sin
+// turno nunca se cobró (cobrar exige caja), así que no trae dinero de otro día.
+//
+// EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN FolioNamesUsedWithoutShift, y se editan juntos.
+func (q *Queries) ListOrphanCounterOrders(ctx context.Context, sessionID int64) ([]ListOrphanCounterOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listOrphanCounterOrders, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrphanCounterOrdersRow{}
+	for rows.Next() {
+		var i ListOrphanCounterOrdersRow
+		if err := rows.Scan(&i.ID, &i.FolioName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

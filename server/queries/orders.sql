@@ -1116,3 +1116,28 @@ left join products p on p.id = sm.product_id
 where sm.order_line_id = sqlc.arg(line_id)::bigint and sm.movement_type in ('venta', 'cancelacion') and sm.modifier_option_id is not null
 group by sm.modifier_option_id, sm.item_type, sm.ingredient_id, sm.product_id, i.name, p.name
 having sum(sm.quantity) <> 0;
+
+-- name: LockShiftlessFolioNames :exec
+-- Serializa la elección del nombre de los pedidos SIN turno de una sucursal (spec 108): el índice único
+-- de nombres es por turno y no ve los nulos, así que este candado es la única unicidad entre ellos. La
+-- llave lleva la empresa: los candados de transacción son de toda la base y no pasan por RLS.
+select pg_advisory_xact_lock(hashtextextended(
+  'folio:sin-turno:' || current_setting('app.company_id', true) || ':' || current_branch_id()::text, 0));
+
+-- name: FolioNamesUsedWithoutShift :many
+-- Los nombres de los pedidos SIN turno de la sucursal desde el último cierre de su caja principal (sin
+-- cierre: las últimas 24 h). Es el periodo que la siguiente apertura reclama; incluye los de
+-- plataforma, así que es un superconjunto de lo reclamado: de más solo descarta nombres.
+--
+-- EL PERIODO SE ESCRIBE IGUAL AQUÍ Y EN ListOrphanCounterOrders, y se editan juntos.
+select o.folio_name::text from orders o
+where o.register_session_id is null and o.folio_name is not null
+  and o.branch_id = current_branch_id()
+  and o.opened_at > coalesce(
+    (select max(rs.closed_at) from register_sessions rs join cash_registers r on r.id = rs.register_id
+      where r.is_primary and r.branch_id = o.branch_id and rs.status = 'cerrada'),
+    now() - interval '24 hours');
+
+-- name: RenameOrderFolio :exec
+-- Cambia el nombre de un pedido sin turno que, al reclamarlo, chocaría con otro del turno (spec 108).
+update orders set folio_name = @folio_name where id = @id;
