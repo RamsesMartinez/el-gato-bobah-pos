@@ -166,6 +166,11 @@ type OrderView struct {
 	// es de plataforma y su turno sigue abierto. La hoja no ofrece «Dividir» si no, en vez de
 	// dejar que el operador lo descubra en el rechazo.
 	CanSplit bool `json:"canSplit"`
+	// PlatformName y PlatformDisplayID: la plataforma que cobró un pedido que entró por su API y el
+	// número que el cliente ve en su app («CBDAF»), para el ticket y la comanda. Vacíos en uno de
+	// mostrador o de plataforma capturado a mano.
+	PlatformName      string `json:"platformName"`
+	PlatformDisplayID string `json:"platformDisplayId"`
 }
 
 // PaymentView es un pago del pedido como lo pinta la hoja de cobro.
@@ -775,6 +780,12 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 		return nil, err
 	}
 	view.CanSplit = o.DeliveryPlatformID == nil && shift.SessionStatus == string(db.SessionStatusAbierta)
+	switch plat, err := s.store.QC(ctx).PlatformThatCollectedOrder(ctx, id); {
+	case err == nil:
+		view.PlatformName, view.PlatformDisplayID = plat.PlatformName, plat.DisplayID
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, err
+	}
 	return view, nil
 }
 

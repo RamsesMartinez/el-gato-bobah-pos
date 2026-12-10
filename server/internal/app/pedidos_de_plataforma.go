@@ -1122,15 +1122,24 @@ func (s *PedidosDePlataformaService) plataformaDeLaConexion(ctx context.Context,
 // (0077) con el nombre que mandó la plataforma: rechazar un pedido pagado por un hueco de nuestra
 // contabilidad interna no es defendible, y sin producto el renglón no sigue el camino de los demás.
 //
-// Las opciones van en la NOTA del renglón: `order_line_modifiers` exige una opción del catálogo y
-// la de la plataforma puede no tenerla. Así cocina lee lo que el cliente pidió, con las anidadas. El árbol completo
-// sigue en `platform_incoming_order_lines`: pasarlo a `order_line_modifiers` después cuesta lo
-// mismo que hoy (principio VIII), y por eso no se hace sin un consumidor que lo pida.
+// LAS OPCIONES EMPAREJADAS VAN A `order_line_modifiers`, como en el mostrador: es lo que leen el
+// ticket, los reportes de opciones vendidas y la salud de inventario. Entran SIN PRECIO PROPIO
+// (`price_delta` 0) porque el precio del platillo que manda la plataforma ya las incluye: con su
+// precio del catálogo, cualquier recálculo del renglón las cobraría dos veces. Su costo sí es copia
+// del vigente, y el del renglón suma el del platillo y el de sus opciones.
+//
+// Lo que no tiene pareja se queda en la NOTA: `order_line_modifiers.modifier_option_id` exige una
+// opción del catálogo. El árbol completo sigue en `platform_incoming_order_lines`, así que pasarlo
+// después cuesta lo mismo que hoy (principio VIII).
 //
 // Y descuenta el almacén como el mostrador: el platillo emparejado y sus opciones emparejadas. El
 // genérico no lleva composición y no descuenta; una opción emparejada sobre él sí.
 func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph, pedido, generico, actor int64, renglones []db.ListLinesOfIncomingOrdersRow) error {
 	arbol := incomingLinesTree(renglones)
+	snap, err := loadPlatformLineSnapshots(ctx, q, renglones)
+	if err != nil {
+		return err
+	}
 	// En el orden de la consulta y no en el del mapa: el id de cada renglón es el orden en que la
 	// comanda los imprime.
 	for _, raiz := range renglones {
@@ -1144,9 +1153,19 @@ func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph
 			if producto == nil {
 				producto = &generico
 			}
+			emparejadas, paraNota := domain.SplitPlatformOptions(opcionesDeNota(r.Options))
 			var nota *string
-			if n := domain.PlatformLineNote(opcionesDeNota(r.Options), r.Instruction); n != "" {
+			if n := domain.PlatformLineNote(paraNota, r.Instruction); n != "" {
 				nota = &n
+			}
+			costo := snap.productCost[*producto]
+			for _, o := range emparejadas {
+				op, ok := snap.options[o.OptionID]
+				if !ok {
+					// La FK del renglón entrante garantiza que existe; sin ella se guardaría una opción sin nombre.
+					return fmt.Errorf("la opción %d del pedido no está en el catálogo", o.OptionID)
+				}
+				costo = costo.Add(op.CurrentCost.Mul(decimal.NewFromInt(int64(o.Qty))))
 			}
 			lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{
 				OrderID:     pedido,
@@ -1154,11 +1173,22 @@ func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph
 				ProductName: r.ExternalName,
 				Quantity:    r.Quantity,
 				UnitPrice:   r.UnitPrice,
+				UnitCost:    domain.Round2(costo),
 				LineTotal:   r.Quantity.Mul(r.UnitPrice).Round(2),
 				Notes:       nota,
 			})
 			if err != nil {
 				return err
+			}
+			for _, o := range emparejadas {
+				op := snap.options[o.OptionID]
+				if err := q.CreateOrderLineModifier(ctx, db.CreateOrderLineModifierParams{
+					OrderLineID: lineID, ModifierOptionID: o.OptionID,
+					GroupTitle: op.GroupTitle, OptionName: op.Name, Quantity: o.Qty,
+					PriceDelta: decimal.Zero, UnitCost: op.CurrentCost,
+				}); err != nil {
+					return err
+				}
 			}
 			venta := domain.SaleLine{ProductID: *producto, Qty: r.Quantity, Options: extrasEmparejados(r.Options, decimal.NewFromInt(1))}
 			if err := descontarRenglon(ctx, q, graph, pedido, lineID, actor, venta); err != nil {
@@ -1169,13 +1199,48 @@ func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph
 	return nil
 }
 
-// opcionesDeNota pasa las opciones del árbol, con las anidadas, a lo que escribe la nota.
+// platformLineSnapshots es lo que el catálogo dice HOY de lo emparejado en un pedido: se copia en
+// sus renglones y deja de cambiar cuando cambie el catálogo.
+type platformLineSnapshots struct {
+	productCost map[int64]decimal.Decimal
+	options     map[int64]db.ListOptionSnapshotsForPlatformLinesRow
+}
+
+func loadPlatformLineSnapshots(ctx context.Context, q *db.Queries, renglones []db.ListLinesOfIncomingOrdersRow) (platformLineSnapshots, error) {
+	var productos, opciones []int64
+	for _, r := range renglones {
+		if r.ProductID != nil {
+			productos = append(productos, *r.ProductID)
+		}
+		if r.ModifierOptionID != nil {
+			opciones = append(opciones, *r.ModifierOptionID)
+		}
+	}
+	out := platformLineSnapshots{productCost: map[int64]decimal.Decimal{}, options: map[int64]db.ListOptionSnapshotsForPlatformLinesRow{}}
+	costs, err := q.ListProductCostsForPlatformLines(ctx, productos)
+	if err != nil {
+		return out, fmt.Errorf("costo de los platillos: %w", err)
+	}
+	for _, c := range costs {
+		out.productCost[c.ID] = c.CurrentCost
+	}
+	opts, err := q.ListOptionSnapshotsForPlatformLines(ctx, opciones)
+	if err != nil {
+		return out, fmt.Errorf("opciones del catálogo: %w", err)
+	}
+	for _, o := range opts {
+		out.options[o.ID] = o
+	}
+	return out, nil
+}
+
+// opcionesDeNota pasa las opciones del árbol, con las anidadas y su pareja, al dominio.
 func opcionesDeNota(opts []RenglonPendiente) []domain.PlatformLineOption {
 	out := make([]domain.PlatformLineOption, 0, len(opts))
 	for _, o := range opts {
 		out = append(out, domain.PlatformLineOption{
 			Name: o.ExternalName, Quantity: o.Quantity, UnitPrice: o.UnitPrice,
-			Options: opcionesDeNota(o.Options),
+			Options: opcionesDeNota(o.Options), OptionID: o.modifierOptionID,
 		})
 	}
 	return out

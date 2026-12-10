@@ -608,6 +608,47 @@ func (q *Queries) ListLinesOfIncomingOrders(ctx context.Context, ids []int64) ([
 	return items, nil
 }
 
+const listOptionSnapshotsForPlatformLines = `-- name: ListOptionSnapshotsForPlatformLines :many
+select mo.id, mo.name::text as name, mg.name::text as group_title, mo.current_cost
+  from modifier_options mo
+  join modifier_groups mg on mg.id = mo.group_id
+ where mo.id = any($1::bigint[])
+`
+
+type ListOptionSnapshotsForPlatformLinesRow struct {
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	GroupTitle  string          `json:"group_title"`
+	CurrentCost decimal.Decimal `json:"current_cost"`
+}
+
+// Lo que se copia en las opciones del renglón al aceptar: nombre y grupo del catálogo y su costo
+// vigente, como el mostrador.
+func (q *Queries) ListOptionSnapshotsForPlatformLines(ctx context.Context, ids []int64) ([]ListOptionSnapshotsForPlatformLinesRow, error) {
+	rows, err := q.db.Query(ctx, listOptionSnapshotsForPlatformLines, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOptionSnapshotsForPlatformLinesRow{}
+	for rows.Next() {
+		var i ListOptionSnapshotsForPlatformLinesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GroupTitle,
+			&i.CurrentCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrphanPlatformOrders = `-- name: ListOrphanPlatformOrders :many
 select o.id
   from orders o
@@ -801,6 +842,36 @@ func (q *Queries) ListPlatformOrdersNotDelivered(ctx context.Context, arg ListPl
 	return items, nil
 }
 
+const listProductCostsForPlatformLines = `-- name: ListProductCostsForPlatformLines :many
+select id, current_cost from products where id = any($1::bigint[])
+`
+
+type ListProductCostsForPlatformLinesRow struct {
+	ID          int64           `json:"id"`
+	CurrentCost decimal.Decimal `json:"current_cost"`
+}
+
+// El costo vigente de los platillos emparejados: el renglón de plataforma lo copia, como el mostrador.
+func (q *Queries) ListProductCostsForPlatformLines(ctx context.Context, ids []int64) ([]ListProductCostsForPlatformLinesRow, error) {
+	rows, err := q.db.Query(ctx, listProductCostsForPlatformLines, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProductCostsForPlatformLinesRow{}
+	for rows.Next() {
+		var i ListProductCostsForPlatformLinesRow
+		if err := rows.Scan(&i.ID, &i.CurrentCost); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const llaveDeFirmaDeLaConexion = `-- name: LlaveDeFirmaDeLaConexion :one
 select k.company_id, k.delivery_platform_id, k.key_primary_encrypted, k.key_secondary_encrypted
   from platform_connections c
@@ -848,6 +919,30 @@ type MarkWebhookEventDoneParams struct {
 func (q *Queries) MarkWebhookEventDone(ctx context.Context, arg MarkWebhookEventDoneParams) error {
 	_, err := q.db.Exec(ctx, markWebhookEventDone, arg.ID, arg.Outcome, arg.FailureKind)
 	return err
+}
+
+const platformThatCollectedOrder = `-- name: PlatformThatCollectedOrder :one
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+  from platform_incoming_orders i
+  join platform_connections c on c.id = i.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where i.order_id = $1::bigint
+ order by i.id
+ limit 1
+`
+
+type PlatformThatCollectedOrderRow struct {
+	PlatformName string `json:"platform_name"`
+	DisplayID    string `json:"display_id"`
+}
+
+// La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
+// sin fila si se capturó en el POS.
+func (q *Queries) PlatformThatCollectedOrder(ctx context.Context, orderID int64) (PlatformThatCollectedOrderRow, error) {
+	row := q.db.QueryRow(ctx, platformThatCollectedOrder, orderID)
+	var i PlatformThatCollectedOrderRow
+	err := row.Scan(&i.PlatformName, &i.DisplayID)
+	return i, err
 }
 
 const reclaimWebhookEvent = `-- name: ReclaimWebhookEvent :one

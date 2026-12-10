@@ -173,3 +173,10 @@ var (
 	// propios: son los del pedido, y se cambian ahí.
 	ErrDraftHasOrderHeader = errors.New("esos datos son del pedido; se cambian en el pedido")
 )
+
+// PlatformCollectedOrderLocked es el rechazo de quitar o pasar productos de un pedido que entró por
+// la API de una plataforma, con su nombre: quien opera tiene que saber dónde se hace el cambio.
+func PlatformCollectedOrderLocked(platform string) error {
+	return fmt.Errorf("%w: Este pedido lo cobró %s: no se le pueden quitar productos aquí. Si el cliente cambió su pedido, se arregla en %s",
+		ErrConflict, platform, platform)
+}

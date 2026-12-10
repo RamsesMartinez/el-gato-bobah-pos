@@ -144,6 +144,11 @@ export interface OrderView {
   // El folio guardado, ya recortado por el servidor. Viaja para que la pantalla confirme lo que
   // quedó y no lo que ella cree haber mandado.
   platformOrderRef: string | null;
+  // La plataforma que cobró un pedido que entró por su API y el número que el cliente ve en su app
+  // («CBDAF»). Vacíos en uno de mostrador o de plataforma capturado a mano. Opcionales para que el
+  // compilador obligue a la guarda en lo que se arma en el POS sin pasar por el servidor.
+  platformName?: string;
+  platformDisplayId?: string;
   customerName: string | null;
   subtotal: string;
   // Lo que se descontó, siempre presente aunque sea "0.00". El servidor lo manda en toda respuesta
@@ -292,11 +297,10 @@ export interface ReceiptLine {
 
 // ReceiptOrder es un pedido visto por la impresora: sin los datos de entrega, que el papel no lleva,
 // sin el saldo pendiente —asunto de la caja, no del cliente que se lleva el ticket—, sin la lista
-// de precios, que decide qué se cobra pero no se imprime, y SIN el folio de la plataforma.
+// de precios, que decide qué se cobra pero no se imprime, y SIN el folio largo de la plataforma.
 //
-// Ese último es dato de conciliación, no del cliente: el que compró por Uber ya tiene el número de
-// Uber en su app, y en el papel solo agregaría un identificador que nadie usa. El día que la
-// comanda de cocina lo necesite, se agrega ahí y no en el ticket del cliente.
+// Ese folio es dato de conciliación. Lo que sí va es el número corto que el cliente y el repartidor
+// ven en la app (`platformDisplayId`, «CBDAF»): con él se junta la bolsa con su pedido.
 export type ReceiptOrder =
   Omit<OrderView, 'lines' | 'outstanding' | 'deliveryPlatformId' | 'platformOrderRef'> & { lines?: ReceiptLine[] };
 

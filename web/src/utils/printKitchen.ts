@@ -99,6 +99,7 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
     ${esAgregado ? '<div class="agregado">AGREGADO</div>' : ''}
     <div class="folio">${esc(order.folioName || orderRef(order))}</div>
     ${order.folioName && orderRef(order) ? `<div class="num">${esc(orderRef(order))}</div>` : ''}
+    ${order.platformName && order.platformDisplayId ? `<div class="num">${esc(order.platformName)} · ${esc(order.platformDisplayId)}</div>` : ''}
   </div>
   <div class="hora">${horaTxt}</div>
 </div>
