@@ -236,9 +236,9 @@ export function POSPage() {
       }
       if (!pedido) return;
       const enviado = pedido;
+      cobroPedido.current++; // un «Cobrar» de la columna que siga en camino ya no cuenta
       // Después del envío: el aviso de caja cerrada dice que el pedido ya está en cocina.
       await cobroConCaja.intentar(() => {
-        cobroPedido.current++; // un «Cobrar» de la columna que siga en camino ya no cuenta
         ticketDrawer.onClose();
         setSesionDeCobro((n) => n + 1);
         setCobrando(aPedidoParaCobrar(enviado));

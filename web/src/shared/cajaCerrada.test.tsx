@@ -8,7 +8,8 @@ import type { ReactNode } from 'react';
 import { useSessionStore } from '../stores/session';
 
 const estado = vi.hoisted(() => ({ current: { open: false } as { open: boolean } }));
-vi.mock('../api/pos', () => ({ posApi: { cashStatus: () => Promise.resolve(estado.current) } }));
+const cashStatus = vi.hoisted(() => vi.fn());
+vi.mock('../api/pos', () => ({ posApi: { cashStatus } }));
 
 import { AvisoCobrarSinCaja, AvisoDeCajaCerrada, useCobrarConCaja } from './cajaCerrada';
 
@@ -24,7 +25,11 @@ function pinta(nodo: ReactNode) {
 const entrar = (permissions: string[]) =>
   useSessionStore.setState({ user: { id: 1, companyId: 2, name: 'Ana', role: '', permissions } as never });
 
-beforeEach(() => { estado.current = { open: false }; });
+beforeEach(() => {
+  estado.current = { open: false };
+  cashStatus.mockReset();
+  cashStatus.mockImplementation(() => Promise.resolve(estado.current));
+});
 
 // Spec 108, maqueta A: una franja de una línea mientras la caja está cerrada. El botón lo decide el
 // PERMISO de operar la caja, no el nombre del rol; sin él, solo el texto.
@@ -35,7 +40,7 @@ test('la franja ofrece «Abrir caja» solo con cash.operate', async () => {
   unmount();
   entrar([]);
   pinta(<AvisoDeCajaCerrada />);
-  expect(await screen.findByText(/pídele a alguien que pueda abrirla/i)).toBeInTheDocument();
+  expect(await screen.findByText(/pide que la abran/i)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Abrir caja' })).toBeNull();
 });
 
@@ -88,5 +93,35 @@ test('cobrar con la caja cerrada abre el aviso y no cobra; abierta, cobra', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Ahora no' }));
   estado.current = { open: true };
   await userEvent.click(screen.getByRole('button', { name: 'Cobrar' }));
+  expect(cobrar).toHaveBeenCalledTimes(1);
+});
+
+// Con la consulta fallando (red caída, 500), no se decide con la caché vieja: puede decir «cerrada»
+// con la caja ya abierta en otra tableta. Se deja pasar y el servidor decide al cobrar.
+test('si no se puede preguntar por la caja, se deja cobrar', async () => {
+  entrar(['cash.operate']);
+  const cobrar = vi.fn();
+  pinta(<><AvisoDeCajaCerrada /><Probador onCobrar={cobrar} /></>);
+  await screen.findByText('La caja está cerrada.'); // la caché dice «cerrada»
+  cashStatus.mockRejectedValue(new TypeError('Failed to fetch'));
+  await userEvent.click(screen.getByRole('button', { name: 'Cobrar' }));
+  await vi.waitFor(() => expect(cobrar).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText('Para cobrar este pedido hay que abrir la caja. El pedido ya está en cocina y se queda guardado.')).toBeNull();
+});
+
+// Dos toques mientras se pregunta abrían la hoja dos veces, y la segunda borraba lo tecleado.
+test('un segundo toque mientras se pregunta no cobra dos veces', async () => {
+  estado.current = { open: true };
+  entrar(['cash.operate']);
+  const cobrar = vi.fn();
+  let soltar: (v: { open: boolean }) => void = () => {};
+  cashStatus.mockImplementation(() => new Promise((r) => { soltar = r; }));
+  pinta(<Probador onCobrar={cobrar} />);
+  const boton = screen.getByRole('button', { name: 'Cobrar' });
+  await userEvent.click(boton);
+  await userEvent.click(boton);
+  soltar({ open: true });
+  await vi.waitFor(() => expect(cobrar).toHaveBeenCalledTimes(1));
+  await new Promise((r) => setTimeout(r, 20));
   expect(cobrar).toHaveBeenCalledTimes(1);
 });

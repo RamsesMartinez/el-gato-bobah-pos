@@ -120,7 +120,7 @@ describe('los controles por permiso', () => {
     cashStatus.current = { open: false };
     entrar('admin', []);
     const { unmount } = montar();
-    expect(await screen.findByText(/pídele a alguien que pueda abrirla/i)).toBeInTheDocument();
+    expect(await screen.findByText(/pide que la abran/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /abrir caja/i })).not.toBeInTheDocument();
     unmount();
     entrar('', ['cash.operate']);

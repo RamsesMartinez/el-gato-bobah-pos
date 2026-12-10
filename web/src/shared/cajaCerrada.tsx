@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, HStack, Text, VStack } from '@chakra-ui/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { posApi } from '../api/pos';
 import { can } from '../app/permissions';
@@ -30,21 +30,39 @@ export function AvisoDeCajaCerrada() {
     <FranjaDeAviso acciones={puede ? (
       <Button size="xs" variant="outline" minH="44px" px={3} onClick={() => navigate('/caja')}>Abrir caja</Button>
     ) : undefined}>
-      <b>La caja está cerrada.</b> Puedes vender; para cobrar hay que abrirla.
-      {!puede && ' Pídele a alguien que pueda abrirla.'}
+      {/* Sin el permiso, corto: sin botón, la franja trunca y se perdía justo la instrucción. */}
+      <b>La caja está cerrada.</b>{puede ? ' Puedes vender; para cobrar hay que abrirla.' : ' Puedes vender; para cobrar, pide que la abran.'}
     </FranjaDeAviso>
   );
 }
 
 // useCobrarConCaja envuelve cada «Cobrar» de una pantalla: pregunta al servidor si la caja sigue
 // abierta (el dato en caché puede tener hasta 30 s) y, si no, abre el aviso en vez de la hoja de cobro.
-// Si la consulta falla se deja pasar: el servidor rechaza el cobro igual y la hoja lo dice.
+//
+// Sin respuesta (sin red, error) se deja pasar: el servidor rechaza el cobro igual y la hoja lo dice.
+// Por eso no se usa `refetch`: pausado sin red no resuelve nunca (el toque se quedaba mudo y la hoja
+// se abría sola al volver la red), y con error devuelve el último dato bueno, que puede ser «cerrada»
+// con la caja ya abierta. Un toque mientras otro pregunta se ignora: dos respuestas abrían la hoja
+// dos veces y la segunda borraba lo tecleado.
 export function useCobrarConCaja() {
-  const estado = useEstadoDeCaja();
+  const qc = useQueryClient();
   const [avisando, setAvisando] = useState(false);
+  const enVuelo = useRef(false);
   const intentar = async (cobrar: () => void) => {
-    const r = await estado.refetch();
-    if (r.data && !r.data.open) setAvisando(true);
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    let cerrada = false;
+    try {
+      const estado = await qc.fetchQuery({
+        queryKey: ['cash', 'status'], queryFn: posApi.cashStatus, staleTime: 0, networkMode: 'always',
+      });
+      cerrada = !estado.open;
+    } catch {
+      // Sin respuesta: decide el servidor al cobrar.
+    } finally {
+      enVuelo.current = false;
+    }
+    if (cerrada) setAvisando(true);
     else cobrar();
   };
   return { intentar, aviso: <AvisoCobrarSinCaja abierto={avisando} onCerrar={() => setAvisando(false)} /> };
