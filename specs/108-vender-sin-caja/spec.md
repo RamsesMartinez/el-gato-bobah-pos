@@ -135,14 +135,16 @@ pedido aparece en las ventas de ese turno una vez y el corte cuadra.
   rechazo DEBE ser accionable en pantalla: texto que dice que hay que abrir caja y, solo con permiso
   de abrir caja, el botón para abrirla.
 - **FR-003**: Las pantallas de venta (Vender y Pedidos) DEBEN mostrar una franja superior «La caja
-  está cerrada» mientras la caja principal esté cerrada; con el permiso de abrir caja la franja
+  está cerrada» mientras la caja principal esté cerrada (en Pedidos, en la vista de pedidos en curso,
+  que es donde se cobra); con el permiso de abrir caja la franja
   trae el botón «Abrir caja», sin él solo el texto. El permiso se decide por permiso, nunca por
   nombre de rol.
 - **FR-004**: Al abrir la caja principal de una sucursal, el sistema DEBE pasar a ese turno todos los
   pedidos tomados sin caja en esa sucursal desde el cierre anterior de esa caja, en la misma
   operación que abre el turno; si la apertura falla, los pedidos siguen sin turno.
 - **FR-005**: Un pedido tomado sin caja DEBE contar en el corte del turno que lo reclama y en
-  ningún otro, una sola vez, y conservar su fecha de venta para los reportes por día.
+  ningún otro, una sola vez, y conservar su fecha de venta para los reportes por día. Si la apertura
+  no lo alcanzó (por ejemplo, es más viejo que el cierre anterior), entra al turno en que se cobra.
 - **FR-006**: El nombre con que se canta un pedido tomado sin caja DEBE ser único entre los pedidos
   que entrarán juntos al siguiente turno; reclamar nunca DEBE hacer fallar la apertura por un
   nombre repetido.
