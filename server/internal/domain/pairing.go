@@ -205,6 +205,7 @@ func PlatformLineNotes(opts []PlatformLineOption) string {
 	return platformOptionsText(opts, " · ")
 }
 
+// platformOptionsText escribe un nivel del árbol de opciones; sep separa a las hermanas de ese nivel.
 func platformOptionsText(opts []PlatformLineOption, sep string) string {
 	parts := make([]string, 0, len(opts))
 	for _, o := range opts {

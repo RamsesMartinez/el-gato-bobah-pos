@@ -114,7 +114,7 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
               <Box flex="1" minW={0}>
                 <Text fontWeight="600" fontSize="sm" lineHeight="1.25" lineClamp={1}>{l.name}</Text>
                 {(l.options ?? []).length > 0 && (
-                  <Text fontSize="xs" color="fg.muted" lineClamp={2}>{textoDeOpciones(l.options ?? [])}</Text>
+                  <Text fontSize="xs" color="fg.muted" lineClamp={3}>{textoDeOpciones(l.options ?? [])}</Text>
                 )}
                 {!l.matched && <Text fontSize="xs" fontWeight="700" color="orange.600">No está en el menú</Text>}
               </Box>

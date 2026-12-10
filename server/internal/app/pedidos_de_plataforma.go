@@ -1104,7 +1104,15 @@ func (s *PedidosDePlataformaService) plataformaDeLaConexion(ctx context.Context,
 // Y descuenta el almacén como el mostrador: el platillo emparejado y sus opciones emparejadas. El
 // genérico no lleva composición y no descuenta; una opción emparejada sobre él sí.
 func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph, pedido, generico, actor int64, renglones []db.ListLinesOfIncomingOrdersRow) error {
-	for _, platillos := range incomingLinesTree(renglones) {
+	arbol := incomingLinesTree(renglones)
+	// En el orden de la consulta y no en el del mapa: el id de cada renglón es el orden en que la
+	// comanda los imprime.
+	for _, raiz := range renglones {
+		if raiz.ParentLineID != nil {
+			continue
+		}
+		platillos := arbol[raiz.IncomingOrderID]
+		delete(arbol, raiz.IncomingOrderID)
 		for _, r := range platillos {
 			producto := r.ProductID
 			if producto == nil {

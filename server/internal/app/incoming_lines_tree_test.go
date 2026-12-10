@@ -55,3 +55,27 @@ func TestIncomingLinesTreeKeepsTheOptionsOfTheFirstDish(t *testing.T) {
 		t.Fatalf("una opción sin hijos debe traer `options: []`, no null: tumba la pantalla con la API en 200")
 	}
 }
+
+// LA OPCIÓN EMPAREJADA ANIDADA TAMBIÉN DESCUENTA ALMACÉN, por unidad del platillo y multiplicada
+// por su opción padre: dos bubble teas chicos con perla dentro del combo son dos perlas por combo.
+// Antes la anidada se ignoraba y su insumo nunca salía del almacén.
+func TestMatchedNestedOptionDeductsPerDishTimesItsParent(t *testing.T) {
+	d := decimal.RequireFromString
+	perla, chico := int64(70), int64(71)
+	opts := []RenglonPendiente{
+		{ExternalName: "Bubble tea chico", Quantity: d("2"), modifierOptionID: &chico, Options: []RenglonPendiente{
+			{ExternalName: "Perla", Quantity: d("1"), modifierOptionID: &perla},
+		}},
+		{ExternalName: "Sin pareja", Quantity: d("3")},
+	}
+	got := extrasEmparejados(opts, decimal.NewFromInt(1))
+	if len(got) != 2 {
+		t.Fatalf("se esperaban 2 extras (el chico y su perla), salieron %d: %+v", len(got), got)
+	}
+	if got[0].OptionID != chico || !got[0].Qty.Equal(d("2")) {
+		t.Fatalf("el bubble tea chico descuenta 2 por combo: %+v", got[0])
+	}
+	if got[1].OptionID != perla || !got[1].Qty.Equal(d("2")) {
+		t.Fatalf("la perla anidada descuenta 1 por cada chico, 2 por combo: %+v", got[1])
+	}
+}
