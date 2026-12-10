@@ -108,8 +108,10 @@ Resultado: pasa sin excepciones.
    `/caja` solo con `can('cash.operate')`; sin el permiso, el texto «Pídele a alguien que pueda
    abrirla». Sin «Ahora no»: mientras esté cerrada, no se puede cobrar, y eso no se descarta.
 2. `POSPage`: se quita el bloqueo «No hay caja abierta»; la franja va donde hoy va
-   `AvisoDeTurnoViejo`. «Cobrar» con la caja cerrada abre un diálogo «Abre la caja para cobrar» con
-   el mismo botón (o el texto sin permiso) en vez de la hoja.
+   `AvisoDeTurnoViejo`. «Cobrar» con la caja cerrada abre el diálogo `AvisoCobrarSinCaja` (maqueta A):
+   «La caja está cerrada», «Para cobrar este pedido hay que abrir la caja. El pedido ya está en
+   cocina y se queda guardado.», «Ahora no» y «Abrir caja» (solo con `cash.operate`; sin él, «Pídele a
+   alguien que pueda abrir la caja.»), en vez de la hoja.
 3. Pedidos (`features/orders`): la franja arriba del tablero; su botón «Cobrar» igual.
 4. `CobrarSheet.loQueLee`: `NO_OPEN_REGISTER` → «La caja está cerrada» / «Ábrela para cobrar»; la
    carrera (se cerró con la hoja abierta) cae aquí.
@@ -148,8 +150,8 @@ al tocar «Cobrar» con la caja cerrada.
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Franja de caja cerrada (Vender, Pedidos) | [maquetas](https://claude.ai/artifact/TeUEAkFdCwDxKtZUEwj2P5) | pendiente | — |
-| Aviso al cobrar sin caja | [maquetas](https://claude.ai/artifact/TeUEAkFdCwDxKtZUEwj2P5) | pendiente | — |
+| Franja de caja cerrada (Vender, Pedidos) | [maquetas](https://claude.ai/artifact/TeUEAkFdCwDxKtZUEwj2P5) | A | Franja de una línea arriba, la misma en Vender y Pedidos; se ve desde cualquier parte de la pantalla (dueño, 2026-12-10) |
+| Aviso al cobrar sin caja | [maquetas](https://claude.ai/artifact/TeUEAkFdCwDxKtZUEwj2P5) | A | Diálogo «La caja está cerrada» con «Abrir caja» (solo con permiso) y «Ahora no»; el botón Cobrar siempre significa cobrar (dueño, 2026-12-10) |
 
 ## Project Structure
 
