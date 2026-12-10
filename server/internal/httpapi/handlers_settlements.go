@@ -155,6 +155,11 @@ func (h *Handlers) settlementsFilterFromRequest(r *http.Request, list bool) (dom
 	if err != nil {
 		return domain.SettlementsFilter{}, err
 	}
+	// enteroDeQuery ya lo acota a smallint; el chequeo explícito junto a la conversión es el que
+	// CodeQL reconoce (un platformId truncado respondería con el dinero de otra plataforma).
+	if plat < 0 || plat > math.MaxInt16 {
+		return domain.SettlementsFilter{}, fmt.Errorf("%w: plataforma fuera de rango", domain.ErrValidation)
+	}
 	f := domain.SettlementsFilter{Range: ventas.Range, PlatformID: int16(plat), ConnectionID: conn}
 	if list {
 		limit, offset, err := paginaDeQuery(q, 50)
