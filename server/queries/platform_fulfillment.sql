@@ -115,3 +115,17 @@ update platform_incoming_orders i
    set ready_state = 'cancelled', ready_next_at = null
  where i.ready_state = 'pending'
    and exists (select 1 from orders o where o.id = i.order_id and o.status = 'cancelada');
+
+-- name: ApplyDeliveryNotice :execrows
+-- El aviso `delivery.state_changed` (spec 111). Guarda el estado solo si cambió y si el aviso no es
+-- más viejo que lo guardado: la plataforma no garantiza el orden, y un aviso atrasado no regresa la
+-- tarjeta a «Sin repartidor». Va en el `where` y no en Go para que la consulta del seguimiento,
+-- que escribe la misma fila, no se cuele entre leer y escribir. La consulta sigue de respaldo y no
+-- se apaga aquí: un aviso perdido no deja la tarjeta congelada.
+update platform_incoming_orders
+   set delivery_state = @delivery_state::platform_delivery_state,
+       delivery_state_at = @event_at::timestamptz
+ where connection_id = @connection_id and external_order_id = @external_order_id
+   and state = 'aceptado'
+   and delivery_state is distinct from @delivery_state::platform_delivery_state
+   and (delivery_state_at is null or delivery_state_at <= @event_at::timestamptz);
