@@ -1625,6 +1625,8 @@ const listActiveOrders = `-- name: ListActiveOrders :many
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
+       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
@@ -1650,6 +1652,8 @@ type ListActiveOrdersRow struct {
 	WrittenOffAmount   decimal.Decimal    `json:"written_off_amount"`
 	OpenedAt           time.Time          `json:"opened_at"`
 	ReadyAt            pgtype.Timestamptz `json:"ready_at"`
+	PlatformDisplayID  string             `json:"platform_display_id"`
+	PlatformName       string             `json:"platform_name"`
 	Paid               decimal.Decimal    `json:"paid"`
 	LineasVivas        int32              `json:"lineas_vivas"`
 	LineasEntregadas   int32              `json:"lineas_entregadas"`
@@ -1680,6 +1684,8 @@ func (q *Queries) ListActiveOrders(ctx context.Context) ([]ListActiveOrdersRow, 
 			&i.WrittenOffAmount,
 			&i.OpenedAt,
 			&i.ReadyAt,
+			&i.PlatformDisplayID,
+			&i.PlatformName,
 			&i.Paid,
 			&i.LineasVivas,
 			&i.LineasEntregadas,
@@ -1729,6 +1735,8 @@ const listDeliveredToday = `-- name: ListDeliveredToday :many
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
        o.opened_at, o.ready_at,
+       coalesce((select i.display_id from platform_incoming_orders i where i.order_id = o.id limit 1), '')::text as platform_display_id,
+       coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
          where l.order_id = o.id and l.cancelled_at is null)::int as lineas_vivas,
@@ -1754,6 +1762,8 @@ type ListDeliveredTodayRow struct {
 	WrittenOffAmount   decimal.Decimal    `json:"written_off_amount"`
 	OpenedAt           time.Time          `json:"opened_at"`
 	ReadyAt            pgtype.Timestamptz `json:"ready_at"`
+	PlatformDisplayID  string             `json:"platform_display_id"`
+	PlatformName       string             `json:"platform_name"`
 	Paid               decimal.Decimal    `json:"paid"`
 	LineasVivas        int32              `json:"lineas_vivas"`
 	LineasEntregadas   int32              `json:"lineas_entregadas"`
@@ -1795,6 +1805,8 @@ func (q *Queries) ListDeliveredToday(ctx context.Context, completedAt pgtype.Tim
 			&i.WrittenOffAmount,
 			&i.OpenedAt,
 			&i.ReadyAt,
+			&i.PlatformDisplayID,
+			&i.PlatformName,
 			&i.Paid,
 			&i.LineasVivas,
 			&i.LineasEntregadas,

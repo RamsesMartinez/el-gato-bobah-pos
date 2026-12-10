@@ -1783,16 +1783,17 @@ type PlatformIncomingOrder struct {
 }
 
 type PlatformIncomingOrderLine struct {
-	ID               int64           `json:"id"`
-	IncomingOrderID  int64           `json:"incoming_order_id"`
-	ParentLineID     *int64          `json:"parent_line_id"`
-	ExternalItemID   string          `json:"external_item_id"`
-	ExternalName     string          `json:"external_name"`
-	Quantity         decimal.Decimal `json:"quantity"`
-	UnitPrice        decimal.Decimal `json:"unit_price"`
-	ProductID        *int64          `json:"product_id"`
-	CompanyID        int64           `json:"company_id"`
-	ModifierOptionID *int64          `json:"modifier_option_id"`
+	ID                  int64           `json:"id"`
+	IncomingOrderID     int64           `json:"incoming_order_id"`
+	ParentLineID        *int64          `json:"parent_line_id"`
+	ExternalItemID      string          `json:"external_item_id"`
+	ExternalName        string          `json:"external_name"`
+	Quantity            decimal.Decimal `json:"quantity"`
+	UnitPrice           decimal.Decimal `json:"unit_price"`
+	ProductID           *int64          `json:"product_id"`
+	CompanyID           int64           `json:"company_id"`
+	ModifierOptionID    *int64          `json:"modifier_option_id"`
+	SpecialInstructions *string         `json:"special_instructions"`
 }
 
 type PlatformItemExclusion struct {

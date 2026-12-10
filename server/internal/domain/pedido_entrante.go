@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -34,6 +35,9 @@ type RenglonDePlataforma struct {
 	Cantidad       decimal.Decimal
 	PrecioUnitario decimal.Decimal
 	Opciones       []RenglonDePlataforma
+	// Instruccion es lo que el cliente escribió para este platillo («sin popote»). Sin ella cocina
+	// prepara lo de siempre y el cliente se entera al recibirlo.
+	Instruccion string
 }
 
 // ErrPedidoIlegible: el detalle llegó y no se pudo interpretar.
@@ -70,6 +74,8 @@ type itemCrudo struct {
 	Quantity         int64        `json:"quantity"`
 	Price            priceCrudo   `json:"price"`
 	SelectedModifier []grupoCrudo `json:"selected_modifier_groups"`
+	// Uber la manda por item; el campo de la orden completa es otra cosa y no se lee aquí.
+	SpecialInstructions string `json:"special_instructions"`
 }
 
 // grupoCrudo es un grupo de modificadores elegido. Forma de la referencia oficial de
@@ -150,6 +156,7 @@ func leerRenglones(items []itemCrudo) []RenglonDePlataforma {
 			Cantidad:       decimal.NewFromInt(cantidad),
 			PrecioUnitario: deCentavos(it.Price.UnitPrice.Amount),
 			Opciones:       leerRenglones(opcionesDe(it.SelectedModifier)),
+			Instruccion:    acotarInstruccion(it.SpecialInstructions),
 		})
 	}
 	return out
@@ -180,4 +187,17 @@ func tipoDeServicio(t string) string {
 // deCentavos convierte el entero que manda la plataforma a pesos, con el redondeo hecho UNA vez.
 func deCentavos(c int64) decimal.Decimal {
 	return decimal.NewFromInt(c).Div(decimal.NewFromInt(100)).Round(2)
+}
+
+// maxInstruccion es el tope de la columna: pasarse haría fallar el insert y perder un pedido ya
+// cobrado por la plataforma.
+const maxInstruccion = 1000
+
+func acotarInstruccion(s string) string {
+	// Postgres no admite NUL en un text: un NUL tumbaría el insert y con él un pedido ya cobrado.
+	r := []rune(strings.TrimSpace(strings.ReplaceAll(s, "\x00", "")))
+	if len(r) > maxInstruccion {
+		r = r[:maxInstruccion]
+	}
+	return strings.TrimSpace(string(r))
 }
