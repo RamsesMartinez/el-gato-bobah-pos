@@ -2,13 +2,13 @@ import type { IconType } from 'react-icons';
 import {
   LuShoppingCart, LuClipboardList, LuWallet, LuHandCoins, LuReceiptText,
   LuPackage, LuChartColumn, LuBookOpenText, LuUsers, LuPalette, LuStore, LuUserCog, LuPrinter, LuBike,
-  LuClock, LuTrash2, LuKeyRound, LuSettings, LuWarehouse, LuCircleOff,
+  LuClock, LuTrash2, LuKeyRound, LuSettings, LuWarehouse, LuCircleOff, LuLayoutGrid, LuList, LuReceipt, LuPlug,
 } from 'react-icons/lu';
 import type { SessionUser } from '../stores/session';
 import { canOpen } from './routes';
 import { can, type Permission } from './permissions';
 
-export type ModuleId = 'sell' | 'orders' | 'cash' | 'inventory' | 'menu' | 'staff' | 'reports' | 'settings';
+export type ModuleId = 'sell' | 'orders' | 'cash' | 'inventory' | 'menu' | 'platforms' | 'staff' | 'reports' | 'settings';
 
 export interface MenuItem {
   to: string;
@@ -16,6 +16,8 @@ export interface MenuItem {
   icon: IconType;
   // Solo los que piden algo además de `ROUTE_PERMISSIONS` (routes.ts): ahí vive el resto.
   permission?: Permission;
+  // Otras rutas que viven dentro de este destino (por prefijo), para marcarlo abierto.
+  also?: string[];
 }
 
 export interface MenuModule {
@@ -50,9 +52,15 @@ export const MENU_MODULES: MenuModule[] = [
     { to: '/merma', label: 'Se echó a perder', icon: LuTrash2, permission: 'inventory.write_off' },
     { to: '/se-acabo', label: 'Se acabó', icon: LuCircleOff },
   ] },
-  { id: 'menu', label: 'Menú', icon: LuBookOpenText, items: [
-    { to: '/catalogo', label: 'Menú', icon: LuBookOpenText },
-    { to: '/plataformas', label: 'Plataformas', icon: LuBike },
+  { id: 'menu', label: 'Menú', icon: LuBookOpenText, items: [{ to: '/catalogo', label: 'Menú', icon: LuBookOpenText }] },
+  // Plataformas como módulo propio (spec 107, maqueta B elegida por el dueño el 2026-12-09): debajo
+  // de Menú porque emparejar y los precios de cada app se trabajan junto con el menú. Emparejar una
+  // tienda (`/plataformas/:id/emparejar`) es parte de «Menú y precios».
+  { id: 'platforms', label: 'Plataformas', icon: LuBike, items: [
+    { to: '/plataformas/resumen', label: 'Resumen', icon: LuLayoutGrid },
+    { to: '/plataformas/menu', label: 'Menú y precios', icon: LuList, also: ['/plataformas/'] },
+    { to: '/plataformas/liquidaciones', label: 'Liquidaciones', icon: LuReceipt },
+    { to: '/plataformas/conexion', label: 'Conexión', icon: LuPlug },
   ] },
   { id: 'staff', label: 'Personal', icon: LuUsers, items: [
     // Solo con la asistencia encendida en la empresa (visibleModules).
@@ -91,6 +99,12 @@ export function moduleOf(pathname: string): { moduleId: ModuleId; itemTo: string
   for (const m of MENU_MODULES) {
     for (const i of m.items) {
       if (pathname === i.to || pathname.startsWith(`${i.to}/`)) return { moduleId: m.id, itemTo: i.to };
+    }
+  }
+  // Rutas que no llevan el prefijo de su destino (Emparejar dentro de «Menú y precios»).
+  for (const m of MENU_MODULES) {
+    for (const i of m.items) {
+      if (i.also?.some((p) => pathname.startsWith(p))) return { moduleId: m.id, itemTo: i.to };
     }
   }
   return null;

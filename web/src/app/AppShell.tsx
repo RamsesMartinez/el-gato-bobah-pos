@@ -16,7 +16,7 @@ import { SystemInfo } from './SystemInfo';
 import { UpdateRailButton } from './UpdateRailButton';
 import { useAppUpdate } from '../stores/appUpdate';
 import { visibleModules } from './nav';
-import { MenuRail, RAIL_WIDTH, RAIL_WIDTH_WIDE } from './MenuRail';
+import { MenuRail, RAIL_BUTTON_H, RAIL_WIDTH, RAIL_WIDTH_WIDE } from './MenuRail';
 import { useWideMenu } from '../hooks/useWideMenu';
 import { PendingWasteBar } from '../features/waste/PendingWasteBar';
 import { Campana } from '../features/notificaciones/Campana';
@@ -117,7 +117,7 @@ export function AppShell() {
               el inicio de un módulo y el de arriba quedaba partido (B10, a 600 px). Un módulo de
               relleno deja que siempre se detenga en un inicio. Solo existe si la lista desborda: a
               1280×854 no se pinta y el riel no desplaza. */}
-          {overflowing && <Box data-rail-spacer aria-hidden h="72px" flexShrink={0} />}
+          {overflowing && <Box data-rail-spacer aria-hidden h={`${RAIL_BUTTON_H}px`} flexShrink={0} />}
         </VStack>
         </Box>
         {/* La flecha va en su propio renglón y no encima de la lista: superpuesta tapaba el rótulo del

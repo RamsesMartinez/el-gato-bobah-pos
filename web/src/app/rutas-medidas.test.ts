@@ -11,3 +11,14 @@ test.each([
 ])('%s se mide como %s', (ruta, nombre) => {
   expect(pantallaDe(ruta)).toBe(nombre);
 });
+
+// Las secciones de Plataformas (spec 107), cada una con su nombre en `pantallasMedibles`.
+test.each([
+  ['/plataformas/resumen', 'plataformas'],
+  ['/plataformas/menu', 'plataformas-menu'],
+  ['/plataformas/liquidaciones', 'liquidaciones'],
+  ['/plataformas/conexion', 'plataformas-conexion'],
+  ['/plataformas/3/emparejar', 'emparejar'],
+])('%s se mide como %s', (ruta, nombre) => {
+  expect(pantallaDe(ruta)).toBe(nombre);
+});

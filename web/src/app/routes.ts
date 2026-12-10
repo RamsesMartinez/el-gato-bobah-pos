@@ -15,7 +15,13 @@ export const ROUTE_PERMISSIONS: Record<string, readonly Permission[]> = {
   '/ventas': ['sales.view'],
   '/reportes': ['reports.view'],
   '/catalogo': ['menu.configure'],
-  '/plataformas': ['platforms.configure'],
+  // Plataformas (spec 107): cada sección con el permiso con que el servidor la sirve. Liquidaciones
+  // es el dinero de Ventas visto por plataforma; el resto, la configuración de las apps.
+  '/plataformas/resumen': ['platforms.configure'],
+  '/plataformas/menu': ['platforms.configure'],
+  '/plataformas/conexion': ['platforms.configure'],
+  '/plataformas/liquidaciones': ['sales.view'],
+  '/plataformas/emparejar': ['platforms.configure'],
   '/empleados': ['employees.manage', 'roles.manage'],
   '/negocio': ['business.configure'],
   '/impresion': ['business.configure'],
@@ -27,4 +33,12 @@ export function canOpen(path: string, user: SessionUser | null): boolean {
   const needed = ROUTE_PERMISSIONS[path];
   if (!needed) return true;
   return needed.some((p) => can(p, user));
+}
+
+const PLATFORMS_SECTIONS = ['/plataformas/resumen', '/plataformas/menu', '/plataformas/liquidaciones', '/plataformas/conexion'];
+
+// firstPlatformsSection: a dónde lleva `/plataformas` a secas (un enlace guardado de antes de la
+// spec 107). A Resumen si se puede; a quien solo ve ventas, a Liquidaciones; sin ninguna, a nada.
+export function firstPlatformsSection(user: SessionUser | null): string | null {
+  return PLATFORMS_SECTIONS.find((p) => canOpen(p, user)) ?? null;
 }

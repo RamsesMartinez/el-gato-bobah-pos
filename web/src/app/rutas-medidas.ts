@@ -26,6 +26,10 @@ const PANTALLAS: Array<[RegExp, string]> = [
   // Menús de plataforma (spec 020). Son DOS lugares: esta línea y `pantallasMedibles` en
   // server/internal/domain/uso.go. Sin la del servidor, cada evento se descarta en silencio.
   [/^\/plataformas\/[0-9]+\/emparejar/, 'emparejar'],
+  // Las secciones del módulo (spec 107); Resumen conserva el nombre de antes.
+  [/^\/plataformas\/menu/, 'plataformas-menu'],
+  [/^\/plataformas\/conexion/, 'plataformas-conexion'],
+  [/^\/plataformas\/liquidaciones/, 'liquidaciones'],
   [/^\/plataformas/, 'plataformas'],
   // Asistencia (spec 033): también en `pantallasMedibles` y `rolesPorPantalla` del servidor.
   [/^\/asistencia/, 'asistencia'],

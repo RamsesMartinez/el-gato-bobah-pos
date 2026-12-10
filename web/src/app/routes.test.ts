@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { SessionUser } from '../stores/session';
-import { canOpen, ROUTE_PERMISSIONS } from './routes';
+import { canOpen, firstPlatformsSection, ROUTE_PERMISSIONS } from './routes';
 
 const sesion = (permissions: string[] | undefined, role = 'admin'): SessionUser =>
   ({ id: 1, companyId: 2, name: 'Ana', role, permissions });
@@ -19,12 +19,21 @@ describe('canOpen', () => {
     const esperado: Record<string, string> = {
       '/caja': 'cash.operate', '/gastos': 'expenses.capture', '/almacen': 'inventory.view',
       '/ventas': 'sales.view', '/reportes': 'reports.view', '/catalogo': 'menu.configure',
-      '/plataformas': 'platforms.configure', '/negocio': 'business.configure', '/impresion': 'business.configure',
+      '/plataformas/resumen': 'platforms.configure', '/plataformas/menu': 'platforms.configure',
+      '/plataformas/conexion': 'platforms.configure', '/plataformas/emparejar': 'platforms.configure',
+      '/plataformas/liquidaciones': 'sales.view', '/negocio': 'business.configure', '/impresion': 'business.configure',
     };
     for (const [ruta, permiso] of Object.entries(esperado)) {
       expect(canOpen(ruta, sesion([permiso])), `${ruta} con ${permiso}`).toBe(true);
       expect(canOpen(ruta, sesion(['orders.cancel'])), `${ruta} sin ${permiso}`).toBe(false);
     }
+  });
+
+  // Spec 107: `/plataformas` a secas lleva a la primera sección que la sesión puede abrir.
+  test('la entrada a Plataformas es la primera sección que se puede abrir', () => {
+    expect(firstPlatformsSection(sesion(['platforms.configure', 'sales.view']))).toBe('/plataformas/resumen');
+    expect(firstPlatformsSection(sesion(['sales.view']))).toBe('/plataformas/liquidaciones');
+    expect(firstPlatformsSection(sesion(['menu.configure']))).toBeNull();
   });
 
   // Empleados es también la pantalla de roles: quien solo arma roles tiene que poder entrar.

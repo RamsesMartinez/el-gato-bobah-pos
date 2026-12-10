@@ -339,3 +339,23 @@ func TestOutReportsAreMeasured(t *testing.T) {
 		}
 	}
 }
+
+// Las cuatro secciones del módulo de Plataformas se miden por separado (spec 107), cada una con el
+// permiso con que se abre: Liquidaciones con «ver ventas», las otras con «configurar plataformas».
+func TestPlatformsSectionsAreMeasured(t *testing.T) {
+	want := map[string]Permission{
+		"plataformas": PermPlatformsConfigure, "plataformas-menu": PermPlatformsConfigure,
+		"plataformas-conexion": PermPlatformsConfigure, "liquidaciones": PermSalesView,
+	}
+	for p, perm := range want {
+		if !EventoDeUsoValido(p, "") {
+			t.Errorf("la apertura de %q se descarta", p)
+		}
+		if !ScreenAllowed(p, []Permission{perm}) {
+			t.Errorf("%q no se mide con %s", p, perm)
+		}
+		if ScreenAllowed(p, []Permission{PermMenuConfigure}) {
+			t.Errorf("%q se mide sin su permiso", p)
+		}
+	}
+}
