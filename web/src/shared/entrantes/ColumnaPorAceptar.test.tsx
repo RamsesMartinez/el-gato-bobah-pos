@@ -37,7 +37,7 @@ const pedido = (id: number, extra: Partial<PedidoEntrante> = {}): PedidoEntrante
   source: 'platform', id, sourceName: 'Uber Eats', displayId: `F${id}`, customerName: `Cliente ${id}`, customerPhone: '',
   address: '', serviceType: 'domicilio', total: '312.00', placedAt: new Date().toISOString(),
   decideBefore: new Date(Date.now() + 8.5 * 60000).toISOString(),
-  lines: [linea('Taro grande', { quantity: '2', options: [linea('Perlas')] }), linea('Crepa de Nutella'), linea('Matcha mediano')],
+  lines: [linea('Taro grande', { quantity: '2', options: [linea('Perlas', { unitPrice: '0.00' })] }), linea('Crepa de Nutella'), linea('Matcha mediano')],
   ...extra,
 });
 

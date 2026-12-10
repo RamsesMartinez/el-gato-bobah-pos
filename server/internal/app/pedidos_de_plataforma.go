@@ -657,6 +657,8 @@ type RenglonPendiente struct {
 	ProductID    *int64             `json:"productId"`
 	Matched      bool               `json:"matched"`
 	Options      []RenglonPendiente `json:"options"`
+	// modifierOptionID es la opción del catálogo emparejada: al aceptar, descuenta el almacén.
+	modifierOptionID *int64
 }
 
 // Pendientes son los pedidos que esperan decisión, con sus renglones.
@@ -688,36 +690,47 @@ func (s *PedidosDePlataformaService) Pendientes(ctx context.Context) ([]PedidoPe
 	if err != nil {
 		return nil, fmt.Errorf("listar los renglones: %w", err)
 	}
-	// Se arma el árbol en un paso: los renglones vienen ordenados con los padres primero
-	// (`parent_line_id nulls first`), así que al llegar a una opción su padre ya está colocado.
-	porID := map[int64]*PedidoPendiente{}
+	arbol := incomingLinesTree(renglones)
 	for i := range out {
-		porID[out[i].ID] = &out[i]
-	}
-	indice := map[int64]*RenglonPendiente{}
-	for _, r := range renglones {
-		nuevo := RenglonPendiente{
-			ExternalName: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
-			ProductID: r.ProductID, Matched: r.ProductID != nil,
-			Options: []RenglonPendiente{},
+		if ls, ok := arbol[out[i].ID]; ok {
+			out[i].Lines = ls
 		}
-		if r.ParentLineID == nil {
-			p := porID[r.IncomingOrderID]
-			if p == nil {
-				continue
-			}
-			p.Lines = append(p.Lines, nuevo)
-			indice[r.ID] = &p.Lines[len(p.Lines)-1]
-			continue
-		}
-		padre := indice[*r.ParentLineID]
-		if padre == nil {
-			continue
-		}
-		padre.Options = append(padre.Options, nuevo)
-		indice[r.ID] = &padre.Options[len(padre.Options)-1]
 	}
 	return out, nil
+}
+
+// incomingLinesTree cuelga cada opción de su renglón padre, por pedido, a cualquier profundidad (la
+// opción de una opción: el azúcar del bubble tea que viene dentro de un combo).
+//
+// Se arma por valor, de las hojas hacia arriba. Guardar punteros a elementos de un slice al que se
+// le sigue haciendo append los deja apuntando al arreglo viejo cuando se realoja: así el primer
+// platillo de cada pedido perdía todas sus opciones en la tarjeta por aceptar.
+func incomingLinesTree(renglones []db.ListLinesOfIncomingOrdersRow) map[int64][]RenglonPendiente {
+	hijos := map[int64][]db.ListLinesOfIncomingOrdersRow{}
+	for _, r := range renglones {
+		if r.ParentLineID != nil {
+			hijos[*r.ParentLineID] = append(hijos[*r.ParentLineID], r)
+		}
+	}
+	var armar func(r db.ListLinesOfIncomingOrdersRow) RenglonPendiente
+	armar = func(r db.ListLinesOfIncomingOrdersRow) RenglonPendiente {
+		n := RenglonPendiente{
+			ExternalName: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
+			ProductID: r.ProductID, Matched: r.ProductID != nil, modifierOptionID: r.ModifierOptionID,
+			Options: make([]RenglonPendiente, 0, len(hijos[r.ID])),
+		}
+		for _, h := range hijos[r.ID] {
+			n.Options = append(n.Options, armar(h))
+		}
+		return n
+	}
+	out := map[int64][]RenglonPendiente{}
+	for _, r := range renglones {
+		if r.ParentLineID == nil {
+			out[r.IncomingOrderID] = append(out[r.IncomingOrderID], armar(r))
+		}
+	}
+	return out
 }
 
 func cuando(t pgtype.Timestamptz) *time.Time {
@@ -1084,57 +1097,80 @@ func (s *PedidosDePlataformaService) plataformaDeLaConexion(ctx context.Context,
 // contabilidad interna no es defendible, y sin producto el renglón no sigue el camino de los demás.
 //
 // Las opciones van en la NOTA del renglón: `order_line_modifiers` exige una opción del catálogo y
-// la de la plataforma puede no tenerla. Así cocina lee lo que el cliente pidió.
+// la de la plataforma puede no tenerla. Así cocina lee lo que el cliente pidió, con las anidadas. El árbol completo
+// sigue en `platform_incoming_order_lines`: pasarlo a `order_line_modifiers` después cuesta lo
+// mismo que hoy (principio VIII), y por eso no se hace sin un consumidor que lo pida.
 //
 // Y descuenta el almacén como el mostrador: el platillo emparejado y sus opciones emparejadas. El
 // genérico no lleva composición y no descuenta; una opción emparejada sobre él sí.
 func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph, pedido, generico, actor int64, renglones []db.ListLinesOfIncomingOrdersRow) error {
-	opciones := map[int64][]domain.PlatformLineOption{}
-	extras := map[int64][]domain.SaleOption{}
-	for _, r := range renglones {
-		if r.ParentLineID != nil {
-			opciones[*r.ParentLineID] = append(opciones[*r.ParentLineID], domain.PlatformLineOption{
-				Name: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
+	arbol := incomingLinesTree(renglones)
+	// En el orden de la consulta y no en el del mapa: el id de cada renglón es el orden en que la
+	// comanda los imprime.
+	for _, raiz := range renglones {
+		if raiz.ParentLineID != nil {
+			continue
+		}
+		platillos := arbol[raiz.IncomingOrderID]
+		delete(arbol, raiz.IncomingOrderID)
+		for _, r := range platillos {
+			producto := r.ProductID
+			if producto == nil {
+				producto = &generico
+			}
+			var nota *string
+			if n := domain.PlatformLineNotes(opcionesDeNota(r.Options)); n != "" {
+				nota = &n
+			}
+			lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{
+				OrderID:     pedido,
+				ProductID:   producto,
+				ProductName: r.ExternalName,
+				Quantity:    r.Quantity,
+				UnitPrice:   r.UnitPrice,
+				LineTotal:   r.Quantity.Mul(r.UnitPrice).Round(2),
+				Notes:       nota,
 			})
-			// ponytail: la cantidad de la opción se toma por unidad del platillo, como en el
-			// mostrador. Sin un pedido real de la plataforma con cantidad > 1 no está comprobado.
-			if r.ModifierOptionID != nil {
-				extras[*r.ParentLineID] = append(extras[*r.ParentLineID], domain.SaleOption{
-					OptionID: *r.ModifierOptionID, Qty: r.Quantity,
-				})
+			if err != nil {
+				return err
+			}
+			venta := domain.SaleLine{ProductID: *producto, Qty: r.Quantity, Options: extrasEmparejados(r.Options, decimal.NewFromInt(1))}
+			if err := descontarRenglon(ctx, q, graph, pedido, lineID, actor, venta); err != nil {
+				return err
 			}
 		}
 	}
-	for _, r := range renglones {
-		if r.ParentLineID != nil {
-			continue
-		}
-		producto := r.ProductID
-		if producto == nil {
-			producto = &generico
-		}
-		var nota *string
-		if n := domain.PlatformLineNotes(opciones[r.ID]); n != "" {
-			nota = &n
-		}
-		lineID, err := q.CreateOrderLine(ctx, db.CreateOrderLineParams{
-			OrderID:     pedido,
-			ProductID:   producto,
-			ProductName: r.ExternalName,
-			Quantity:    r.Quantity,
-			UnitPrice:   r.UnitPrice,
-			LineTotal:   r.Quantity.Mul(r.UnitPrice).Round(2),
-			Notes:       nota,
-		})
-		if err != nil {
-			return err
-		}
-		venta := domain.SaleLine{ProductID: *producto, Qty: r.Quantity, Options: extras[r.ID]}
-		if err := descontarRenglon(ctx, q, graph, pedido, lineID, actor, venta); err != nil {
-			return err
-		}
-	}
 	return nil
+}
+
+// opcionesDeNota pasa las opciones del árbol, con las anidadas, a lo que escribe la nota.
+func opcionesDeNota(opts []RenglonPendiente) []domain.PlatformLineOption {
+	out := make([]domain.PlatformLineOption, 0, len(opts))
+	for _, o := range opts {
+		out = append(out, domain.PlatformLineOption{
+			Name: o.ExternalName, Quantity: o.Quantity, UnitPrice: o.UnitPrice,
+			Options: opcionesDeNota(o.Options),
+		})
+	}
+	return out
+}
+
+// extrasEmparejados junta las opciones emparejadas con el catálogo, a cualquier profundidad, como
+// extras por unidad del platillo. La anidada se multiplica por la cantidad de su opción padre:
+// dos bubble teas chicos con perla son dos perlas por platillo.
+//
+// ponytail: la cantidad de la opción se toma por unidad del platillo, como en el mostrador. Sin un
+// pedido real de la plataforma con cantidad > 1 no está comprobado.
+func extrasEmparejados(opts []RenglonPendiente, factor decimal.Decimal) []domain.SaleOption {
+	var out []domain.SaleOption
+	for _, o := range opts {
+		qty := o.Quantity.Mul(factor)
+		if o.modifierOptionID != nil {
+			out = append(out, domain.SaleOption{OptionID: *o.modifierOptionID, Qty: qty})
+		}
+		out = append(out, extrasEmparejados(o.Options, qty)...)
+	}
+	return out
 }
 
 func ptrUUID(u uuid.UUID) *uuid.UUID { return &u }

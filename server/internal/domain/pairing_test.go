@@ -153,3 +153,19 @@ func TestPlatformLineNotesListsWhatThePlatformSent(t *testing.T) {
 		t.Fatalf("sin opciones no hay nota")
 	}
 }
+
+// La opción de una opción (el 25% de azúcar del bubble tea que viene con las alitas) se perdía en
+// la nota: cocina preparaba el bubble tea sin saber cuánta azúcar llevaba.
+func TestPlatformLineNotesKeepsTheOptionOfAnOption(t *testing.T) {
+	got := PlatformLineNotes([]PlatformLineOption{
+		{Name: "Búfalo", Quantity: price("2"), UnitPrice: price("0")},
+		{Name: "BBQ", Quantity: price("1"), UnitPrice: price("0")},
+		{Name: "Bubble tea chico", Quantity: price("1"), UnitPrice: price("20"), Options: []PlatformLineOption{
+			{Name: "25%", Quantity: price("1"), UnitPrice: price("0")},
+		}},
+	})
+	want := "2× Búfalo · BBQ · Bubble tea chico (25%) (+$20.00)"
+	if got != want {
+		t.Fatalf("la opción anidada debe llegar a cocina:\n quería %q\n fue    %q", want, got)
+	}
+}

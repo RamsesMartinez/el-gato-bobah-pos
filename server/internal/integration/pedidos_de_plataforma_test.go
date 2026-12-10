@@ -1176,3 +1176,105 @@ func TestUnPedidoRecibidoAvisaASuEmpresa(t *testing.T) {
 		t.Fatalf("sonaron %d eventos de más: reintento, aviso repetido del pedido u otro tipo", n)
 	}
 }
+
+// detalleConOpcionesAnidadas tiene la forma del primer pedido real de la plataforma de punta a
+// punta: un platillo con dos opciones y otro con una opción repetida y otra que trae su propia
+// opción. El precio del platillo YA incluye sus opciones (100 = 75 + 25 de «Grande").
+const detalleConOpcionesAnidadas = `{
+  "id":"ped-anidado","display_id":"N3S7","placed_at":"2026-12-10T18:04:00Z","type":"DELIVERY",
+  "eater":{"first_name":"Ana"},
+  "payment":{"charges":{"total":{"amount":24900}}},
+  "cart":{"items":[
+    {"id":"taro","title":"Bubble tea Taro","quantity":1,"price":{"unit_price":{"amount":10000}},
+     "selected_modifier_groups":[
+       {"selected_items":[{"id":"grande","title":"Grande","quantity":1,"price":{"unit_price":{"amount":2500}}}]},
+       {"selected_items":[{"id":"az50","title":"50%","quantity":1,"price":{"unit_price":{"amount":0}}}]}]},
+    {"id":"alitas","title":"Alitas 6 pzas","quantity":1,"price":{"unit_price":{"amount":14900}},
+     "selected_modifier_groups":[
+       {"selected_items":[
+         {"id":"bufalo","title":"Búfalo","quantity":2,"price":{"unit_price":{"amount":0}}},
+         {"id":"bbq","title":"BBQ","quantity":1,"price":{"unit_price":{"amount":0}}}]},
+       {"selected_items":[
+         {"id":"chico","title":"Bubble tea chico","quantity":1,"price":{"unit_price":{"amount":2000}},
+          "selected_modifier_groups":[
+            {"selected_items":[{"id":"az25","title":"25%","quantity":1,"price":{"unit_price":{"amount":0}}}]}]}]}]}]}}`
+
+// LAS OPCIONES DE UN PEDIDO DE PLATAFORMA LLEGAN COMPLETAS A LA TARJETA Y A COCINA.
+//
+// El primer pedido real destapó dos huecos: la tarjeta por aceptar mostraba el primer platillo sin
+// ninguna opción, y al aceptar la nota del renglón (lo que pintan «En preparación» y la comanda)
+// perdía la opción de una opción. El total no cambia: el precio del platillo ya incluye las suyas.
+func TestPlatformOrderOptionsReachTheCardAndTheKitchenComplete(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	const llave = "llave-para-opciones-anidadas"
+	empresa := makeCompany(t, st, "empresa-anidadas")
+	usuario := makeUserIn(t, st, empresa, "cajera-anidadas", "cajero")
+	tiendaConLlave(t, st, empresa, "tienda-anidadas", llave)
+	clientes := fixedClients{deciders: map[string]app.DecisorDePedidos{"Uber Eats": &decisorFalso{detalle: []byte(detalleConOpcionesAnidadas)}}}
+	// El aviso entra como en los demás tests; lo que ve y acepta la tableta va como la API, bajo RLS.
+	webhook := app.NewPedidosDePlataformaService(st, clientes, signingKeyCipher, "sandbox", clock)
+	appSt := appRoleStore(t)
+	svc := app.NewPedidosDePlataformaService(appSt, clientes, signingKeyCipher, "sandbox", clock)
+
+	cuerpo := avisoDePedido("evt-anidadas", "tienda-anidadas")
+	if _, err := webhook.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{
+		Crudo: cuerpo, Firma: domain.FirmarParaPrueba(cuerpo, llave), Ambiente: "sandbox",
+	}); err != nil {
+		t.Fatalf("recibir: %v", err)
+	}
+
+	ctxT, soltar, err := appSt.AcquireTenant(ctx, empresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer soltar()
+
+	pendientes, err := svc.Pendientes(ctxT)
+	if err != nil || len(pendientes) != 1 {
+		t.Fatalf("pendientes = %d, err = %v", len(pendientes), err)
+	}
+	lineas := pendientes[0].Lines
+	if len(lineas) != 2 {
+		t.Fatalf("el pedido trae 2 platillos y la tarjeta tiene %d", len(lineas))
+	}
+	if len(lineas[0].Options) != 2 {
+		t.Fatalf("la tarjeta por aceptar muestra el Taro con %d opciones; el cliente eligió Grande y 50%%", len(lineas[0].Options))
+	}
+	if o := lineas[1].Options; len(o) != 3 || len(o[2].Options) != 1 || o[2].Options[0].ExternalName != "25%" {
+		t.Fatalf("la tarjeta por aceptar perdió la opción anidada de las alitas: %+v", o)
+	}
+
+	vista, err := svc.Aceptar(ctxT, pendientes[0].ID, usuario)
+	if err != nil {
+		t.Fatalf("aceptar: %v", err)
+	}
+	var total string
+	if err := st.Pool.QueryRow(ctx, `select total::text from orders where id = $1`, vista.ID).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != "249.00" {
+		t.Fatalf("total = %s: la plataforma cobró 249.00 y el precio del platillo ya incluye sus opciones", total)
+	}
+	rows, err := st.Pool.Query(ctx, `select product_name, coalesce(notes, '') from order_lines where order_id = $1 order by id`, vista.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notas := map[string]string{}
+	for rows.Next() {
+		var nombre, nota string
+		if err := rows.Scan(&nombre, &nota); err != nil {
+			t.Fatal(err)
+		}
+		notas[nombre] = nota
+	}
+	rows.Close()
+	if got, want := notas["Bubble tea Taro"], "Grande (+$25.00) · 50%"; got != want {
+		t.Fatalf("la comanda del Taro dice %q, quería %q", got, want)
+	}
+	if got, want := notas["Alitas 6 pzas"], "2× Búfalo · BBQ · Bubble tea chico (25%) (+$20.00)"; got != want {
+		t.Fatalf("la comanda de las alitas dice %q, quería %q: cocina no sabe cuánta azúcar lleva el bubble tea", got, want)
+	}
+}
