@@ -17,12 +17,14 @@ import (
 // aceptado o no (spec 106). El handler lo arma con la lista permitida de encabezados; la firma no
 // viaja aquí, solo si venía.
 type WebhookDelivery struct {
-	Platform           string
-	EventType          string
-	StoreID            string
-	CompanyID          int64
-	ConnectionID       int64
-	KnownStore         bool
+	Platform     string
+	EventType    string
+	StoreID      string
+	CompanyID    int64
+	ConnectionID int64
+	KnownStore   bool
+	// Authenticated: la firma validó. Lo pone quien procesó el aviso; de él dependen los topes.
+	Authenticated      bool
 	Outcome            domain.WebhookOutcome
 	Reason             domain.WebhookReason // vacío si se aceptó
 	FailureKind        string
@@ -56,7 +58,7 @@ func (s *WebhookAuditService) Record(ctx context.Context, d WebhookDelivery) {
 	if dropped := s.budget.takeDropped(); len(dropped) > 0 {
 		slog.WarnContext(ctx, "webhook_audit_dropped", "counts", dropped)
 	}
-	decision := s.budget.admit(d.Platform, d.Reason, d.KnownStore, d.StoreID, len(d.Body))
+	decision := s.budget.admit(d.Platform, d.Reason, d.Authenticated, d.KnownStore, d.StoreID, len(d.Body))
 	if !decision.write {
 		return
 	}
@@ -98,7 +100,7 @@ func deliveryParams(d WebhookDelivery, keepBody bool) db.InsertWebhookDeliveryPa
 		read = read[:domain.MaxAuthenticatedBody]
 	}
 	limit := domain.MaxUnauthenticatedBody
-	if d.Reason == "" || d.Reason.Authenticated() {
+	if d.Authenticated {
 		limit = domain.MaxAuthenticatedBody
 	}
 	var body []byte

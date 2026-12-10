@@ -64,13 +64,7 @@ func TestCleanText(t *testing.T) {
 	}
 }
 
-func TestWebhookReasonAuthenticated(t *testing.T) {
-	for _, r := range AllWebhookReasons() {
-		want := r == ReasonWrongEnvironment || r == ReasonProcessing
-		if got := r.Authenticated(); got != want {
-			t.Errorf("%s.Authenticated() = %v, se esperaba %v: lo no autenticado lo fabrica cualquiera y va con topes", r, got, want)
-		}
-	}
+func TestWebhookOutcomesAndReasonsAreStable(t *testing.T) {
 	if len(AllWebhookReasons()) != 6 || len(AllWebhookOutcomes()) != 4 {
 		t.Fatalf("cambió la lista de razones o resultados: actualiza el check de la migración y sus pruebas")
 	}
@@ -171,5 +165,18 @@ func TestWebhookDeliveryFilterWindowUsesTheBusinessDay(t *testing.T) {
 	from, to := f.Window(loc)
 	if from.In(loc).Format("2006-01-02 15:04") != "2026-12-09 00:00" || to.Sub(from) != 24*time.Hour {
 		t.Fatalf("ventana = %v → %v", from.In(loc), to.In(loc))
+	}
+}
+
+func TestValidExternalStoreID(t *testing.T) {
+	for _, ok := range []string{"tienda-1", "a1f3c9e0-77b2-4c1e-9d0a-1b2c3d4e5f60", "88213"} {
+		if !ValidExternalStoreID(ok) {
+			t.Errorf("%q debería ser válido", ok)
+		}
+	}
+	for _, bad := range []string{"", "a\x00b", "a\xffb", "a\nb", "a\u202Eb", strings.Repeat("x", 129)} {
+		if ValidExternalStoreID(bad) {
+			t.Errorf("%q no debería ser válido: llegaría a Postgres y el error saldría como «no se pudo procesar»", bad)
+		}
 	}
 }

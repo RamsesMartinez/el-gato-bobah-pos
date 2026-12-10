@@ -260,14 +260,14 @@ func TestPublicMenuCacheControl(t *testing.T) {
 // UN /64 DE IPv6 ES UN SOLO CLIENTE PARA EL LIMITADOR (spec 106). Con la dirección completa, quien
 // tiene un /64 —lo normal en IPv6— rota de dirección en cada petición y nunca llega al límite: en la
 // puerta pública de las plataformas, eso era escribir sin tope en el registro de avisos.
-func TestRateKeyIPGroupsIPv6By64(t *testing.T) {
+func TestRateLimitKeyGroupsIPv6By64(t *testing.T) {
 	key := func(remote, xff string, proxy bool) string {
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
 		r.RemoteAddr = remote
 		if xff != "" {
 			r.Header.Set("X-Forwarded-For", xff)
 		}
-		return rateKeyIP(r, proxy)
+		return rateLimitKey(r, proxy)
 	}
 	a := key("[2001:db8:1:2::1]:443", "", false)
 	b := key("[2001:db8:1:2:ffff:ffff:ffff:ffff]:443", "", false)

@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -33,11 +35,14 @@ const uberEatsPlatformName = "Uber Eats"
 // incorrecta y para una tienda que no es de nadie nuestro. Distinguirlos le diría a quien prueba a
 // ciegas cuándo va acertando el identificador de una tienda real — y esos identificadores son lo
 // único que hace falta saber para intentarlo.
-func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
+func (h *Handlers) WebhookDePlataforma(rw http.ResponseWriter, r *http.Request) {
+	// La respuesta se arma completa en memoria y sale con Content-Length ANTES de registrar el aviso:
+	// así la plataforma la termina de leer sin esperar a la base (ver afterWebhook).
+	w := &webhookResponse{ResponseWriter: rw}
 	plataforma := plataformaDeRuta(chi.URLParam(r, "plataforma"))
 	if plataforma == "" {
 		// No es un aviso de ninguna plataforma nuestra: no se registra.
-		Error(w, domain.ErrNotFound)
+		Error(rw, domain.ErrNotFound)
 		return
 	}
 	d := app.WebhookDelivery{
@@ -60,7 +65,7 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 
 	// El techo va ANTES de leer, no después: leer entero para luego medir es justo lo que se quiere
 	// evitar. MaxBytesReader corta el cuerpo y hace que el Read devuelva error.
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytesDeAviso)
+	r.Body = http.MaxBytesReader(rw, r.Body, maxBytesDeAviso)
 	crudo, err := io.ReadAll(r.Body)
 	d.Body = crudo
 	if err != nil {
@@ -87,7 +92,7 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 		Crudo: crudo, Firma: firma, Ambiente: d.EnvironmentHeader,
 	})
 	d.CompanyID, d.ConnectionID, d.EventType, d.StoreID = recibido.Empresa, recibido.Conexion, recibido.EventType, recibido.StoreID
-	d.KnownStore, d.EnvironmentUnknown = recibido.KnownStore, recibido.EnvironmentUnknown
+	d.KnownStore, d.EnvironmentUnknown, d.Authenticated = recibido.KnownStore, recibido.EnvironmentUnknown, recibido.Authenticated
 
 	switch {
 	case err == nil:
@@ -140,10 +145,12 @@ func (h *Handlers) WebhookDePlataforma(w http.ResponseWriter, r *http.Request) {
 	h.afterWebhook(w, r, d)
 }
 
-// afterWebhook registra el aviso DESPUÉS de responder (spec 106), y avisa por correo lo que lo amerita: con la base lenta, la plataforma
-// no espera —DiDi corta a los 6 s—. Sin cancelarse si la plataforma cuelga, pero con plazo.
-func (h *Handlers) afterWebhook(w http.ResponseWriter, r *http.Request, d app.WebhookDelivery) {
-	_ = http.NewResponseController(w).Flush()
+// afterWebhook manda la respuesta completa (spec 106) y DESPUÉS registra el aviso y avisa por correo
+// lo que lo amerita: con la base lenta, la plataforma ya terminó de leer —DiDi corta a los 6 s—. El
+// registro no se cancela si la plataforma cuelga, pero tiene plazo.
+func (h *Handlers) afterWebhook(w *webhookResponse, r *http.Request, d app.WebhookDelivery) {
+	w.send()
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), webhookAuditTimeout)
 	defer cancel()
 	h.webhookAudit.Record(ctx, d)
@@ -158,6 +165,36 @@ func (h *Handlers) afterWebhook(w http.ResponseWriter, r *http.Request, d app.We
 
 // webhookAuditTimeout acota cuánto puede tardar el registro de un aviso ya respondido.
 const webhookAuditTimeout = 2 * time.Second
+
+// webhookResponse guarda la respuesta del aviso para mandarla de una vez con Content-Length. Sin
+// él, la respuesta va en trozos y su final llega cuando el handler termina, o sea después del registro.
+type webhookResponse struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (b *webhookResponse) WriteHeader(code int) {
+	if b.status == 0 {
+		b.status = code
+	}
+}
+
+func (b *webhookResponse) Write(p []byte) (int, error) {
+	if b.status == 0 {
+		b.status = http.StatusOK
+	}
+	return b.body.Write(p)
+}
+
+func (b *webhookResponse) send() {
+	if b.status == 0 {
+		b.status = http.StatusOK
+	}
+	b.ResponseWriter.Header().Set("Content-Length", strconv.Itoa(b.body.Len()))
+	b.ResponseWriter.WriteHeader(b.status)
+	_, _ = b.ResponseWriter.Write(b.body.Bytes())
+}
 
 // plataformaDeRuta traduce el segmento de la URL al nombre de la plataforma, contra una lista
 // cerrada. No se interpola lo que venga: el valor viaja a una consulta y a los mensajes de error, y
@@ -184,7 +221,7 @@ func (h *Handlers) didiWebhook(w http.ResponseWriter, r *http.Request, raw []byt
 		Raw: raw, Signature: r.Header.Get("didi-header-sign"), ContentType: r.Header.Get("Content-Type"),
 	})
 	d.CompanyID, d.ConnectionID, d.EventType, d.StoreID = received.CompanyID, received.ConnectionID, received.EventType, received.StoreID
-	d.KnownStore = received.KnownStore
+	d.KnownStore, d.Authenticated = received.KnownStore, received.Authenticated
 	switch {
 	case err == nil:
 		d.Outcome, d.StatusCode = domain.OutcomeAccepted, http.StatusOK

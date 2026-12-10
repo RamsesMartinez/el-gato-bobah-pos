@@ -16,8 +16,11 @@ const (
 	anonRowsPerDay      = 5000
 	anonBodyBytesPerDay = 20 << 20
 	// storeRowsPerMinute: una tienda conectada aquí tiene presupuesto propio. Son pocas y reales, y
-	// la falla más probable de un aviso legítimo es su llave rotada.
-	storeRowsPerMinute = 20
+	// la falla más probable de un aviso legítimo es su llave rotada. Su identificador es público
+	// (sale en la URL de la tienda), así que también lleva techo diario, por tienda y de bytes.
+	storeRowsPerMinute   = 20
+	storeRowsPerDay      = 1000
+	knownBodyBytesPerDay = 20 << 20
 )
 
 // webhookBudget decide qué se guarda de lo no autenticado.
@@ -34,7 +37,9 @@ type webhookBudget struct {
 	anonBodies    int
 	anonRowsDay   int
 	anonBytesDay  int
+	knownBytesDay int
 	storeRows     map[string]int
+	storeRowsDay  map[string]int
 	dropped       map[string]int64 // del minuto en curso
 	droppedToTell map[string]int64 // de los minutos cerrados, hasta que alguien los reporte
 }
@@ -46,12 +51,14 @@ func newWebhookBudget(now func() time.Time) *webhookBudget {
 	if now == nil {
 		now = time.Now
 	}
-	return &webhookBudget{now: now, storeRows: map[string]int{}, dropped: map[string]int64{}, droppedToTell: map[string]int64{}}
+	return &webhookBudget{now: now, storeRows: map[string]int{}, storeRowsDay: map[string]int{}, dropped: map[string]int64{}, droppedToTell: map[string]int64{}}
 }
 
-// admit decides whether to record a notice. `reason` vacío es un aviso aceptado o repetido.
-func (b *webhookBudget) admit(platform string, reason domain.WebhookReason, knownStore bool, storeID string, bodyLen int) budgetDecision {
-	if reason == "" || reason.Authenticated() {
+// admit decides whether to record a notice. `authenticated` es un HECHO del servicio (la firma
+// validó), no algo que se deduzca de la razón: un fallo de la base antes de la firma también sale
+// como «no se pudo procesar», y no es auténtico.
+func (b *webhookBudget) admit(platform string, reason domain.WebhookReason, authenticated, knownStore bool, storeID string, bodyLen int) budgetDecision {
+	if authenticated {
 		return budgetDecision{write: true, keepBody: true}
 	}
 	b.mu.Lock()
@@ -60,12 +67,17 @@ func (b *webhookBudget) admit(platform string, reason domain.WebhookReason, know
 
 	keepBody := reason != domain.ReasonPlatformDisabled
 	if knownStore {
-		if b.storeRows[storeID] >= storeRowsPerMinute {
+		if b.storeRows[storeID] >= storeRowsPerMinute || b.storeRowsDay[storeID] >= storeRowsPerDay {
 			b.dropped[platform+"/"+string(reason)]++
 			return budgetDecision{}
 		}
 		b.storeRows[storeID]++
-		return budgetDecision{write: true, keepBody: keepBody}
+		b.storeRowsDay[storeID]++
+		if keepBody && b.knownBytesDay+bodyLen <= knownBodyBytesPerDay {
+			b.knownBytesDay += bodyLen
+			return budgetDecision{write: true, keepBody: true}
+		}
+		return budgetDecision{write: true}
 	}
 	if b.anonRows >= anonRowsPerMinute || b.anonRowsDay >= anonRowsPerDay {
 		b.dropped[platform+"/"+string(reason)]++
@@ -96,7 +108,8 @@ func (b *webhookBudget) roll() {
 	y, m, d := now.Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 	if !day.Equal(b.day) {
-		b.day, b.anonRowsDay, b.anonBytesDay = day, 0, 0
+		b.day, b.anonRowsDay, b.anonBytesDay, b.knownBytesDay = day, 0, 0, 0
+		b.storeRowsDay = map[string]int{}
 	}
 }
 

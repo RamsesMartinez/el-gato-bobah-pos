@@ -5,7 +5,9 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -154,6 +156,19 @@ func TestEveryWebhookIsRecorded(t *testing.T) {
 		}
 	})
 
+	t.Run("un aviso auténtico grande se guarda completo", func(t *testing.T) {
+		var m map[string]any
+		_ = json.Unmarshal(avisoDePedido("evt-reg-grande", "tienda-registro"), &m)
+		m["relleno"] = strings.Repeat("r", 20<<10)
+		cuerpo, _ := json.Marshal(m)
+		if w := uber(sandbox, cuerpo, domain.FirmarParaPrueba(cuerpo, llave), ""); w.Code != http.StatusOK {
+			t.Fatalf("code = %d", w.Code)
+		}
+		if r := lastDelivery(t, owner); !bytes.Equal(r.body, cuerpo) || r.truncated {
+			t.Fatalf("el cuerpo auténtico de %d bytes se guardó con %d (recortado=%v)", len(cuerpo), len(r.body), r.truncated)
+		}
+	})
+
 	t.Run("repetido", func(t *testing.T) {
 		cuerpo := avisoDePedido("evt-reg-1", "tienda-registro")
 		uber(sandbox, cuerpo, domain.FirmarParaPrueba(cuerpo, llave), "sandbox")
@@ -242,10 +257,19 @@ func TestEveryWebhookIsRecorded(t *testing.T) {
 		}
 	})
 
-	t.Run("un NUL en la tienda no impide el renglón", func(t *testing.T) {
-		uber(sandbox, []byte(`{"event_id":"x","meta":{"user_id":"a\u0000b"}}`), "00", "")
-		if r := lastDelivery(t, owner); r.storeID == nil || strings.ContainsRune(*r.storeID, 0) {
-			t.Fatalf("el aviso con NUL no dejó renglón limpio: %+v", r)
+	// UN NUL EN LA TIENDA NO ES UN «FALLO AL PROCESAR» (revisión de código de la 106): Postgres
+	// rechazaba el parámetro, el aviso salía como 502 «processing», contaba como auténtico y se
+	// guardaba con 64 KB de cuerpo y sin tope. Es un cuerpo inválido, y no autenticado.
+	t.Run("un NUL en la tienda es un cuerpo inválido, con tope", func(t *testing.T) {
+		cuerpo := append([]byte(`{"event_id":"x","meta":{"user_id":"a\u0000b"},"pad":"`), bytes.Repeat([]byte("A"), 60<<10)...)
+		cuerpo = append(cuerpo, '"', '}')
+		if w := uber(sandbox, cuerpo, "00", ""); w.Code != http.StatusBadRequest {
+			t.Fatalf("code = %d, se esperaba 400", w.Code)
+		}
+		r := lastDelivery(t, owner)
+		if r.reason == nil || *r.reason != "invalid" || len(r.body) > domain.MaxUnauthenticatedBody ||
+			r.storeID == nil || strings.ContainsRune(*r.storeID, 0) {
+			t.Fatalf("aviso con NUL: reason=%v body=%d tienda=%v", r.reason, len(r.body), r.storeID)
 		}
 	})
 
@@ -313,12 +337,15 @@ func TestTheWebhookAnswerDoesNotWaitForTheAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	headers := time.Since(start)
+	// La respuesta COMPLETA, no solo los encabezados: la plataforma da el aviso por contestado
+	// cuando termina de leer el cuerpo.
+	_, _ = io.ReadAll(resp.Body)
+	completa := time.Since(start)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("code = %d", resp.StatusCode)
 	}
-	if headers > time.Second {
-		t.Fatalf("la respuesta tardó %v: esperó a la inserción del registro", headers)
+	if completa > time.Second {
+		t.Fatalf("la respuesta completa tardó %v: esperó a la inserción del registro", completa)
 	}
 }

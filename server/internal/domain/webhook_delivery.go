@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // EnvDecision es lo que se hace con un aviso YA AUTENTICADO según el ambiente que declara.
@@ -74,18 +75,27 @@ func AllWebhookReasons() []WebhookReason {
 		ReasonTooLarge, ReasonPlatformDisabled, ReasonProcessing}
 }
 
-// Authenticated reports whether a notice with this reason passed signature verification. Lo que
-// no la pasó lo fabrica cualquiera desde una puerta pública: se guarda con topes y no manda correo.
-func (r WebhookReason) Authenticated() bool {
-	return r == ReasonWrongEnvironment || r == ReasonProcessing
-}
-
 const (
 	// MaxAuthenticatedBody es el tope del handler: lo auténtico se guarda completo.
 	MaxAuthenticatedBody = 64 << 10
 	// MaxUnauthenticatedBody: de lo que cualquiera fabrica basta la cabeza para ver el formato.
 	MaxUnauthenticatedBody = 8 << 10
 )
+
+// ValidExternalStoreID reports whether a store id from a notice can be looked up: UTF-8 válido,
+// 1 a 128 caracteres, sin \0 ni caracteres de control o de formato. Sin esto, un \0 llegaba a
+// Postgres, el error salía como «no se pudo procesar» y el aviso se guardaba como si fuera auténtico.
+func ValidExternalStoreID(s string) bool {
+	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
+}
 
 // CleanText leaves s as valid UTF-8 without NUL, control or format characters, cut to max runes.
 //

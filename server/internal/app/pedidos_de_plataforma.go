@@ -234,6 +234,8 @@ type AvisoRecibido struct {
 	StoreID   string
 	// KnownStore: el sobre nombra una tienda conectada aquí (hubo candidata activa), autentique o no.
 	KnownStore bool
+	// Authenticated: la firma validó con la llave de una tienda de esta base.
+	Authenticated bool
 	// EnvironmentUnknown: se procesó con un X-Environment que no es el de este sistema.
 	EnvironmentUnknown bool
 	// Duplicate: ya se había procesado; se confirma sin volver a hacer nada.
@@ -263,8 +265,8 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 		return AvisoRecibido{}, fmt.Errorf("%w: el cuerpo no es JSON", domain.ErrValidation)
 	}
 	r := AvisoRecibido{EventType: sobre.EventType, StoreID: sobre.Meta.StoreID}
-	if sobre.EventID == "" || sobre.Meta.StoreID == "" {
-		return r, fmt.Errorf("%w: el aviso no trae identificador ni tienda", domain.ErrValidation)
+	if sobre.EventID == "" || !domain.ValidExternalStoreID(sobre.Meta.StoreID) {
+		return r, fmt.Errorf("%w: el aviso no trae identificador ni tienda válida", domain.ErrValidation)
 	}
 
 	conexion, empresa, known, err := s.resolverTienda(ctx, plataforma, sobre.Meta.StoreID, func(l domain.LlavesDeFirma) bool {
@@ -274,7 +276,7 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 	if err != nil {
 		return r, err
 	}
-	r.Empresa, r.Conexion = empresa, conexion
+	r.Empresa, r.Conexion, r.Authenticated = empresa, conexion, true
 
 	// Antes de guardar nada: un aviso de sandbox no deja ni el evento en producción.
 	switch domain.ClassifyEnvironment(s.ambiente, in.Ambiente) {

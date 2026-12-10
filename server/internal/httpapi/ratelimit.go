@@ -208,14 +208,20 @@ func rateKeyIP(r *http.Request, behindProxy bool) string {
 				last = after
 			}
 			if ip := strings.TrimSpace(last); ip != "" {
-				return ipBucket(ip)
+				return ip
 			}
 		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return ipBucket(host)
+		return host
 	}
 	return r.RemoteAddr
+}
+
+// rateLimitKey is the per-IP throttle key: rateKeyIP grouped by ipBucket. Va aparte de rateKeyIP
+// porque la bitácora guarda la IP completa como evidencia, y "2001:db8::/64" no es una IP.
+func rateLimitKey(r *http.Request, behindProxy bool) string {
+	return ipBucket(rateKeyIP(r, behindProxy))
 }
 
 // ipBucket groups an IPv6 address by its /64: quien tiene un /64 —lo normal en IPv6— podría rotar
@@ -273,7 +279,7 @@ func publicMenuKey(r *http.Request, behindProxy bool, edgeKey string) string {
 			return ip.String()
 		}
 	}
-	return rateKeyIP(r, behindProxy)
+	return rateLimitKey(r, behindProxy)
 }
 
 // rateLimitPublicMenu es rateLimit con la llave del menú público.
@@ -296,7 +302,7 @@ func rateLimit(rl *rateLimiter, behindProxy bool) func(http.Handler) http.Handle
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
-			ip := rateKeyIP(r, behindProxy)
+			ip := rateLimitKey(r, behindProxy)
 			if rl.blocked(ctx, ip) {
 				tooManyRequests(w, rl.retryAfter(ctx, ip))
 				return

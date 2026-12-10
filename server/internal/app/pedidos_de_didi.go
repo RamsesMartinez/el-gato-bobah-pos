@@ -42,12 +42,13 @@ type DiDiWebhookResult struct {
 	CancelledOrderID int64
 
 	// Para el registro de avisos (spec 106); vienen llenos también cuando hay error.
-	ConnectionID int64
-	EventType    string
-	StoreID      string
-	KnownStore   bool
-	Duplicate    bool
-	FailureKind  string
+	ConnectionID  int64
+	EventType     string
+	StoreID       string
+	KnownStore    bool
+	Authenticated bool
+	Duplicate     bool
+	FailureKind   string
 }
 
 // WithOrderCanceller conecta la cancelación de pedidos del POS (OrdersService.CancelarConDevolucion).
@@ -64,6 +65,9 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 		return DiDiWebhookResult{}, err
 	}
 	out := DiDiWebhookResult{EventType: notice.Type, StoreID: notice.AppShopID}
+	if !domain.ValidExternalStoreID(notice.AppShopID) {
+		return out, fmt.Errorf("%w: el aviso no trae una tienda válida", domain.ErrValidation)
+	}
 	connID, company, known, err := s.resolverTienda(ctx, domain.DiDiPlatformName, notice.AppShopID, func(l domain.LlavesDeFirma) bool {
 		return l.VerifyDiDi(in.Raw, in.Signature)
 	})
@@ -90,7 +94,7 @@ func (s *PedidosDePlataformaService) ReceiveDiDiWebhook(ctx context.Context, in 
 		return out, domain.ErrFirmaInvalida
 	}
 	// La empresa se anota hasta aquí: un aviso con la app de otra empresa no es de ésta.
-	out.CompanyID, out.ConnectionID = company, connID
+	out.CompanyID, out.ConnectionID, out.Authenticated = company, connID, true
 
 	eventID, duplicate, err := s.recordWebhookEvent(ctx, notice.EventKey(), notice.Type, connID, in.Raw)
 	if err != nil {
