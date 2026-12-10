@@ -155,7 +155,7 @@ Resultado: pasa sin excepciones.
 | Cobro sin turno cuenta una vez | `business_date` del día, turno nulo | `TestUnCobroSinCajaSeCuentaUnaSolaVez` (Ventas por método y ningún corte) |
 | Cobro con tarjeta sin turno | Terminal de la principal de la sucursal | integración |
 | Apagar con cobro en curso | Cobro toma ajustes `for share` | integración: apagar espera al cobro |
-| Apagar y abrir: lo cobrado no entra | `not exists` pagos en el reclamo | `TestApagarElAjusteNoMeteAlTurnoLoYaCobrado` |
+| Apagar y abrir: lo hecho sin caja no entra | Marca `without_register` en los reclamos y en los nombres | `TestApagarElAjusteNoMeteAlTurnoLoYaCobrado` (pedidos, pagos de plataforma y devoluciones) |
 | Apagar y abrir: lo no cobrado entra | Regla de la 108 | mismo test |
 | Devolución en efectivo sin turno | Sin movimiento de caja con ajuste; error sin él | integración, ambos lados |
 | Devolver pago sin turno | Mismo día y ajuste encendido; ayer no | unitario `PaymentVoidableWithoutShift` + integración |
@@ -225,6 +225,7 @@ server/
 ├── internal/app/orders.go            # Charge, usedFolioNames, entregados
 ├── internal/app/devolucion.go        # recordRefundParts, VoidPayment
 ├── internal/app/expenses.go          # paymentRegisterState, SetPaymentInCount
+├── internal/app/charge_correction.go, move_lines.go, drafts.go, pedidos_de_plataforma.go
 ├── internal/app/backoffice.go        # CashRegisters
 ├── internal/httpapi/handlers_cash.go, router.go, respond.go
 └── internal/integration/cobrar_sin_caja_test.go

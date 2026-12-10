@@ -139,6 +139,9 @@ ajuste; abrir caja. El pedido sin cobrar entra al turno; el cobrado no entra al 
 - **Nombres de los pedidos**: sin turno, no se repiten dentro del mismo día.
 - **Resumen diario por correo**: sale al cerrar caja; con el ajuste encendido no hay cierre y no sale.
 - **Varias sucursales**: el ajuste es de la empresa y aplica a todas.
+- **Pedido a medio cobrar al apagar**: parte se cobró sin caja y el resto se cobra ya con caja. El
+  resto entra al corte (ese dinero sí está en el cajón); la venta se queda fuera de las ventas del
+  turno, porque parte de su dinero nunca estuvo ahí. En Ventas por día aparece completa, una vez.
 
 ## Requirements *(mandatory)*
 
@@ -164,8 +167,9 @@ ajuste; abrir caja. El pedido sin cobrar entra al turno; el cobrado no entra al 
 - **FR-010**: Con el ajuste encendido, un pago de gasto en efectivo DEBE registrarse con su caja de
   origen, fuera de todo corte, sin preguntar si se incluye en el arqueo y sin quedar pendiente.
 - **FR-011**: Apagar el ajuste DEBE permitirse siempre. Desde ese momento cobrar vuelve a exigir caja.
-- **FR-012**: Al abrir caja, la apertura NO DEBE pasar al turno un pedido de mostrador que ya tiene un
-  cobro; los que no tienen ninguno entran como en la spec 108.
+- **FR-012**: Lo hecho mientras el ajuste estuvo encendido (pedidos tomados o cobrados sin caja y
+  devoluciones sin caja) NO DEBE entrar nunca a un turno: ni al abrir caja ni al cobrar después; lo
+  tomado sin turno antes de encender el ajuste y sin cobrar entra como en la spec 108.
 - **FR-013**: Los pedidos tomados sin turno con el ajuste encendido DEBEN recibir nombres que no se
   repitan dentro del mismo día de negocio y sucursal.
 - **FR-014**: Con el ajuste encendido, la lista de entregados DEBE limpiarse a medianoche aunque el
