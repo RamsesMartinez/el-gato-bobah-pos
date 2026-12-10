@@ -21,12 +21,12 @@ describe('renglonDeSeguimiento', () => {
     expect(renglonDeSeguimiento({ deliveryState }, zona)).toMatchObject({ estado, tono });
   });
 
-  it('el detalle lleva la hora de recogida antes que el repartidor, sin separadores sueltos', () => {
+  it('el detalle lleva al repartidor antes que la hora de recogida, sin separadores sueltos', () => {
     const r = renglonDeSeguimiento({
       deliveryState: 'to_pickup', courierName: 'Bruce', courierVehicle: 'Honda Wave roja',
       pickupEta: '2026-12-10T20:32:00Z',
     }, zona);
-    expect(r?.detalle).toBe(`recoge ${soloHora('2026-12-10T20:32:00Z', zona)} · Bruce · Honda Wave roja`);
+    expect(r?.detalle).toBe(`Bruce · Honda Wave roja · recoge ${soloHora('2026-12-10T20:32:00Z', zona)}`);
     expect(renglonDeSeguimiento({ deliveryState: 'unassigned' }, zona)?.detalle).toBe('');
     expect(renglonDeSeguimiento({ deliveryState: 'to_pickup', courierVehicle: 'Bici' }, zona)?.detalle).toBe('Bici');
   });

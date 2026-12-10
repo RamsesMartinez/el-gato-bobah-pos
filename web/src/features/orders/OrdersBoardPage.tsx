@@ -80,7 +80,8 @@ function Iniciales({ marca }: { marca: PlatformBrand }) {
 
 const TONO_SEGUIMIENTO: Record<Tono, string> = { neutro: 'fg.muted', normal: 'fg', bien: 'fg.success', mal: 'fg.error' };
 
-// Dónde va el repartidor, en un renglón: el estado no se recorta; la hora y quién viene, sí.
+// Dónde va el repartidor: el estado, quién viene y a qué hora recoge. Hasta dos renglones: en uno, el
+// nombre y el vehículo quedaban fuera en una columna de 1024 px (prueba con usuario nuevo).
 function Seguimiento({ o, zona }: { o: BoardOrder; zona: string }) {
   // Solo con marca: un pedido del local o de reparto propio no tiene repartidor de plataforma.
   const marca = marcaDe(o);
@@ -89,7 +90,7 @@ function Seguimiento({ o, zona }: { o: BoardOrder; zona: string }) {
   return (
     <HStack data-testid="seguimiento" fontSize="xs" color={TONO_SEGUIMIENTO[r.tono]} gap={1} mt={0.5} minW={0}>
       <LuBike size={12} style={{ flexShrink: 0 }} />
-      <Text as="span" lineClamp={1}>
+      <Text as="span" lineClamp={2}>
         <Text as="span" fontWeight="700">{r.estado}</Text>{r.detalle ? ` · ${r.detalle}` : ''}
       </Text>
     </HStack>

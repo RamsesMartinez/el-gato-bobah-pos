@@ -17,8 +17,9 @@ const ESTADOS: Record<string, { estado: string; tono: Tono }> = {
 
 export interface RenglonDeSeguimiento {
   estado: string;
-  // Lo que va después del estado, en orden de utilidad: la hora de recogida (lo accionable) y luego
-  // quién viene. Vacío si no hay nada.
+  // Lo que va después del estado: quién viene y luego la hora de recogida. Quién va primero porque
+  // es lo que se busca cuando el repartidor llega preguntando (prueba con usuario nuevo: con la hora
+  // primero, el nombre quedaba fuera del renglón). Vacío si no hay nada.
   detalle: string;
   tono: Tono;
 }
@@ -32,9 +33,9 @@ export function renglonDeSeguimiento(t: PlatformTracking | undefined, zona: stri
   if (!e) return null;
   const hora = t.pickupEta ? soloHora(t.pickupEta, zona) : '';
   const partes = [
-    hora ? `recoge ${hora}` : '',
     t.courierName?.trim() ?? '',
     t.courierVehicle?.trim() ?? '',
+    hora ? `recoge ${hora}` : '',
   ].filter((x) => x !== '');
   return { ...e, detalle: partes.join(' · ') };
 }

@@ -106,8 +106,10 @@ Ajustes de la revisión de tableta (2026-12-10), parte de la opción elegida:
 - **Renglón gris** de un pedido de plataforma: sin `Origen` ni `RefCorta` (el número ya es el título
   y la marca ya dice la plataforma): «Uber Eats · Domicilio · Ana · 2/3 · hora». El cliente se
   recorta primero; la hora y el contador van al final.
-- **Renglón de seguimiento** dentro del bloque del encabezado, una sola línea (`lineClamp={1}`):
-  estado en negritas (nunca se recorta), luego «recoge h:mm», luego nombre y vehículo con elipsis;
+- **Renglón de seguimiento** dentro del bloque del encabezado, hasta dos líneas (`lineClamp={2}`):
+  estado en negritas, luego nombre y vehículo, luego «recoge h:mm». La prueba con usuario nuevo
+  (2026-12-10) encontró que en una línea, con la hora primero, el nombre del repartidor quedaba
+  fuera: es lo que se busca cuando llega preguntando;
   sin separador suelto si falta un dato. Colores por token: `fg.muted` para «Sin repartidor
   todavía», `fg.success` para «Entregado al cliente», `fg.error` para «La entrega falló», `fg` para
   el resto. Cuesta ~18 px por tarjeta de plataforma (estimado); con 3 productos caben dos tarjetas
