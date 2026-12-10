@@ -1,6 +1,6 @@
 # Data Model: Seguimiento de los pedidos de plataforma
 
-Migración **0142** (`0142_platform_order_fulfillment.sql`). Solo agrega: columnas nulables (o con
+Migración **0143** (`0143_platform_order_fulfillment.sql`). Solo agrega: columnas nulables (o con
 default constante), dos tipos enum, checks y un índice parcial en `platform_incoming_orders`. La
 versión anterior de la API nombra columnas en sus inserts y no usa ninguna nueva, así que convive
 con el esquema nuevo durante la subida azul/verde (constitución IV). `set local lock_timeout =

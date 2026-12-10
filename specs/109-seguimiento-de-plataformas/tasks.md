@@ -18,8 +18,8 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 
 ## Phase 2: Foundational (bloquea todas las historias)
 
-- [ ] T002 Test de la migración 0142 sobre respaldo restaurado con dos empresas: sube y baja, filas existentes intactas, los checks (`ready_coherente`, `ready_enviado`, `ready_pendiente_con_turno`, longitudes, `ready_attempts >= 0`) rechazan lo incoherente, en `server/internal/integration/migration_0142_test.go`
-- [ ] T003 Escribir la migración `server/migrations/0142_platform_order_fulfillment.sql` según data-model.md (tipos, 12 columnas, checks, índice parcial de pendientes, `lock_timeout`, Down en orden columnas → tipos)
+- [ ] T002 Test de la migración 0143 sobre respaldo restaurado con dos empresas: sube y baja, filas existentes intactas, los checks (`ready_coherente`, `ready_enviado`, `ready_pendiente_con_turno`, longitudes, `ready_attempts >= 0`) rechazan lo incoherente, en `server/internal/integration/migration_0143_test.go`
+- [ ] T003 Escribir la migración `server/migrations/0143_platform_order_fulfillment.sql` según data-model.md (tipos, 12 columnas, checks, índice parcial de pendientes, `lock_timeout`, Down en orden columnas → tipos)
 - [ ] T004 Cambiar `ListActiveOrders` y `ListDeliveredToday` en `server/queries/orders.sql` a un `left join lateral` sobre la fila `aceptado` más reciente del pedido (reemplaza el escalar `platform_display_id`); correr `make sqlc` antes de seguir para confirmar que sqlc lo genera
 - [ ] T005 [P] Sentinel `ErrPlatformFeatureUnsupported` y tipo `PlatformTracking` / estados `DeliveryState*` en `server/internal/domain/platform_fulfillment.go`
 
@@ -56,7 +56,7 @@ fallar por la razón correcta. Las pruebas no llaman a la plataforma (FR-013).
 - [ ] T017 [P] [US2] Tests table-driven de `ParseUberTracking` con los fixtures de T001 (estados, sin entregas → `unassigned`, `PICK_UP` → terminado sin estado, desconocido → nulo, JSON roto → error, nombre vacío → nulo, nombre de 300 → recortado, hora estimada de la entrega o del pedido) en `server/internal/domain/platform_fulfillment_test.go`
 - [ ] T018 [P] [US2] Test del cliente: `FetchOrder` hace `GET /v2/eats/order/{id}` en `server/internal/uber/pedidos_test.go`
 - [ ] T019 [US2] Integración en `server/internal/integration/platform_fulfillment_test.go`: (a) una pasada guarda estado, repartidor, vehículo, hora y `delivery_state_at`; (b) una segunda pasada antes de 55 s no consulta; (c) estado igual no mueve `delivery_state_at`; (d) terminal (`COMPLETED`) pone `tracking_ended_at` y deja de consultar; (e) pedido de más de 3 h o cancelado no se consulta; (f) fallo de la plataforma conserva el último estado; (g) RLS de `ClaimDueTracking` y `SaveTracking` con `inTheThreeCases`
-- [ ] T019b [US2] Integración: aceptado en el POS y `DENIED` en Uber → `platform_cancelled_at`, una alerta, seguimiento terminado, pedido del POS y su cobro intactos; segunda pasada sin segundo correo (FR-014), en `server/internal/integration/platform_fulfillment_test.go`; columna `platform_cancelled_at` en la 0142 y consulta `MarkPlatformCancelled`
+- [ ] T019b [US2] Integración: aceptado en el POS y `DENIED` en Uber → `platform_cancelled_at`, una alerta, seguimiento terminado, pedido del POS y su cobro intactos; segunda pasada sin segundo correo (FR-014), en `server/internal/integration/platform_fulfillment_test.go`; columna `platform_cancelled_at` en la 0143 y consulta `MarkPlatformCancelled`
 - [ ] T020 [US2] Integración del contrato: `GET /orders/active` y `/orders/delivered` traen `platformTracking` con los campos, y lo OMITEN (JSON crudo) en un pedido del local; las dos listas con `inTheThreeCases`, en `server/internal/integration/platform_fulfillment_test.go`
 - [ ] T021 [P] [US2] Tests de `seguimiento.ts` (texto por estado, renglón sin separador suelto, ausente → nada) en `web/src/features/orders/seguimiento.test.ts`
 

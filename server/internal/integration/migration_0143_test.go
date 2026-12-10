@@ -9,11 +9,11 @@ import (
 )
 
 // fulfillmentVersion es la migración del aviso de «listo» y el seguimiento (spec 109).
-// PROVISIONAL: si otra feature llega antes a develop con la 0142, se mueve al siguiente número y
+// PROVISIONAL: si otra feature llega antes a develop con la 0143, se mueve al siguiente número y
 // esta constante con ella.
-const fulfillmentVersion = 142
+const fulfillmentVersion = 143
 
-// LA 0142 SOBRE UN RESPALDO REAL CON DOS EMPRESAS (constitución IV).
+// LA 0143 SOBRE UN RESPALDO REAL CON DOS EMPRESAS (constitución IV).
 //
 // Solo agrega columnas, y lo que se prueba es eso: que los pedidos entrantes que ya existían quedan
 // sin aviso pedido ni seguimiento (nadie les mandará un «listo» por haber subido), que los checks
@@ -33,8 +33,8 @@ func TestMigrationPlatformFulfillmentOnARealBackup(t *testing.T) {
 		}
 	})
 
-	a := seedCompanyWithStores(t, st, "mig0142-a", 1)
-	b := seedCompanyWithStores(t, st, "mig0142-b", 1)
+	a := seedCompanyWithStores(t, st, "mig0143-a", 1)
+	b := seedCompanyWithStores(t, st, "mig0143-b", 1)
 	plazo := time.Now().Add(10 * time.Minute)
 	idA := pendienteDirecto(t, st, a.company, a.stores[0], "MIG142-A", plazo)
 	idB := pendienteDirecto(t, st, b.company, b.stores[0], "MIG142-B", plazo)
@@ -107,7 +107,7 @@ func TestMigrationPlatformFulfillmentOnARealBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 		if cols != 0 || tipos != 0 {
-			t.Fatalf("el Down dejó %d columnas y %d tipos de la 0142", cols, tipos)
+			t.Fatalf("el Down dejó %d columnas y %d tipos de la 0143", cols, tipos)
 		}
 		var despues int
 		if err := st.Pool.QueryRow(ctx, `select count(*) from platform_incoming_orders`).Scan(&despues); err != nil {

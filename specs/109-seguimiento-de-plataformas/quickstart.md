@@ -3,7 +3,7 @@
 Todo en local, en el worktree, con `make start` arriba y `PLATFORM_ORDERS_SIMULATED=true`.
 
 1. Pruebas: `cd server && go test ./internal/domain/ ./internal/uber/ ./internal/app/` y
-   `make test-integration` (migración 0142, aviso una sola vez con dos entregas concurrentes,
+   `make test-integration` (migración 0143, aviso una sola vez con dos entregas concurrentes,
    pedido del local sin aviso, RLS en los tres casos de las consultas nuevas). `cd web && bun run vitest run`.
 2. Restaurar datos: `make db-restaurar`.
 3. Sembrar pedidos de plataforma: `make entrantes-de-prueba n=2`, aceptarlos en el tablero.

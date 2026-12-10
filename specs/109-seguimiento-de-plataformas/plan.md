@@ -19,7 +19,7 @@ El tablero de Pedidos muestra marca de la plataforma, número corto como título
 
 **Primary Dependencies**: chi, pgx + sqlc, goose; Chakra UI v3, TanStack Query
 
-**Storage**: PostgreSQL — migración 0142, columnas en `platform_incoming_orders` ([data-model.md](data-model.md))
+**Storage**: PostgreSQL — migración 0143, columnas en `platform_incoming_orders` ([data-model.md](data-model.md))
 
 **Testing**: `go test` (domain table-driven, uber con `httptest`), integración contra Postgres bajo
 `appRoleStore`, vitest en web
@@ -143,7 +143,7 @@ specs/109-seguimiento-de-plataformas/
 
 ```text
 server/
-├── migrations/0142_platform_order_fulfillment.sql
+├── migrations/0143_platform_order_fulfillment.sql
 ├── queries/platform_fulfillment.sql           # pedir, reclamar y marcar aviso; seguimiento
 ├── queries/orders.sql                          # ListActiveOrders / ListDeliveredToday
 ├── internal/domain/platform_fulfillment.go(+_test)
@@ -152,7 +152,7 @@ server/
 ├── internal/app/platform_fulfillment.go(+_test)
 ├── internal/app/pedidos_de_plataforma.go       # DecisorDePedidos + simulado
 ├── internal/app/orders.go                      # BoardOrder.PlatformTracking
-├── internal/integration/platform_fulfillment_test.go, test de la 0142
+├── internal/integration/platform_fulfillment_test.go, test de la 0143
 └── cmd/api/main.go                             # adaptadores y arranque del proceso
 web/src/
 ├── features/orders/OrdersBoardPage.tsx (+test)
