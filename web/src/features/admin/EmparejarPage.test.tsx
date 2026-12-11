@@ -179,6 +179,7 @@ describe('EmparejarPage (diseño B)', () => {
     const user = userEvent.setup();
     montar();
     await user.click(await screen.findByRole('button', { name: /Por revisar 2/ }));
+    expect(screen.queryByText(/pasa sola a la siguiente/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Es el mismo/ }));
     await waitFor(() =>
       expect(api.guardarPareja).toHaveBeenCalledWith(1, 'chai', expect.objectContaining({ localId: 41, localKind: 'producto' })),

@@ -79,8 +79,9 @@ describe('ResumenPage', () => {
   // preparación, que aquí se cambia con la hoja de siempre (quien entra aquí configura plataformas).
   it('la tarjeta de una tienda de Uber trae su estado en Uber Eats y su tiempo de preparación', async () => {
     montar();
-    expect(await screen.findByText('En Uber Eats')).toBeInTheDocument();
-    expect(screen.getByText('Abierta: recibe pedidos')).toBeInTheDocument();
+    expect(await screen.findByText('Abierta')).toBeInTheDocument();
+    // La pestaña ya es Uber Eats: el recuadro no repite el título (#466).
+    expect(screen.queryByText('En Uber Eats')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /15 min/ })).toBeInTheDocument();
     expect(document.querySelector('select')).toBeNull();
   });
@@ -163,7 +164,7 @@ describe('ResumenPage', () => {
 
   it('una plataforma sin conexión posible se lleva a mano y manda a Menú y precios', async () => {
     montar('/plataformas/resumen?p=7');
-    expect(await screen.findByText('Rappi se lleva a mano. Sus precios se capturan en Menú y precios.')).toBeInTheDocument();
+    expect(await screen.findByText('Rappi se lleva a mano')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Menú y precios/ }));
     expect(screen.getByTestId('donde').textContent).toBe('/plataformas/menu?p=7');
   });

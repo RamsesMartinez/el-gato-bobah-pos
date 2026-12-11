@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Button, Grid, HStack, Input, Text } from '@chakra-ui/react';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { ApiError } from '../../api/client';
 import {
   BIG_UNIT, countLimitsApi, formatThousands, UNIT_CLASSES, type CountLimits, type UnitClass,
@@ -15,9 +16,9 @@ import { can } from '../../app/permissions';
 type Field = 'max' | 'confirm';
 type Draft = Record<UnitClass, Record<Field, string>>;
 
-const FIELDS: { f: Field; label: string; hint: string }[] = [
-  { f: 'max', label: 'Máximo por conteo', hint: 'Una cifra mayor no se acepta.' },
-  { f: 'confirm', label: 'Pedir confirmar desde', hint: 'Si lo contado pasa de esta cifra, el conteo pide confirmar.' },
+const FIELDS: { f: Field; label: string }[] = [
+  { f: 'max', label: 'Máximo por conteo' },
+  { f: 'confirm', label: 'Pedir confirmar desde' },
 ];
 
 const toDraft = (l: CountLimits): Draft => Object.fromEntries(UNIT_CLASSES.map((c) => [c, {
@@ -84,16 +85,14 @@ export function CountLimitsSettings() {
 
   return (
     <Box mt={6} pt={4} borderTopWidth="1px" data-testid="limites-conteo">
-      <Text fontWeight="700" fontSize="lg">Límites del conteo</Text>
-      <Text fontSize="sm" color="fg.muted" mb={3}>
-        Lo más que se puede registrar de un artículo en un conteo.
-      </Text>
+      <LabelWithInfo label="Qué hacen los límites del conteo" info="Máximo por conteo: una cifra mayor no se acepta. Pedir confirmar desde: si lo contado pasa de esta cifra, el conteo pide confirmar.">
+        <Text fontWeight="700" fontSize="lg">Límites del conteo</Text>
+      </LabelWithInfo>
       <Grid templateColumns="minmax(90px, auto) 1fr 1fr" gap={2} alignItems="center" maxW="640px">
         <span />
         {FIELDS.map((x) => (
           <Box key={x.f}>
             <Text fontSize="sm" fontWeight="600">{x.label}</Text>
-            <Text fontSize="xs" color="fg.muted">{x.hint}</Text>
           </Box>
         ))}
         {UNIT_CLASSES.map((c) => (

@@ -167,7 +167,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
       {!loading && !cred.isPending && !connectable && (
         handManaged ? (
           <HStack gap={3} wrap="wrap">
-            <Text>{label} se lleva a mano: sus precios se capturan en Menú y precios.</Text>
+            <Text>{label} se lleva a mano</Text>
             <Button minH="44px" variant="outline" onClick={() => navegar(`/plataformas/menu${storeQuery(platform.id)}`)}>
               <LuListChecks /> Menú y precios
             </Button>

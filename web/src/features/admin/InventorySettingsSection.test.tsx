@@ -53,6 +53,9 @@ describe('Almacén en Configuración del negocio (spec 038)', () => {
     expect(sw).not.toBeChecked();
     fireEvent.click(sw);
     await waitFor(() => expect(back.setExpectedWasteDeducts).toHaveBeenCalledWith(true));
+    // Que las ventas de antes no cambian vive detrás del (i) (#466).
+    expect(screen.queryByText(/Las ventas de antes no cambian/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Qué hace descontar la merma esperada' }));
     expect(screen.getByText(/Las ventas de antes no cambian/)).toBeInTheDocument();
   });
 
@@ -71,5 +74,14 @@ describe('Almacén en Configuración del negocio (spec 038)', () => {
     fireEvent.click(sw);
     expect(await screen.findByText('No se pudo guardar')).toBeInTheDocument();
     await waitFor(() => expect(estado()).toBe('checked'));
+  });
+
+  // Revisión de código: el método cambia el costo de todos los insumos; su explicación no se pierde,
+  // queda detrás del (i).
+  it('qué hace cada método de costeo se lee en el (i)', async () => {
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Qué hace cada método de costeo' }));
+    expect(screen.getByText(/compra más reciente/)).toBeInTheDocument();
+    expect(screen.getByText(/se promedia con lo que ya tenías/)).toBeInTheDocument();
   });
 });

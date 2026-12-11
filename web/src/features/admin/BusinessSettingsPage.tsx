@@ -8,6 +8,7 @@ import { toaster } from '../../components/ui/toaster';
 import { mensajeDeError } from '../../api/mensajes';
 import { Picker } from '../../components/Picker';
 import { Interruptor } from '../../components/Interruptor';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { CobrarSinAbrirCaja } from '../../shared/CobrarSinAbrirCaja';
 import { InstallAppSection } from '../../shared/pwa/InstallAppSection';
 import { AttendanceSettingsSection } from './AttendanceSettingsSection';
@@ -153,28 +154,33 @@ export function BusinessSettingsPage() {
     { id: 'negocio', label: 'Negocio', icon: LuStore, resumen: 'Nombre, zona horaria, instalar en esta tablet', contenido: (
       <VStack align="stretch" gap={6}>
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Identidad de la empresa</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          Lo que va después de la @ al iniciar sesión: usuario@<b>{slugValue || 'tu-negocio'}</b>.
-          Cambiarlo cambia cómo entra todo el equipo (2 a 40 letras minúsculas, números o guiones).
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Qué es el código de la empresa" info={<>Lo que va después de la @ al iniciar sesión: usuario@<b>{slugValue || 'tu-negocio'}</b>. Cambiarlo cambia cómo entra todo el equipo (2 a 40 letras minúsculas, números o guiones).</>}>
+            <Text fontWeight="700">Identidad de la empresa</Text>
+          </LabelWithInfo>
+        </Box>
         <VStack align="stretch" gap={3} maxW="360px">
           <Input minH="44px" placeholder="Nombre del negocio" value={nameValue} onChange={(e) => setCoName(e.target.value)} />
           <InputGroup startElement="@">
             <Input minH="44px" placeholder="tu-negocio" value={slugValue} autoCapitalize="none"
               onChange={(e) => setCoSlug(e.target.value.toLowerCase())} />
           </InputGroup>
+          {/* Guardar no pide confirmación y cambia cómo entra todo el equipo: con la explicación
+              detrás del (i), esto se dice en cuanto el código cambia. */}
+          {company && slugValue.trim() && slugValue.trim() !== company.slug && (
+            <Text fontSize="sm" color="fg.warning">El equipo entrará como usuario@{slugValue.trim()}.</Text>
+          )}
           <Button alignSelf="start" loading={saveCompany.isPending}
             disabled={!nameValue.trim() || slugValue.trim().length < 2}
             onClick={() => saveCompany.mutate()}>Guardar empresa</Button>
         </VStack>
       </Box>
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Zona horaria</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          Define a qué día pertenece cada venta, corte y gasto. Cámbiala solo si el negocio opera
-          en otro huso.
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Qué define la zona horaria" info="Define a qué día pertenece cada venta, corte y gasto. Cámbiala solo si el negocio opera en otro huso.">
+            <Text fontWeight="700">Zona horaria</Text>
+          </LabelWithInfo>
+        </Box>
         <HStack gap={2} align="end" flexWrap="wrap">
           <Box flex="1" minW="260px">
             {/* Picker táctil, no <select> nativo: en una tablet de 7" el desplegable del
@@ -208,12 +214,11 @@ export function BusinessSettingsPage() {
     { id: 'mostrador', label: 'Venta en mostrador', icon: LuShoppingCart, resumen: 'Nombres de los pedidos, entregados, costo de envío', contenido: (
       <VStack align="stretch" gap={6}>
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Nombres de los pedidos</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          Con qué se nombra cada pedido para cantarlo en cocina. Se usan todos los nombres de la
-          lista antes de repetir alguno. Los pedidos ya vendidos conservan el nombre con el que
-          salieron.
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Qué son los nombres de los pedidos" info="Con qué se nombra cada pedido para cantarlo en cocina. Se usan todos los nombres de la lista antes de repetir alguno. Los pedidos ya vendidos conservan el nombre con el que salieron.">
+            <Text fontWeight="700">Nombres de los pedidos</Text>
+          </LabelWithInfo>
+        </Box>
         <HStack gap={2} align="end" flexWrap="wrap">
           <Box flex="1" minW="260px">
             <Picker
@@ -230,11 +235,11 @@ export function BusinessSettingsPage() {
         </HStack>
       </Box>
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Pedidos entregados en pantalla</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          Hasta cuándo se siguen viendo los pedidos que ya entregaste. No cambia de qué día es una
-          venta.
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Qué son los pedidos entregados en pantalla" info="Hasta cuándo se siguen viendo los pedidos que ya entregaste. No cambia de qué día es una venta.">
+            <Text fontWeight="700">Pedidos entregados en pantalla</Text>
+          </LabelWithInfo>
+        </Box>
         <HStack gap={2} align="end" flexWrap="wrap">
           <Box flex="1" minW="260px">
             {/* size="lg": el default del componente es `md`, que en Chakra mide 40px — por debajo
@@ -254,11 +259,11 @@ export function BusinessSettingsPage() {
         </HStack>
       </Box>
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Costo de envío</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          Se agrega automáticamente al cobrar un pedido a domicilio (el operador puede ajustarlo o
-          ponerlo en 0 en cada pedido).
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Qué es el costo de envío" info="Se agrega automáticamente al cobrar un pedido a domicilio (el operador puede ajustarlo o ponerlo en 0 en cada pedido).">
+            <Text fontWeight="700">Costo de envío</Text>
+          </LabelWithInfo>
+        </Box>
         <HStack gap={3} align="end">
           <Box flex="1" maxW="220px">
             <InputGroup startElement="$">
@@ -281,17 +286,16 @@ export function BusinessSettingsPage() {
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
         {/* EL ARQUEO CIEGO, arriba de los métodos: es política del negocio y cambia cómo se ve el
             cierre entero, no la configuración de un método. */}
-        <HStack justify="space-between" align="start" mb={4} gap={4}>
-          <Box>
+        <HStack justify="space-between" align="center" mb={data?.chargeWithoutRegister ? 1 : 4} gap={4}>
+          <LabelWithInfo label="Qué hace contar sin ver lo esperado" info="Quien cuenta el cajón no ve cuánto debería haber. La diferencia aparece al confirmar el cierre.">
             <Text fontWeight="700">Contar sin ver lo esperado</Text>
-            <Text fontSize="sm" color="fg.muted">
-              Quien cuenta el cajón no ve cuánto debería haber. La diferencia aparece al confirmar
-              el cierre.{data?.chargeWithoutRegister ? ' No aplica mientras se cobre sin abrir caja.' : ''}
-            </Text>
-          </Box>
+          </LabelWithInfo>
           <Interruptor checked={data?.blindCashCount ?? false} aria-label="Contar sin ver lo esperado"
             onCheckedChange={(e) => guardarCiego.mutate(e.checked)} />
         </HStack>
+        {data?.chargeWithoutRegister && (
+          <Text fontSize="sm" color="fg.warning" mb={4}>No aplica mientras se cobre sin abrir caja.</Text>
+        )}
 
         <Text fontWeight="700" mb={1}>Métodos de cobro</Text>
         <Text fontSize="sm" color="fg.muted" mb={3}>
@@ -350,9 +354,7 @@ export function BusinessSettingsPage() {
 
       <Box borderWidth="1px" borderRadius="lg" p={4}>
         <Text fontWeight="700">Caja</Text>
-        <Text fontSize="sm" color="fg.muted" mb={2}>
-          Conceptos de salida, terminales, fondo fijo, modo de arqueo, resumen diario y qué hace el cierre si quien abrió no marcó su salida están en Caja → Administrar.
-        </Text>
+        <Text fontSize="sm" color="fg.muted" mb={2}>Fondo fijo, arqueo, terminales y cierre: en Caja → Administrar.</Text>
         <Button minH="44px" variant="outline" onClick={() => navigate('/caja/administrar')}>Ir a Caja → Administrar</Button>
       </Box>
       </VStack>

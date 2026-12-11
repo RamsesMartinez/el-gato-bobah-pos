@@ -8,7 +8,7 @@ import { integracionUber, type ConfiguracionDeIntegracion } from '../../api/inte
 import { ApiError } from '../../api/client';
 import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
-import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { textoDeFalla } from './conectarConUber';
 
 // Lo mismo que compara el servidor (domain.DisconnectConfirmed): sin mayúsculas ni espacios de más.
@@ -24,7 +24,6 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
   onClose: () => void;
   onDisconnected: () => void;
 }) {
-  const hora = useHoraDelNegocio();
   const puede = can('platforms.credentials', useSessionStore((s) => s.user));
   const [cfg, setCfg] = useState<ConfiguracionDeIntegracion | null>(null);
   const [falla, setFalla] = useState<string | null>(null);
@@ -89,6 +88,8 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
     }
   };
 
+  const avisoVisible = cfg && aviso(cfg, puede);
+
   return (
     <>
       <DrawerRoot open placement="bottom" onOpenChange={(e) => { if (!e.open) onClose(); }}>
@@ -96,7 +97,6 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
         <DrawerContent borderTopRadius="l3" maxH="85dvh" display="flex" flexDirection="column">
           <DrawerHeader pb={1}>
             <Text fontSize="lg" fontWeight="700">{tienda.label} en Uber Eats</Text>
-            {cfg && <Text fontSize="sm" color="fg.muted">Consultado a Uber a las {hora.soloHora(cfg.checkedAt)}</Text>}
           </DrawerHeader>
           <DrawerBody flex="1" minH={0} overflowY="auto" pb={2}>
             {falla && (
@@ -113,25 +113,19 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
             {/* Separados: dos interruptores pegados se tocan uno por otro (prueba con usuario nuevo). */}
             {cfg && (
               <VStack align="stretch" gap={3}>
-                <Fila label="Recibir pedidos en el POS"
-                  nota={cfg.ordersEnabled ? 'Los pedidos de Uber entran al POS' : 'Apagado: los pedidos llegan solo a la tableta de Uber'}>
+                <Fila label={<Text>Recibir pedidos en el POS</Text>}>
                   <Interruptor key={`p${vuelta}`} aria-label="Recibir pedidos en el POS" checked={cfg.ordersEnabled} disabled={!puede || guardando}
                     onCheckedChange={(e) => (e.checked ? void cambiar({ ordersEnabled: true }) : setApagar(true))} />
                 </Fila>
-                <Fila label="Avisos de entrega"
-                  nota={cfg.deliveryNotices ? 'Uber avisa al POS dónde va el repartidor' : 'Apagados: el POS le pregunta a Uber cada minuto'}>
+                <Fila label={
+                  <LabelWithInfo label="Qué son los avisos de entrega" info="Uber avisa al POS dónde va el repartidor.">
+                    <Text>Avisos de entrega</Text>
+                  </LabelWithInfo>
+                }>
                   <Interruptor key={`a${vuelta}`} aria-label="Avisos de entrega" checked={cfg.deliveryNotices} disabled={!puede || guardando}
                     onCheckedChange={(e) => void cambiar({ deliveryNotices: e.checked })} />
                 </Fila>
-                {cfg.manualAcceptance && (
-                  <Text fontSize="sm" color="fg.warning">La tienda tiene que aceptar primero en la tableta de Uber.</Text>
-                )}
-                {!cfg.orderManager && (
-                  <Text fontSize="sm" color="fg.warning">Los pedidos de esta tienda los recibe otro sistema, no este POS.</Text>
-                )}
-                {!puede && (
-                  <Text fontSize="sm" color="fg.muted">Solo quien administra las conexiones puede cambiar esto.</Text>
-                )}
+                {avisoVisible && <Text fontSize="sm" color="fg.warning">{avisoVisible}</Text>}
               </VStack>
             )}
           </DrawerBody>
@@ -150,8 +144,8 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
           monta con Chakra 3.37 (AGENTS.md §3). */}
       <ConfirmSheet
         isOpen={apagar}
-        title="¿Dejar de recibir pedidos de Uber en el POS?"
-        description="Los pedidos nuevos llegan solo a la tableta de Uber hasta que lo vuelvas a encender. La tienda sigue conectada."
+        title="¿Dejar de recibir pedidos en el POS?"
+        description="Llegan solo a la tableta de Uber. La tienda sigue conectada."
         confirmLabel="Dejar de recibir"
         cancelLabel="Mejor no"
         destructive
@@ -183,13 +177,20 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
   );
 }
 
-function Fila({ label, nota, children }: { label: string; nota: string; children: React.ReactNode }) {
+// Un aviso a la vez (#466: dos avisos apilados «parecen revista»): el que más limita a quien mira.
+// Sin permiso no puede tocar nada y un interruptor deshabilitado no dice por qué; que otro sistema
+// reciba los pedidos deja al POS sin nada que hacer; aceptar en la tableta solo lo retrasa.
+function aviso(cfg: ConfiguracionDeIntegracion, puede: boolean): string | null {
+  if (!puede) return 'Solo quien administra las conexiones puede cambiar esto.';
+  if (!cfg.orderManager) return 'Los pedidos de esta tienda los recibe otro sistema, no este POS.';
+  if (cfg.manualAcceptance) return 'La tienda tiene que aceptar primero en la tableta de Uber.';
+  return null;
+}
+
+function Fila({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return (
     <HStack justify="space-between" minH="56px" gap={3}>
-      <VStack align="start" gap={0} minW={0}>
-        <Text>{label}</Text>
-        <Text fontSize="sm" color="fg.muted">{nota}</Text>
-      </VStack>
+      <Box minW={0}>{label}</Box>
       {children}
     </HStack>
   );

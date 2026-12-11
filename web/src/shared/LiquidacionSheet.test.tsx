@@ -41,6 +41,9 @@ describe('LiquidacionSheet', () => {
 
   it('pide los nueve campos que trae el documento de pago', async () => {
     montar();
+    // Sin instrucción bajo el título (#466): los campos se llaman como en el documento.
+    expect(await screen.findByLabelText(CAMPOS[0])).toBeInTheDocument();
+    expect(screen.queryByText(/Copia los importes/)).not.toBeInTheDocument();
     for (const c of CAMPOS) {
       expect(await screen.findByLabelText(c)).toBeInTheDocument();
     }

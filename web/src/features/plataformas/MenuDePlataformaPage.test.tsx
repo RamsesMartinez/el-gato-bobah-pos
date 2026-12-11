@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider } from '../../components/ui/provider';
 import { MenuDePlataformaPage } from './MenuDePlataformaPage';
@@ -67,6 +68,15 @@ describe('MenuDePlataformaPage', () => {
     montar();
     await screen.findByText(/Sodas explosivas/);
     expect(api.diferencias).toHaveBeenCalledWith(1, ['precio', 'disponibilidad']);
+  });
+
+  // «No parece app, parece una revista» (#466): la explicación de «Solo en un lado» va detrás del (i).
+  it('la explicación de «Solo en un lado» no se ve hasta tocar el (i)', async () => {
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Solo en un lado/ }));
+    expect(screen.queryByText(/no son errores/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Qué hay en «Solo en un lado»' }));
+    expect(screen.getByText(/no son errores/)).toBeInTheDocument();
   });
 
   it('el conteo de sin emparejar vive en la pestaña, no en un aviso propio', async () => {

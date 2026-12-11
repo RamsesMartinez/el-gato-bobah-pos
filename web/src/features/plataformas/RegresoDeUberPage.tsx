@@ -75,8 +75,7 @@ export function RegresoDeUberPage() {
             <Text fontSize="lg" fontWeight="700">{listo.label} quedó conectada</Text>
           </HStack>
           <Text>
-            Falta emparejar su menú con el del POS. Los pedidos empiezan a entrar cuando enciendas «Recibir
-            pedidos en el POS»: en Conexión, toca «En Uber Eats» junto a la tienda.
+            Falta emparejar su menú y encender «Recibir pedidos en el POS» en Conexión › En Uber Eats.
           </Text>
           <HStack gap={3} wrap="wrap">
             <Button minH="52px" onClick={() => navegar(`/plataformas/${listo.connectionId}/emparejar`)}>
@@ -132,7 +131,7 @@ export function RegresoDeUberPage() {
         isOpen={elegida !== null}
         title={elegida ? `¿Conectar ${elegida.name} a este POS?` : ''}
         description={elegida
-          ? `Se liga a la sucursal ${elegida.branchName || 'del negocio'}. Los pedidos de Uber de esa tienda empiezan a llegar cuando enciendas «Recibir pedidos en el POS».`
+          ? `Se liga a la sucursal ${elegida.branchName || 'del negocio'}.`
           : undefined}
         confirmLabel="Conectar"
         confirmPalette="gray"

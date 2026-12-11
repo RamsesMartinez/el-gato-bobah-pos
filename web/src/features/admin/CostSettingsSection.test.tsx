@@ -27,6 +27,9 @@ describe('Merma general en Ajustes › Costos (spec 096)', () => {
     expect(input).toHaveValue('');
     expect(input).toHaveAttribute('placeholder', 'Sin merma');
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    // Qué es la merma va detrás del (i) (#466), no bajo el título.
+    expect(screen.queryByText(/Sube el costo de lo que preparas/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Qué es la merma al preparar' })).toBeInTheDocument();
   });
 
   test('teclear 5 y Guardar manda 5', async () => {

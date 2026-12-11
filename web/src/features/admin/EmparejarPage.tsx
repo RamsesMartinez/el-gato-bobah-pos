@@ -365,9 +365,6 @@ export function EmparejarPage({ conexionId }: Props) {
                       Es otro…
                     </Button>
                   </HStack>
-                  <Text fontSize="sm" color="fg.muted">
-                    Al confirmar pasa sola a la siguiente.
-                  </Text>
                   <HStack>
                     {botonDeshacer}
                     <Box flex="1" />

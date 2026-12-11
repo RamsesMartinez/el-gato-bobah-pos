@@ -60,7 +60,7 @@ export function BloqueDeTienda({ tienda }: { tienda: EstadoDeTienda }) {
     <VStack align="stretch" gap={2}>
       <Box>
         <Text fontWeight="700" color={abierta ? 'fg.success' : 'fg.warning'}>
-          {abierta ? 'Abierta: recibe pedidos' : `${m.texto}${vuelve}`}
+          {abierta ? 'Abierta' : `${m.texto}${vuelve}`}
         </Text>
         {!abierta && m.ayuda && <Text fontSize="sm">{m.ayuda}</Text>}
         <Text fontSize="sm" color="fg.muted">Actualizado {hora.soloHora(tienda.checkedAt)}</Text>

@@ -119,12 +119,24 @@ describe('la hoja «En Uber Eats»', () => {
 
   it('muestra la configuración leída de Uber', async () => {
     const hoja = await abrir();
-    // El texto de cada renglón dice lo que pasa HOY, no lo que pasaría apagado (prueba con usuario nuevo).
-    expect(within(hoja).getByText('Los pedidos de Uber entran al POS')).toBeInTheDocument();
-    expect(within(hoja).queryByText(/llegan solo a la tableta/)).not.toBeInTheDocument();
     expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
     expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
-    expect(within(hoja).getByText(/Consultado a Uber a las/)).toBeInTheDocument();
+  });
+
+  // «No parece app, parece una revista» (dueño, #466): cada interruptor lleva su nombre y nada más.
+  // El estado ya lo dice el interruptor; la hora de consulta no le sirve a nadie para decidir.
+  it('los interruptores no llevan subtítulo ni la hoja la hora de consulta', async () => {
+    const hoja = await abrir();
+    expect(within(hoja).queryByText(/entran al POS/)).not.toBeInTheDocument();
+    expect(within(hoja).queryByText(/avisa al POS/)).not.toBeInTheDocument();
+    expect(within(hoja).queryByText(/le pregunta a Uber/)).not.toBeInTheDocument();
+    expect(within(hoja).queryByText(/Consultado a Uber/)).not.toBeInTheDocument();
+  });
+
+  it('qué son los avisos de entrega queda detrás del (i)', async () => {
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('button', { name: 'Qué son los avisos de entrega' }));
+    expect(within(hoja).getByText(/dónde va el repartidor/)).toBeInTheDocument();
   });
 
   it('apagar los pedidos pide confirmar; si se cancela no cambia nada', async () => {
@@ -187,11 +199,27 @@ describe('la hoja «En Uber Eats»', () => {
     expect(within(hoja).queryByRole('button', { name: /Desconectar de Uber Eats/ })).not.toBeInTheDocument();
   });
 
-  it('avisa si la tienda acepta primero en la tableta de Uber o si los pedidos los recibe otro sistema', async () => {
-    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true, orderManager: false });
+  it('avisa si la tienda acepta primero en la tableta de Uber', async () => {
+    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true });
     const hoja = await abrir();
     expect(within(hoja).getByText(/aceptar primero en la tableta de Uber/)).toBeInTheDocument();
+  });
+
+  // Dos avisos de colores apilados era el caso del dueño (#466): se ve uno, el que más limita.
+  it('con varios avisos a la vez se ve solo uno: que otro sistema recibe los pedidos gana a aceptar primero', async () => {
+    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true, orderManager: false });
+    const hoja = await abrir();
     expect(within(hoja).getByText(/los recibe otro sistema/)).toBeInTheDocument();
+    expect(within(hoja).queryByText(/aceptar primero en la tableta de Uber/)).not.toBeInTheDocument();
+  });
+
+  // Sin permiso no se puede tocar nada, y un interruptor deshabilitado no dice por qué.
+  it('sin permiso, el aviso de permisos gana a los demás', async () => {
+    comoAdmin(['platforms.configure']);
+    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true, orderManager: false });
+    const hoja = await abrir();
+    expect(within(hoja).getByText(/Solo quien administra las conexiones/)).toBeInTheDocument();
+    expect(within(hoja).queryByText(/los recibe otro sistema/)).not.toBeInTheDocument();
   });
 
   it('desconectar exige escribir el nombre, sin importar mayúsculas, y se vacía al cancelar', async () => {

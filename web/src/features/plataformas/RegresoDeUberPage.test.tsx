@@ -62,10 +62,11 @@ it('conectar pide confirmar con la sucursal y al final ofrece emparejar el menú
   montar();
   await userEvent.click(await screen.findByRole('button', { name: 'Conectar Bobah Norte' }));
   const hoja = await screen.findByRole('dialog');
-  expect(within(hoja).getByText(/sucursal Matriz/)).toBeInTheDocument();
+  expect(within(hoja).getByText('Se liga a la sucursal Matriz.')).toBeInTheDocument();
   await userEvent.click(within(hoja).getByRole('button', { name: 'Conectar' }));
   expect(integracionUber.activar).toHaveBeenCalledWith('A1', 's-norte');
   expect(await screen.findByText('Bobah Norte quedó conectada')).toBeInTheDocument();
+  expect(screen.getByText('Falta emparejar su menú y encender «Recibir pedidos en el POS» en Conexión › En Uber Eats.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: /Emparejar el menú/ }));
   expect(screen.getByTestId('donde')).toHaveTextContent('/plataformas/42/emparejar');
 });
