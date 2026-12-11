@@ -415,12 +415,12 @@ func (s *UberIntegrationService) Disconnect(ctx context.Context, id int64, confi
 		if _, err := q.SetPlatformConnectionActive(ctx, db.SetPlatformConnectionActiveParams{ID: c.ID, IsActive: false}); err != nil {
 			return fmt.Errorf("apagar la tienda: %w", err)
 		}
-		return pendingOrders(ctx, q, c.ID)
+		return pendingOrders(ctx, q, c.ID, s.now())
 	})
 	if err != nil {
 		return err
 	}
-	if err := pendingOrders(ctx, s.store.QC(ctx), c.ID); err != nil {
+	if err := pendingOrders(ctx, s.store.QC(ctx), c.ID, s.now()); err != nil {
 		s.reactivate(ctx, c.ID)
 		return err
 	}
@@ -435,8 +435,8 @@ func (s *UberIntegrationService) Disconnect(ctx context.Context, id int64, confi
 	})
 }
 
-func pendingOrders(ctx context.Context, q *db.Queries, connection int64) error {
-	n, err := q.CountPendingIncomingOrdersOfConnection(ctx, connection)
+func pendingOrders(ctx context.Context, q *db.Queries, connection int64, now time.Time) error {
+	n, err := q.CountPendingIncomingOrdersOfConnection(ctx, db.CountPendingIncomingOrdersOfConnectionParams{ConnectionID: connection, Now: now})
 	if err != nil {
 		return fmt.Errorf("contar pedidos por aceptar: %w", err)
 	}

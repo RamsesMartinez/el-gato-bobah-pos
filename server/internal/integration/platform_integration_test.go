@@ -310,6 +310,29 @@ func TestDisconnect(t *testing.T) {
 	}
 }
 
+// Uber cancela solo el pedido que nadie aceptó y no avisa (issue #468): la fila sigue `pendiente`
+// días después. Vencido su plazo ya no es «por aceptar» y no debe impedir desconectar.
+func TestAnExpiredPendingOrderDoesNotBlockDisconnecting(t *testing.T) {
+	t.Parallel()
+	k := newIntegrationKit(t, "admin_118_venc")
+	conn, _ := tiendaSinLlave(t, k.st, defaultCompanyID, "uber-118-venc")
+	ctx := k.tenant(t, defaultCompanyID)
+
+	pendienteDirecto(t, k.st, defaultCompanyID, conn, "118-vencido", time.Now().Add(-48*time.Hour))
+	viva := pendienteDirecto(t, k.st, defaultCompanyID, conn, "118-vivo", time.Now().Add(5*time.Minute))
+	err := k.svc.Disconnect(ctx, conn, "Sucursal uber-118-venc", k.admin)
+	var pend domain.PendingOrdersError
+	if !errors.As(err, &pend) || pend.Count != 1 {
+		t.Fatalf("el vencido contó como por aceptar (debía contar solo el vivo): %v", err)
+	}
+	if _, err := k.st.Pool.Exec(context.Background(), `update platform_incoming_orders set state = 'cancelado', settled_at = now() where id = $1`, viva); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.svc.Disconnect(ctx, conn, "Sucursal uber-118-venc", k.admin); err != nil {
+		t.Fatalf("un pedido vencido bloqueó la desconexión: %v", err)
+	}
+}
+
 // La tienda de otra empresa no se lee, no se cambia ni se desconecta, y Uber nunca se entera; y una
 // tienda tomada no se ve desde una conexión sin empresa.
 func TestIntegrationIsolatedInTheThreeCases(t *testing.T) {

@@ -47,7 +47,11 @@ update platform_connections set is_active = $2 where id = $1;
 -- name: CountPendingIncomingOrdersOfConnection :one
 -- Pedidos por aceptar de una tienda: con alguno, no se desconecta (spec 116). Desconectada, ese
 -- pedido ya no se podría aceptar ni rechazar desde aquí y el cliente se queda esperando.
-select count(*) from platform_incoming_orders where connection_id = $1 and state = 'pendiente';
+-- Vencido no cuenta (domain.IsPending): Uber cancela solo el que nadie aceptó y no avisa, así que la
+-- fila se queda `pendiente` para siempre. La hora la pone el servicio, como en ListPendingIncomingOrders.
+select count(*) from platform_incoming_orders
+ where connection_id = @connection_id and state = 'pendiente'
+   and (decide_before is null or decide_before > @now::timestamptz);
 
 -- name: StoreActiveInOtherCompany :one
 -- ¿Otra empresa tiene activa esta tienda? Va contra la VISTA `candidatas_del_aviso`, que no pasa
