@@ -15,7 +15,7 @@ import { textoDeFalla } from './conectarConUber';
 const normal = (s: string) => s.trim().split(/\s+/).join(' ').toLowerCase();
 
 /**
- * La hoja «En Uber Eats» de una tienda (spec 116, maqueta B): cómo está su integración, encender y
+ * La hoja «Pedidos y avisos» de una tienda (spec 116, maqueta B; se abre así desde la 119): cómo está su integración, encender y
  * apagar los pedidos y los avisos de entrega, y desconectarla. Los interruptores muestran lo que
  * respondió el servidor, nunca el toque: si Uber no confirma, vuelven solos.
  */
@@ -96,7 +96,7 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
         <DrawerBackdrop />
         <DrawerContent borderTopRadius="l3" maxH="85dvh" display="flex" flexDirection="column">
           <DrawerHeader pb={1}>
-            <Text fontSize="lg" fontWeight="700">{tienda.label} en Uber Eats</Text>
+            <Text fontSize="lg" fontWeight="700">Pedidos y avisos de {tienda.label}</Text>
           </DrawerHeader>
           <DrawerBody flex="1" minH={0} overflowY="auto" pb={2}>
             {falla && (
@@ -178,11 +178,11 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
 }
 
 // Un aviso a la vez (#466: dos avisos apilados «parecen revista»): el que más limita a quien mira.
-// Sin permiso no puede tocar nada y un interruptor deshabilitado no dice por qué; que otro sistema
-// reciba los pedidos deja al POS sin nada que hacer; aceptar en la tableta solo lo retrasa.
+// Sin permiso no puede tocar nada y un interruptor deshabilitado no dice por qué; aceptar en la
+// tableta solo lo retrasa. No hay aviso de «otro sistema»: Uber no devuelve quién recibe los pedidos
+// (#471), y el interruptor «Recibir pedidos en el POS» ya dice si este POS los recibe.
 function aviso(cfg: ConfiguracionDeIntegracion, puede: boolean): string | null {
   if (!puede) return 'Solo quien administra las conexiones puede cambiar esto.';
-  if (!cfg.orderManager) return 'Los pedidos de esta tienda los recibe otro sistema, no este POS.';
   if (cfg.manualAcceptance) return 'La tienda tiene que aceptar primero en la tableta de Uber.';
   return null;
 }

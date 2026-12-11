@@ -12,8 +12,9 @@ import { ApiError } from '../../api/client';
 import { useSessionStore } from '../../stores/session';
 import { salir } from './conectarConUber';
 
-// Conexión de Uber Eats (spec 116, maqueta B): «En Uber Eats» abre la hoja de la integración;
-// «Quitar» solo para una tienda ya desconectada; y «Conectar una tienda desde Uber Eats».
+// Conexión de Uber Eats (spec 116; renglón de la spec 119): «Pedidos y avisos» abre la hoja de la
+// integración; «Quitar» solo para una tienda ya desconectada; y «Agregar tienda» › «Conectar desde
+// Uber Eats».
 vi.mock('../../api/plataformas', async () => {
   const real = await vi.importActual<typeof api>('../../api/plataformas');
   return { ...real, listarConexiones: vi.fn(), parejasDeLaConexion: vi.fn(), borrarConexion: vi.fn(), tiendasDisponibles: vi.fn(),
@@ -37,7 +38,7 @@ const montar = () =>
 
 const centro = { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Bobah Centro', branchName: 'Matriz',
   active: true, credentialsConfigured: true, lastRead: null };
-const config = { connectionId: 1, ordersEnabled: true, deliveryNotices: true, manualAcceptance: false, orderManager: true, checkedAt: '2026-12-11T20:52:00Z' };
+const config = { connectionId: 1, ordersEnabled: true, deliveryNotices: true, manualAcceptance: false, checkedAt: '2026-12-11T20:52:00Z' };
 
 const comoAdmin = (perms = ['platforms.configure', 'platforms.credentials']) =>
   useSessionStore.setState({ user: { id: 1, name: 'Admin', role: 'admin', permissions: perms } as never });
@@ -55,10 +56,10 @@ beforeEach(() => {
 });
 
 describe('el renglón de la tienda', () => {
-  it('una tienda de Uber conectada lleva «En Uber Eats» y «Emparejar», sin «Quitar»', async () => {
+  it('una tienda de Uber conectada lleva «Pedidos y avisos» y «Emparejar platillos», sin «Quitar»', async () => {
     montar();
-    expect(await screen.findByRole('button', { name: 'En Uber Eats: Bobah Centro' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Emparejar/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Pedidos y avisos de Bobah Centro' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Emparejar platillos/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Quitar Bobah Centro' })).not.toBeInTheDocument();
   });
 
@@ -74,7 +75,7 @@ describe('el renglón de la tienda', () => {
     montar();
     expect(await screen.findByText('Desconectada')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quitar Bobah Centro' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'En Uber Eats: Bobah Centro' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pedidos y avisos de Bobah Centro' })).not.toBeInTheDocument();
   });
 });
 
@@ -82,36 +83,40 @@ describe('conectar desde Uber Eats', () => {
   it('va a iniciar sesión en Uber con la liga que da el servidor', async () => {
     vi.mocked(integracionUber.empezar).mockResolvedValue({ authorizeUrl: 'https://login.example/authorize?x=1' });
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: /Conectar una tienda desde Uber Eats/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Agregar tienda' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Conectar desde Uber Eats/ }));
     expect(salir.a).toHaveBeenCalledWith('https://login.example/authorize?x=1');
   });
 
-  // La prueba con usuario nuevo se quedó en el formulario de siempre, abierto por omisión sin tiendas,
-  // y nunca vio el camino nuevo. Con Uber se conecta desde Uber; el alta de siempre queda plegada.
-  it('sin tiendas, el formulario de siempre no se abre solo y el camino nuevo es el principal', async () => {
+  // Dos botones para agregar competían (#473). Una sola entrada: conectar desde Uber es el camino
+  // principal y la tienda que Uber ya conectó, el segundo, dentro de la misma hoja.
+  it('sin tiendas hay una sola entrada; el formulario de siempre no se abre solo', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([]);
     montar();
-    expect(await screen.findByRole('button', { name: /Conectar una tienda desde Uber Eats/ })).toBeInTheDocument();
+    expect(await screen.findAllByRole('button', { name: /Agregar tienda|Conectar una tienda|Agregar una tienda/ })).toHaveLength(1);
     expect(screen.queryByText('¿Cuál de tus tiendas?')).not.toBeInTheDocument();
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /Agregar una tienda que Uber ya conectó/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar tienda' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Ya la conectó el soporte de Uber/ }));
+    expect(await screen.findByText('¿Cuál de tus tiendas?')).toBeInTheDocument();
   });
 
   it('sin el permiso de credenciales no se ofrece', async () => {
     comoAdmin(['platforms.configure']);
     montar();
-    await screen.findByRole('button', { name: 'En Uber Eats: Bobah Centro' });
-    expect(screen.queryByRole('button', { name: /Conectar una tienda desde Uber Eats/ })).not.toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Pedidos y avisos de Bobah Centro' });
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar tienda' }));
+    expect(screen.queryByRole('button', { name: /Conectar desde Uber Eats/ })).not.toBeInTheDocument();
   });
 });
 
 // ConfirmSheet no nombra su diálogo: se encuentra por su título.
 const dialogo = async (titulo: RegExp) => (await screen.findByText(titulo)).closest('[role="dialog"]') as HTMLElement;
 
-describe('la hoja «En Uber Eats»', () => {
+describe('la hoja «Pedidos y avisos»', () => {
   const abrir = async () => {
     montar();
-    await userEvent.click(await screen.findByRole('button', { name: 'En Uber Eats: Bobah Centro' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pedidos y avisos de Bobah Centro' }));
     const hoja = await screen.findByRole('dialog');
     await within(hoja).findByText('Recibir pedidos en el POS');
     return hoja;
@@ -119,6 +124,8 @@ describe('la hoja «En Uber Eats»', () => {
 
   it('muestra la configuración leída de Uber', async () => {
     const hoja = await abrir();
+    // El título repite el nombre del botón que la abrió.
+    expect(within(hoja).getByText('Pedidos y avisos de Bobah Centro')).toBeInTheDocument();
     expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
     expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
   });
@@ -205,21 +212,22 @@ describe('la hoja «En Uber Eats»', () => {
     expect(within(hoja).getByText(/aceptar primero en la tableta de Uber/)).toBeInTheDocument();
   });
 
-  // Dos avisos de colores apilados era el caso del dueño (#466): se ve uno, el que más limita.
-  it('con varios avisos a la vez se ve solo uno: que otro sistema recibe los pedidos gana a aceptar primero', async () => {
-    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true, orderManager: false });
+  // #471: Uber no devuelve quién recibe los pedidos, y la hoja decía siempre «otro sistema». Con la
+  // respuesta real del servidor (sin ese dato) se ve el aviso que sí aplica.
+  it('nunca dice que otro sistema recibe los pedidos', async () => {
+    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true });
     const hoja = await abrir();
-    expect(within(hoja).getByText(/los recibe otro sistema/)).toBeInTheDocument();
-    expect(within(hoja).queryByText(/aceptar primero en la tableta de Uber/)).not.toBeInTheDocument();
+    expect(within(hoja).queryByText(/otro sistema/)).not.toBeInTheDocument();
+    expect(within(hoja).getByText(/aceptar primero en la tableta de Uber/)).toBeInTheDocument();
   });
 
   // Sin permiso no se puede tocar nada, y un interruptor deshabilitado no dice por qué.
   it('sin permiso, el aviso de permisos gana a los demás', async () => {
     comoAdmin(['platforms.configure']);
-    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true, orderManager: false });
+    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true });
     const hoja = await abrir();
     expect(within(hoja).getByText(/Solo quien administra las conexiones/)).toBeInTheDocument();
-    expect(within(hoja).queryByText(/los recibe otro sistema/)).not.toBeInTheDocument();
+    expect(within(hoja).queryByText(/aceptar primero en la tableta de Uber/)).not.toBeInTheDocument();
   });
 
   it('desconectar exige escribir el nombre, sin importar mayúsculas, y se vacía al cancelar', async () => {

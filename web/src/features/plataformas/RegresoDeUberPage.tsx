@@ -75,7 +75,7 @@ export function RegresoDeUberPage() {
             <Text fontSize="lg" fontWeight="700">{listo.label} quedó conectada</Text>
           </HStack>
           <Text>
-            Falta emparejar su menú y encender «Recibir pedidos en el POS» en Conexión › En Uber Eats.
+            Falta emparejar su menú y encender «Recibir pedidos en el POS» en Conexión › Pedidos y avisos.
           </Text>
           <HStack gap={3} wrap="wrap">
             <Button minH="52px" onClick={() => navegar(`/plataformas/${listo.connectionId}/emparejar`)}>

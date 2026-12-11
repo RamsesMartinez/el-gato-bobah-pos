@@ -190,7 +190,7 @@ func TestIntegrationConfigReadsWhatTheOperatorNeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.OrdersEnabled || !got.DeliveryNotices || got.ManualAcceptance || !got.OrderManager {
+	if !got.OrdersEnabled || !got.DeliveryNotices || got.ManualAcceptance {
 		t.Fatalf("%+v", got)
 	}
 	if !strings.HasPrefix(f.got[1], "GET /v1/eats/stores/store-1/pos_data") || !strings.HasSuffix(f.got[1], "[Bearer APP-TOKEN]") {
@@ -385,5 +385,45 @@ func TestA404OfTheStoreListIsNotNotConnected(t *testing.T) {
 	_, err := clienteContra(t, srv).MerchantStores(context.Background(), "T")
 	if err == nil || errors.Is(err, ErrStoreNotConnected) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// Medido en el sandbox (issue #471): al apagar, Uber deja delivery_status_webhooks en false y el GET
+// ya no recuerda el valor de antes. Encender sin pedir los avisos tiene que pedirlos encendidos, o
+// la tienda vuelve a recibir pedidos sin que el POS sepa dónde va el repartidor.
+func TestUpdateIntegrationTurningOnAgainAsksForDeliveryNotices(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":false,"extra":7}}}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, nil); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	if !strings.Contains(last, `"delivery_status_webhooks":{"extra":7,"is_enabled":true}`) {
+		t.Fatalf("al encender, los avisos de entrega siguieron apagados: %s", last)
+	}
+}
+
+// Encender pidiendo los avisos apagados: gana lo pedido.
+func TestUpdateIntegrationTurningOnWithNoticesOffKeepsThemOff(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":false}}}`}
+	on, off := true, false
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, &off); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.got[len(f.got)-1]; !strings.Contains(last, `"delivery_status_webhooks":{"is_enabled":false}`) {
+		t.Fatalf("se encendieron avisos que no se pidieron: %s", last)
+	}
+}
+
+// Una tienda que YA recibe pedidos, con los avisos apagados a propósito y sin webhooks_version,
+// no se los enciende nadie: solo se fuerzan al encender desde apagado.
+func TestUpdateIntegrationOnARunningStoreDoesNotTurnNoticesOn(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":false}}}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, nil); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.got[len(f.got)-1]; !strings.Contains(last, `"delivery_status_webhooks":{"is_enabled":false}`) {
+		t.Fatalf("se encendieron los avisos de una tienda que ya operaba: %s", last)
 	}
 }

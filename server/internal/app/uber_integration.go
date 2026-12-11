@@ -486,7 +486,7 @@ func (s *simulatedIntegration) MerchantStores(context.Context, string) ([]domain
 func (s *simulatedIntegration) ActivateIntegration(_ context.Context, _, storeID, _, _ string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.configs[storeID] = domain.PlatformIntegration{DeliveryNotices: true, OrderManager: true}
+	s.configs[storeID] = domain.PlatformIntegration{DeliveryNotices: true}
 	return nil
 }
 
@@ -497,7 +497,7 @@ func (s *simulatedIntegration) IntegrationConfig(_ context.Context, storeID stri
 		return c, nil
 	}
 	// Una tienda que ya estaba conectada (un respaldo restaurado) se simula operando.
-	return domain.PlatformIntegration{OrdersEnabled: true, DeliveryNotices: true, OrderManager: true}, nil
+	return domain.PlatformIntegration{OrdersEnabled: true, DeliveryNotices: true}, nil
 }
 
 func (s *simulatedIntegration) UpdateIntegration(ctx context.Context, storeID string, orders, notices *bool) error {

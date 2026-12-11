@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
 import { LuLink2, LuListChecks, LuPlug, LuPlus, LuSettings2, LuTrash2 } from 'react-icons/lu';
+import { DrawerRoot, DrawerBackdrop, DrawerContent, DrawerBody, DrawerHeader, DrawerFooter } from '../../components/ui/drawer';
 import { useNavigate } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { borrarConexion, getCredentialsState, isDiDi, parejasDeLaConexion, type ConexionDePlataforma } from '../../api/plataformas';
+import { useQueryClient } from '@tanstack/react-query';
+import { borrarConexion, isDiDi, parejasDeLaConexion, type ConexionDePlataforma } from '../../api/plataformas';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import type { MenuPlatform } from '../../types/pos';
 import { Alta, DiDiAuthorization, LlaveDePedidos, PlatformConnection } from './conexion';
+import { signingKeyKey, useCredentials, useSigningKey } from './accesoDePlataforma';
 import { PlatformSection } from './PestanasDePlataforma';
 import { CONNECTIONS_KEY, storeQuery } from './usePlatformTabs';
 import { storeStatus } from './estadoDeTienda';
@@ -16,9 +18,9 @@ import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
 
 /**
- * «Conexión»: solo la plataforma de la pestaña. Primero el acceso a la app —sin él no hay lista de
- * tiendas ni menú que leer—, la llave de los pedidos en cuanto hay una tienda, y las tiendas.
- * Los chips de tienda no van: la lista de tiendas ya es eso.
+ * «Conexión» (spec 119, maqueta A «Dos paneles»): solo la plataforma de la pestaña. Arriba el panel
+ * «Acceso a …» —sin él no hay lista de tiendas ni menú que leer, ni pedidos sin la llave— y abajo el
+ * de «Tiendas», con una sola entrada para agregar. Los chips de tienda no van: la lista ya es eso.
  */
 export function ConexionPage() {
   return (
@@ -40,13 +42,11 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   const qc = useQueryClient();
   const navegar = useNavigate();
   const [abrirAlta, setAbrirAlta] = useState(false);
+  const [elegirAlta, setElegirAlta] = useState(false);
   // `parejas` null = no se pudo contar: la hoja lo dice y no ofrece quitar a ciegas.
   const [porQuitar, setPorQuitar] = useState<{ c: ConexionDePlataforma; parejas: number | null } | null>(null);
   const [quitando, setQuitando] = useState(false);
   const [errorAlQuitar, setErrorAlQuitar] = useState(false);
-  // Cambia al guardar credenciales: cambiar el secreto de DiDi abre una rotación que la fila de la
-  // llave tiene que mostrar sin recargar.
-  const [refreshKey, setRefreshKey] = useState(0);
   const didi = isDiDi(platform.name);
   // Uber se conecta y se desconecta desde aquí (spec 116); una tienda conectada no se «quita».
   const uber = platform.name.trim().toLowerCase() === 'uber eats';
@@ -56,18 +56,21 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
 
   // Sin acceso posible a la app (este sistema no sabe hablar con esa plataforma), dar de alta una
   // tienda lleva a «primero conecta», donde no hay nada que hacer: se dice qué sí se puede.
-  const cred = useQuery({
-    queryKey: ['platform-credentials', platform.id],
-    queryFn: () => getCredentialsState(platform.id),
-    retry: false,
-  });
-  const connectable = !!cred.data?.available;
+  const cred = useCredentials(platform.id);
+  const connectable = !!cred?.available;
+  const llave = useSigningKey(platform.id, connectable);
+  // Listo = el POS puede leer la plataforma y recibir sus pedidos. En DiDi la llave es el secreto de
+  // la app: con las credenciales basta.
+  const credOk = !!cred?.configured && !cred.needsRecapture;
+  const accesoListo = credOk && (didi || (!!llave?.configured && !llave.needsRecapture));
+  // Sin la respuesta de la llave no se sabe: ni «Listo» ni «Falta» (decía «Falta» mientras cargaba).
+  const accesoConocido = !!cred && (didi || llave !== undefined);
   const handManaged = platform.name.trim().toLowerCase() === 'rappi';
 
   // Con Uber, conectar se hace iniciando sesión en Uber: es el camino principal y el alta de siempre
   // (tiendas que el soporte de Uber ya conectó a la app) queda plegada. Sin tiendas, abierta por
   // omisión, escondía el camino nuevo (prueba con usuario nuevo).
-  const conectarDesdeUber = uber && puedeConectar && !!cred.data?.configured && !cred.data.needsRecapture;
+  const conectarDesdeUber = uber && puedeConectar && credOk;
 
   const refrescar = () => qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
 
@@ -97,74 +100,33 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
 
   const emparejar = (c: ConexionDePlataforma) => navegar(`/plataformas/${c.id}/emparejar`);
 
+  const agregar = () => {
+    if (conectarDesdeUber) setElegirAlta(true);
+    else setAbrirAlta(true);
+  };
+
   return (
     <VStack align="stretch" gap={4}>
-      <Box>
-        <PlatformConnection platformId={platform.id} platformName={platform.name} label={label}
-          onSaved={() => { setRefreshKey((n) => n + 1); void refrescar(); }} />
-        {stores.length > 0 && (
-          <LlaveDePedidos key={refreshKey} platformId={platform.id} platformName={label} rotationOnly={didi} />
-        )}
-      </Box>
-
-      <Box>
-        <HStack justify="space-between" wrap="wrap" gap={2}>
-          <Text fontWeight="bold">Tus tiendas</Text>
-          {/* Arriba de la lista y no al final: con dos o tres tiendas, al final queda fuera de los 600 px. */}
-          {!loading && conectarDesdeUber && (
-            <Button minH="44px"
-              onClick={() => { setFallaAlConectar(null); void empezarConexion().catch((e: unknown) => setFallaAlConectar(textoDeFalla(e))); }}>
-              <LuPlug /> Conectar una tienda desde Uber Eats
-            </Button>
-          )}
-        </HStack>
-        {fallaAlConectar && <Text color="fg.error">{fallaAlConectar}</Text>}
-        {loading && <Text color="fg.muted">Cargando…</Text>}
-        {!loading && stores.length === 0 && (
-          <Text color="fg.muted">Todavía no hay ninguna tienda de {label}.</Text>
-        )}
-        {stores.map((c) => {
-          const estado = storeStatus(c);
-          return (
-          <HStack key={c.id} data-testid="tienda" justify="space-between" borderBottomWidth="1px" py={3} wrap="wrap" gap={2}>
-            <VStack align="start" gap={0} minW={0}>
-              <HStack gap={2}>
-                <Text fontWeight="semibold">{c.label}</Text>
-                <Badge colorPalette={estado.ok ? 'green' : 'orange'}>{estado.label}</Badge>
-              </HStack>
-              {c.branchName && <Text fontSize="sm" color="fg.muted">{c.branchName}</Text>}
-            </VStack>
-            <HStack gap={2} wrap="wrap">
-              {uber && c.active && c.credentialsConfigured && (
-                <Button minH="44px" variant="outline" aria-label={`En Uber Eats: ${c.label}`} onClick={() => setEnUber(c)}>
-                  <LuSettings2 /> En Uber Eats
-                </Button>
-              )}
-              {didi ? (
-                <DiDiAuthorization connectionId={c.id} conectada={c.credentialsConfigured} onMatch={() => emparejar(c)} />
-              ) : (
-                <Button minH="44px" variant="outline" onClick={() => emparejar(c)}>
-                  <LuLink2 /> Emparejar
-                </Button>
-              )}
-              {/* Apartada de lo demás: el dedo que se resbala no cae en quitar una tienda. Una de Uber
-                  conectada no se quita: Uber le seguiría mandando pedidos (se desconecta en su hoja). */}
-              {!(uber && c.active && c.credentialsConfigured) && (
-                <Button minH="44px" ml={6} variant="ghost" colorPalette="red" aria-label={`Quitar ${c.label}`}
-                  onClick={() => void preguntar(c)}>
-                  <LuTrash2 /> Quitar
-                </Button>
-              )}
-            </HStack>
+      {connectable && (
+        <Box bg="bg.muted" borderRadius="l3" px={5} py={3}>
+          <HStack justify="space-between" minH="44px">
+            <Text fontWeight="bold">Acceso a {label}</Text>
+            {accesoConocido && <Badge colorPalette={accesoListo ? 'green' : 'orange'}>{accesoListo ? 'Listo' : 'Falta'}</Badge>}
           </HStack>
-          );
-        })}
-      </Box>
+          <PlatformConnection platformId={platform.id} platformName={platform.name} label={label}
+            onSaved={() => { void qc.invalidateQueries({ queryKey: signingKeyKey(platform.id) }); void refrescar(); }} />
+          {/* La llave es de la app y la necesita cualquier tienda: va aunque todavía no haya ninguna,
+              para que el panel no pase de «Listo» a «Falta» al agregar la primera. */}
+          <LlaveDePedidos platformId={platform.id} platformName={label} rotationOnly={didi} />
+          {/* Un solo aviso para quien no puede cambiar nada, y solo si algo falta. */}
+          {!puedeConectar && accesoConocido && !accesoListo && (
+            <Text fontSize="sm" color="fg.muted" pb={2}>Pídele a quien tenga el acceso a las apps que lo conecte.</Text>
+          )}
+        </Box>
+      )}
 
-      {/* EL FORMULARIO NO OCUPA ALTO CUANDO NO SE VA A USAR. Conectar una tienda se hace una vez
-          por sucursal; con el formulario siempre desplegado, la ocasional le cobra 250 px a la
-          tableta. Sin ninguna tienda no hay nada más que hacer aquí, así que ahí va abierto. */}
-      {!loading && !cred.isPending && !connectable && (
+      {/* Rappi y lo que este sistema no sabe conectar: un renglón, sin panel de acceso vacío. */}
+      {!loading && cred !== undefined && !connectable && (
         handManaged ? (
           <HStack gap={3} wrap="wrap">
             <Text>{label} se lleva a mano</Text>
@@ -177,16 +139,105 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         )
       )}
 
-      {!loading && connectable && ((stores.length === 0 && !conectarDesdeUber) || abrirAlta ? (
-        <Alta platformId={platform.id} platformName={platform.name} label={label}
-          onListo={() => { setAbrirAlta(false); void refrescar(); }} />
-      ) : (
-        <Button minH="44px" variant="outline" alignSelf="flex-start" onClick={() => setAbrirAlta(true)}>
-          {/* Con Uber el camino es «Conectar una tienda desde Uber Eats»; esto es para la tienda que el
-              soporte de Uber ya conectó a la app (spec 116). */}
-          <LuPlus /> {conectarDesdeUber ? 'Agregar una tienda que Uber ya conectó' : 'Conectar otra tienda'}
-        </Button>
-      ))}
+      {/* Rappi sin tiendas: el renglón de arriba lo dice todo; un panel vacío debajo repetiría. */}
+      {(connectable || stores.length > 0 || loading) && (
+      <Box bg="bg.muted" borderRadius="l3" px={5} py={3}>
+        <HStack justify="space-between" minH="44px" wrap="wrap" gap={2}>
+          <Text fontWeight="bold">Tiendas</Text>
+          {!loading && connectable && !abrirAlta && (
+            <Button minH="44px" onClick={agregar}>
+              <LuPlus /> Agregar tienda
+            </Button>
+          )}
+        </HStack>
+        {fallaAlConectar && <Text color="fg.error">{fallaAlConectar}</Text>}
+        {/* El alta se usa una vez por sucursal: plegada hasta que se pide, también sin tiendas. Bajo
+            el encabezado y no al final, donde con varias tiendas se abría fuera de la pantalla. */}
+        {!loading && connectable && abrirAlta && (
+          <Box mb={2}>
+            <Alta platformId={platform.id} platformName={platform.name} label={label}
+              onListo={() => { setAbrirAlta(false); void refrescar(); }} />
+            <Button minH="44px" variant="ghost" mt={2} onClick={() => setAbrirAlta(false)}>Cancelar</Button>
+          </Box>
+        )}
+        {loading && <Text color="fg.muted">Cargando…</Text>}
+        {!loading && stores.length === 0 && (
+          <Text color="fg.muted" py={2}>Todavía no hay ninguna tienda de {label}.</Text>
+        )}
+        {stores.map((c, i) => {
+          const estado = storeStatus(c);
+          const conectadaEnUber = uber && c.active && c.credentialsConfigured;
+          return (
+          <HStack key={c.id} data-testid="tienda" justify="space-between" borderTopWidth={i ? '1px' : 0} minH="64px" py={2} wrap="wrap" gap={2}>
+            <VStack align="start" gap={0} minW={0}>
+              <HStack gap={2}>
+                <Text fontWeight="semibold">{c.label}</Text>
+                {/* En DiDi una tienda «Conectada» puede faltar de autorizar: ese estado lo dice su
+                    autorización a la derecha, y dos estados en la misma fila se contradecían. */}
+                {!(didi && estado.ok) && <Badge colorPalette={estado.ok ? 'green' : 'orange'}>{estado.label}</Badge>}
+              </HStack>
+              {c.branchName && <Text fontSize="sm" color="fg.muted">{c.branchName}</Text>}
+            </VStack>
+            <HStack gap={2} wrap="wrap">
+              {conectadaEnUber && (
+                <Button minH="44px" variant="outline" aria-label={`Pedidos y avisos de ${c.label}`} onClick={() => setEnUber(c)}>
+                  <LuSettings2 /> Pedidos y avisos
+                </Button>
+              )}
+              {didi ? (
+                <DiDiAuthorization connectionId={c.id} conectada={c.credentialsConfigured} onMatch={() => emparejar(c)} />
+              ) : (
+                <Button minH="44px" variant="outline" onClick={() => emparejar(c)}>
+                  <LuLink2 /> Emparejar platillos
+                </Button>
+              )}
+              {/* Columna propia y fija a la derecha, vacía donde no aplica: el dedo que repite el
+                  toque del renglón de arriba no cae en quitar una tienda. Una de Uber conectada no se
+                  quita: Uber le seguiría mandando pedidos (se desconecta en su hoja). */}
+              <Box data-columna="quitar" w="110px" ml={4} display="flex" justifyContent="flex-end">
+                {!conectadaEnUber && (
+                  <Button minH="44px" variant="ghost" colorPalette="red" aria-label={`Quitar ${c.label}`}
+                    onClick={() => void preguntar(c)}>
+                    <LuTrash2 /> Quitar
+                  </Button>
+                )}
+              </Box>
+            </HStack>
+          </HStack>
+          );
+        })}
+      </Box>
+      )}
+
+      {/* Con Uber, conectar se hace iniciando sesión en Uber; la tienda que el soporte de Uber ya
+          conectó a la app (spec 116) es el segundo camino de la misma entrada, no un botón hermano. */}
+      {elegirAlta && (
+        <DrawerRoot open placement="bottom" onOpenChange={(e) => { if (!e.open) setElegirAlta(false); }}>
+          <DrawerBackdrop />
+          <DrawerContent borderTopRadius="l3">
+            <DrawerHeader pb={1}><Text fontSize="lg" fontWeight="700">Agregar tienda de {label}</Text></DrawerHeader>
+            <DrawerBody>
+              <VStack align="stretch" gap={2}>
+                <Button minH="56px" size="lg" justifyContent="flex-start"
+                  onClick={() => {
+                    setElegirAlta(false);
+                    setFallaAlConectar(null);
+                    void empezarConexion().catch((e: unknown) => setFallaAlConectar(textoDeFalla(e)));
+                  }}>
+                  <LuPlug /> Conectar desde Uber Eats
+                </Button>
+                <Button minH="56px" size="lg" variant="outline" justifyContent="flex-start"
+                  onClick={() => { setElegirAlta(false); setAbrirAlta(true); }}>
+                  <LuPlus /> Ya la conectó el soporte de Uber
+                </Button>
+              </VStack>
+            </DrawerBody>
+            <DrawerFooter>
+              <Button minH="52px" px={8} variant="outline" onClick={() => setElegirAlta(false)}>Cancelar</Button>
+            </DrawerFooter>
+          </DrawerContent>
+        </DrawerRoot>
+      )}
 
       {enUber && (
         <IntegracionDeTienda tienda={enUber} onClose={() => setEnUber(null)} onDisconnected={() => void refrescar()} />
