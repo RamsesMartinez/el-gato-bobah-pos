@@ -117,13 +117,22 @@ func (q *Queries) CountLinksOfConnection(ctx context.Context, connectionID int64
 }
 
 const countPendingIncomingOrdersOfConnection = `-- name: CountPendingIncomingOrdersOfConnection :one
-select count(*) from platform_incoming_orders where connection_id = $1 and state = 'pendiente'
+select count(*) from platform_incoming_orders
+ where connection_id = $1 and state = 'pendiente'
+   and (decide_before is null or decide_before > $2::timestamptz)
 `
+
+type CountPendingIncomingOrdersOfConnectionParams struct {
+	ConnectionID int64     `json:"connection_id"`
+	Now          time.Time `json:"now"`
+}
 
 // Pedidos por aceptar de una tienda: con alguno, no se desconecta (spec 116). Desconectada, ese
 // pedido ya no se podría aceptar ni rechazar desde aquí y el cliente se queda esperando.
-func (q *Queries) CountPendingIncomingOrdersOfConnection(ctx context.Context, connectionID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countPendingIncomingOrdersOfConnection, connectionID)
+// Vencido no cuenta (domain.IsPending): Uber cancela solo el que nadie aceptó y no avisa, así que la
+// fila se queda `pendiente` para siempre. La hora la pone el servicio, como en ListPendingIncomingOrders.
+func (q *Queries) CountPendingIncomingOrdersOfConnection(ctx context.Context, arg CountPendingIncomingOrdersOfConnectionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingIncomingOrdersOfConnection, arg.ConnectionID, arg.Now)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

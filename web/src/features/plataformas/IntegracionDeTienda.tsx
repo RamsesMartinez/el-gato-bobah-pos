@@ -49,7 +49,19 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
     setGuardando(true);
     setFalla(null);
     try {
-      setCfg(await integracionUber.cambiar(tienda.id, cambio));
+      const guardado = await integracionUber.cambiar(tienda.id, cambio);
+      setCfg(guardado);
+      // Uber puede responder 200 y conservar el valor de antes: se muestra lo que guardó, no lo pedido.
+      const sinAplicar = [
+        cambio.ordersEnabled !== undefined && cambio.ordersEnabled !== guardado.ordersEnabled
+          ? ['Recibir pedidos en el POS', guardado.ordersEnabled] as const : null,
+        cambio.deliveryNotices !== undefined && cambio.deliveryNotices !== guardado.deliveryNotices
+          ? ['Avisos de entrega', guardado.deliveryNotices] as const : null,
+      ].filter((x) => x !== null);
+      if (sinAplicar.length > 0) {
+        setFalla(sinAplicar.map(([n, on]) => `Uber Eats no lo aplicó: «${n}» sigue ${on ? 'encendido' : 'apagado'}.`).join(' '));
+        setVuelta((n) => n + 1);
+      }
     } catch (e) {
       setFalla(textoDeFalla(e));
       setVuelta((n) => n + 1);
