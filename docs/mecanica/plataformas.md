@@ -458,11 +458,16 @@ Lo que exige Uber para verificar la integración («Quality & Performance Standa
   `prep_times.default_value`). Las dos escrituras son formas exactas en
   [solo_lectura.go](../../server/internal/uber/solo_lectura.go) (`exactWriteRoute`, que rechaza `.` y
   `..`); los datos de la tienda, su reparto propio y sus días festivos siguen cerrados.
-- **El scope del token no cambió** (`eats.store eats.order eats.report`): la referencia de *Set Store
-  Status* dice que pide `eats.store`; la guía de autenticación nombra `eats.store.status.write`. Pedir
-  un scope que la app no tiene hace que Uber rechace el token entero y tumbaría pedidos y menús. Si
-  al pausar Uber responde 401/403, la pantalla dice «La app de Uber Eats no tiene permiso…»: hay que
-  activar `eats.store.status.write` en el panel de Uber y entonces agregarlo a `scopeDeLectura`.
+- **Las escrituras de tienda van con su PROPIO token** (`storeWriteScope`:
+  `eats.store eats.store.status.write`, cacheado aparte del de lectura). Medido en app-dev el
+  2026-12-11: pausar con el token de lectura (`eats.store eats.order eats.report`) da 401/403, aunque la
+  referencia de *Set Store Status* diga `eats.store`. No va en el token de lectura porque Uber niega el
+  token ENTERO si se pide un scope que la app no tiene: una app sin `eats.store.status.write` se
+  quedaría sin pedidos ni menú. Así, solo fallan pausar, reabrir y preparación, con «La app de Uber
+  Eats no tiene permiso…». La app de producción necesita ese scope aprobado por Uber.
+- **El detalle de la tienda viene dentro de `store`** (`{"store":{"prep_times":{"default_value":900}}}`,
+  medido en el sandbox), no plano como el ejemplo de la referencia; se leen las dos formas. Si esa
+  lectura falla, el estado se muestra igual y queda el log `platform_store_prep_time_unavailable`.
 - **El estado no se guarda**: vive en Uber. El servidor reusa la última lectura de cada tienda 15 s
   (en memoria del proceso; con varias réplicas cada una pregunta) y la descarta al escribir y con el
   aviso `store.status.changed`, que es «delgado» (no trae el estado). Las tabletas preguntan cada

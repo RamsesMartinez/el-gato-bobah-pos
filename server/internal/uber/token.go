@@ -16,6 +16,14 @@ import (
 // responde 401 — verificado contra el ambiente de pruebas el 2026-09-15.
 const scopeDeLectura = "eats.store eats.order eats.report"
 
+// storeWriteScope pide el token de las escrituras de tienda (spec 115): pausar, reabrir y el tiempo
+// de preparación. VA EN OTRO TOKEN, a propósito: Uber rechazó pausar con el de lectura (app-dev,
+// 2026-12-11), y un scope que la app no tiene hace que Uber niegue el token ENTERO (invalid_scope).
+// Mezclado con el de lectura, una app sin este permiso se quedaría sin pedidos ni menú; aparte,
+// solo fallan pausar, reabrir y preparación, con su mensaje. `eats.store` va también porque la
+// referencia no dice qué scope pide update-store-prep-time y ése es el de «actualizar la tienda».
+const storeWriteScope = "eats.store eats.store.status.write"
+
 // margenDeRenovacion: cuánto antes de vencer se pide uno nuevo. El token dura 30 días, así que un
 // día de colchón sobra y evita la carrera de renovarlo justo cuando expira a media lectura.
 const margenDeRenovacion = 24 * time.Hour
@@ -26,8 +34,8 @@ const margenDeRenovacion = 24 * time.Hour
 // se pide un token POR LECTURA — exactamente lo que este caché existe para evitar, y el camino al
 // «401 intermitente imposible de reproducir». Hoy Uber devuelve 30 días y no muerde; el día que
 // acorte, esto lo absorbe en vez de romperse.
-func (c *Client) margen() time.Duration {
-	vida := c.tok.vence.Sub(c.tok.emitido)
+func (t *tokenCache) margen() time.Duration {
+	vida := t.vence.Sub(t.emitido)
 	if vida > 0 && vida/2 < margenDeRenovacion {
 		return vida / 2
 	}
@@ -57,20 +65,30 @@ type tokenResponse struct {
 	Scope       string `json:"scope"`
 }
 
-// token devuelve uno válido, pidiéndolo solo si hace falta.
+// token devuelve uno válido de lectura (pedidos, menú, tienda), pidiéndolo solo si hace falta.
 func (c *Client) token(ctx context.Context) (string, error) {
-	c.tok.mu.Lock()
-	defer c.tok.mu.Unlock()
+	return c.tokenFor(ctx, &c.tok, scopeDeLectura)
+}
 
-	if c.tok.valor != "" && c.ahora().Add(c.margen()).Before(c.tok.vence) {
-		return c.tok.valor, nil
+// storeWriteToken es el de las escrituras de tienda, en su propio caché: dos tokens por proceso
+// caben de sobra en los 100 por hora.
+func (c *Client) storeWriteToken(ctx context.Context) (string, error) {
+	return c.tokenFor(ctx, &c.tokWrite, storeWriteScope)
+}
+
+func (c *Client) tokenFor(ctx context.Context, tok *tokenCache, scope string) (string, error) {
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+
+	if tok.valor != "" && c.ahora().Add(tok.margen()).Before(tok.vence) {
+		return tok.valor, nil
 	}
 
 	cuerpo := url.Values{
 		"client_id":     {c.clientID},
 		"client_secret": {c.clientSecret},
 		"grant_type":    {"client_credentials"},
-		"scope":         {scopeDeLectura},
+		"scope":         {scope},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		c.authBase+"/oauth/v2/token", strings.NewReader(cuerpo.Encode()))
@@ -98,10 +116,10 @@ func (c *Client) token(ctx context.Context) (string, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&tr); err != nil || tr.AccessToken == "" {
 		return "", fmt.Errorf("%w: la respuesta de token de %s no trae un token", ErrRespuesta, NombreDeLaPlataforma)
 	}
-	c.tok.valor = tr.AccessToken
-	c.tok.emitido = c.ahora()
-	c.tok.vence = c.tok.emitido.Add(time.Duration(tr.ExpiresIn) * time.Second)
-	return c.tok.valor, nil
+	tok.valor = tr.AccessToken
+	tok.emitido = c.ahora()
+	tok.vence = tok.emitido.Add(time.Duration(tr.ExpiresIn) * time.Second)
+	return tok.valor, nil
 }
 
 // Verify pide un token con las credenciales del cliente. Es lo que se hace al GUARDAR unas

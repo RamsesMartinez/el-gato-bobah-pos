@@ -1,13 +1,17 @@
 package uber
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -35,7 +39,9 @@ func (f *tiendaDePrueba) server(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte(f.statusBody))
 		case r.Method == http.MethodGet:
 			w.WriteHeader(or(f.detailsCode, 200))
-			_, _ = w.Write([]byte(`{"id":"s1","name":"My Store Name","orderability":{"status":"ONLINE"},"prep_times":{"default_value":900,"delay":{}}}`))
+			// La forma MEDIDA en el sandbox (2026-12-11): el detalle viene dentro de `store`, no plano como
+			// el ejemplo de la referencia.
+			_, _ = w.Write([]byte(`{"store":{"id":"s1","name":"My Store Name","orderability":{"status":"ONLINE"},"prep_times":{"default_value":900,"delay":{"status":{"type":"NORMAL"},"allowed":true}}}}`))
 		default:
 			w.WriteHeader(or(f.writeCode, 200))
 			_, _ = w.Write([]byte(f.writeBody))
@@ -211,5 +217,157 @@ func TestSetPrepTimeSendsSeconds(t *testing.T) {
 	f.writeCode = 403
 	if err := c.SetPrepTime(context.Background(), "s1", 900); !errors.Is(err, ErrMissingScopes) {
 		t.Errorf("403 dio %v", err)
+	}
+}
+
+// La referencia publica el detalle plano; el sandbox lo entrega dentro de `store`. Se leen las dos.
+func TestStoreDetailsPrepTimeInEitherShape(t *testing.T) {
+	for _, body := range []string{
+		`{"store":{"prep_times":{"default_value":1200}}}`,
+		`{"id":"s1","prep_times":{"default_value":1200,"delay":{}}}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/oauth/v2/token":
+				_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			case strings.HasSuffix(r.URL.Path, "/status"):
+				_, _ = w.Write([]byte(`{"status":"ONLINE"}`))
+			default:
+				_, _ = w.Write([]byte(body))
+			}
+		}))
+		got, err := clienteContra(t, srv).StoreStatus(context.Background(), "s1")
+		srv.Close()
+		if err != nil || got.PrepSeconds == nil || *got.PrepSeconds != 1200 {
+			t.Errorf("%s → %+v %v; quería 1200 s", body, got.PrepSeconds, err)
+		}
+	}
+}
+
+// Que falle la lectura del tiempo de preparación no esconde el estado, pero tampoco se calla: el
+// control de preparación desaparecía sin dejar rastro (app-dev, 2026-12-11).
+func TestStoreDetailsFailureIsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	for _, c := range []struct {
+		code int
+		body string
+	}{{500, `{}`}, {200, `{"store":{"prep_times":{}}}`}} {
+		buf.Reset()
+		f := &tiendaDePrueba{statusBody: `{"status":"ONLINE"}`, detailsCode: c.code}
+		srv := f.server(t)
+		if c.code == 200 {
+			srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/oauth/v2/token":
+					_, _ = w.Write([]byte(`{"access_token":"secreto-del-token","expires_in":3600}`))
+				case strings.HasSuffix(r.URL.Path, "/status"):
+					_, _ = w.Write([]byte(`{"status":"ONLINE"}`))
+				default:
+					_, _ = w.Write([]byte(c.body))
+				}
+			})
+		}
+		got, err := clienteContra(t, srv).StoreStatus(context.Background(), "s1")
+		if err != nil || got.Status != "ONLINE" {
+			t.Fatalf("HTTP %d: el estado se perdió: %+v %v", c.code, got, err)
+		}
+		if !strings.Contains(buf.String(), "platform_store_prep_time_unavailable") {
+			t.Errorf("HTTP %d %s: no quedó en el log: %q", c.code, c.body, buf.String())
+		}
+		if strings.Contains(buf.String(), "secreto-del-token") || strings.Contains(buf.String(), "Bearer") {
+			t.Errorf("el log trae el token: %q", buf.String())
+		}
+	}
+}
+
+// tokenesPorScope es un endpoint de token que entrega un token distinto por scope pedido, y puede
+// negarse a uno (invalid_scope), como Uber con una app a la que le falta el permiso.
+type tokenesPorScope struct {
+	mu      sync.Mutex
+	pedidos []string // scopes pedidos
+	niega   string   // si un scope pedido lo contiene, invalid_scope
+	usados  []string // "MÉTODO ruta token"
+}
+
+func (f *tokenesPorScope) server(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.URL.Path == "/oauth/v2/token" {
+			_ = r.ParseForm()
+			scope := r.PostForm.Get("scope")
+			f.pedidos = append(f.pedidos, scope)
+			if f.niega != "" && strings.Contains(scope, f.niega) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_scope"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"access_token":"tok:` + url.QueryEscape(scope) + `","expires_in":3600}`))
+			return
+		}
+		f.usados = append(f.usados, r.Method+" "+r.URL.Path+" "+strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if strings.HasSuffix(r.URL.Path, "/status") && r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"status":"ONLINE"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// LAS ESCRITURAS DE TIENDA VAN CON SU PROPIO TOKEN (app-dev, 2026-12-11): Uber rechazó pausar con
+// el token de lectura («eats.store eats.order eats.report»), y agregar eats.store.status.write a
+// ese token haría que una app sin ese permiso se quedara también sin pedidos ni menú.
+func TestStoreWritesUseTheirOwnTokenAndScope(t *testing.T) {
+	f := &tokenesPorScope{}
+	c := clienteContra(t, f.server(t))
+	ctx := context.Background()
+	if _, err := c.StoreStatus(ctx, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Hour)
+	if err := c.SetStoreStatus(ctx, "s1", &until); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetPrepTime(ctx, "s1", 900); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetStoreStatus(ctx, "s1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.pedidos) != 2 || f.pedidos[0] != scopeDeLectura || !strings.Contains(f.pedidos[1], "eats.store.status.write") ||
+		strings.Contains(f.pedidos[0], "status.write") {
+		t.Fatalf("scopes pedidos %q; quería uno de lectura y uno de escritura, cada uno una vez", f.pedidos)
+	}
+	for _, u := range f.usados {
+		escritura := strings.HasPrefix(u, "POST ")
+		if escritura != strings.Contains(u, "status.write") {
+			t.Errorf("%s usó el token equivocado", u)
+		}
+	}
+}
+
+func TestAMissingWriteScopeOnlyBreaksStoreWrites(t *testing.T) {
+	f := &tokenesPorScope{niega: "eats.store.status.write"}
+	c := clienteContra(t, f.server(t))
+	ctx := context.Background()
+	if err := c.SetStoreStatus(ctx, "s1", nil); !errors.Is(err, ErrMissingScopes) {
+		t.Fatalf("pausar sin el permiso: %v; quería ErrMissingScopes", err)
+	}
+	if err := c.SetPrepTime(ctx, "s1", 900); !errors.Is(err, ErrMissingScopes) {
+		t.Fatalf("tiempo sin el permiso: %v", err)
+	}
+	// La lectura (y con ella pedidos y menú, que usan el mismo token) sigue viva.
+	if r, err := c.StoreStatus(ctx, "s1"); err != nil || r.Status != "ONLINE" {
+		t.Fatalf("la lectura cayó por el permiso de escritura: %+v %v", r, err)
+	}
+	if err := c.Verify(ctx); err != nil {
+		t.Fatalf("Verify (al guardar credenciales) cayó por el permiso de escritura: %v", err)
 	}
 }
