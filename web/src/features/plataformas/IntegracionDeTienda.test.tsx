@@ -1,0 +1,178 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
+import { Provider } from '../../components/ui/provider';
+import { ConexionPage } from './ConexionPage';
+import * as api from '../../api/plataformas';
+import * as hookMenu from '../../hooks/useMenu';
+import { integracionUber } from '../../api/integracionUber';
+import { ApiError } from '../../api/client';
+import { useSessionStore } from '../../stores/session';
+import { salir } from './conectarConUber';
+
+// Conexión de Uber Eats (spec 116, maqueta B): «En Uber Eats» abre la hoja de la integración;
+// «Quitar» solo para una tienda ya desconectada; y «Conectar una tienda desde Uber Eats».
+vi.mock('../../api/plataformas', async () => {
+  const real = await vi.importActual<typeof api>('../../api/plataformas');
+  return { ...real, listarConexiones: vi.fn(), parejasDeLaConexion: vi.fn(), borrarConexion: vi.fn(), tiendasDisponibles: vi.fn(),
+    estadoDeLlave: vi.fn(), getCredentialsState: vi.fn() };
+});
+vi.mock('../../api/integracionUber', () => ({
+  integracionUber: { empezar: vi.fn(), configuracion: vi.fn(), cambiar: vi.fn(), desconectar: vi.fn() },
+}));
+vi.mock('../../hooks/useMenu');
+
+const montar = () =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/plataformas/conexion?p=6']}>
+        <Provider>
+          <ConexionPage />
+        </Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+const centro = { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Bobah Centro', branchName: 'Matriz',
+  active: true, credentialsConfigured: true, lastRead: null };
+const config = { connectionId: 1, ordersEnabled: true, deliveryNotices: true, manualAcceptance: false, orderManager: true, checkedAt: '2026-12-11T20:52:00Z' };
+
+const comoAdmin = (perms = ['platforms.configure', 'platforms.credentials']) =>
+  useSessionStore.setState({ user: { id: 1, name: 'Admin', role: 'admin', permissions: perms } as never });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(salir, 'a').mockImplementation(() => {});
+  comoAdmin();
+  vi.mocked(api.listarConexiones).mockResolvedValue([centro]);
+  vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
+  vi.mocked(api.tiendasDisponibles).mockResolvedValue([]);
+  vi.mocked(api.getCredentialsState).mockResolvedValue({ available: true, environment: 'sandbox', configured: true, needsRecapture: false, clientId: 'xxxx4f2a' } as never);
+  vi.mocked(integracionUber.configuracion).mockResolvedValue(config);
+  vi.mocked(hookMenu.useMenu).mockReturnValue({ data: { platforms: [{ id: 6, name: 'Uber Eats', markupPct: '35' }] } } as never);
+});
+
+describe('el renglón de la tienda', () => {
+  it('una tienda de Uber conectada lleva «En Uber Eats» y «Emparejar», sin «Quitar»', async () => {
+    montar();
+    expect(await screen.findByRole('button', { name: 'En Uber Eats: Bobah Centro' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Emparejar/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Quitar Bobah Centro' })).not.toBeInTheDocument();
+  });
+
+  it('una desconectada dice «Desconectada» y sí se puede quitar', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([{ ...centro, active: false }]);
+    montar();
+    expect(await screen.findByText('Desconectada')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quitar Bobah Centro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'En Uber Eats: Bobah Centro' })).not.toBeInTheDocument();
+  });
+});
+
+describe('conectar desde Uber Eats', () => {
+  it('va a iniciar sesión en Uber con la liga que da el servidor', async () => {
+    vi.mocked(integracionUber.empezar).mockResolvedValue({ authorizeUrl: 'https://login.example/authorize?x=1' });
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: /Conectar una tienda desde Uber Eats/ }));
+    expect(salir.a).toHaveBeenCalledWith('https://login.example/authorize?x=1');
+  });
+
+  it('sin el permiso de credenciales no se ofrece', async () => {
+    comoAdmin(['platforms.configure']);
+    montar();
+    await screen.findByRole('button', { name: 'En Uber Eats: Bobah Centro' });
+    expect(screen.queryByRole('button', { name: /Conectar una tienda desde Uber Eats/ })).not.toBeInTheDocument();
+  });
+});
+
+// ConfirmSheet no nombra su diálogo: se encuentra por su título.
+const dialogo = async (titulo: RegExp) => (await screen.findByText(titulo)).closest('[role="dialog"]') as HTMLElement;
+
+describe('la hoja «En Uber Eats»', () => {
+  const abrir = async () => {
+    montar();
+    await userEvent.click(await screen.findByRole('button', { name: 'En Uber Eats: Bobah Centro' }));
+    const hoja = await screen.findByRole('dialog');
+    await within(hoja).findByText('Recibir pedidos en el POS');
+    return hoja;
+  };
+
+  it('muestra la configuración leída de Uber', async () => {
+    const hoja = await abrir();
+    expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
+    expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
+    expect(within(hoja).getByText(/Consultado a Uber a las/)).toBeInTheDocument();
+  });
+
+  it('apagar los pedidos pide confirmar; si se cancela no cambia nada', async () => {
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' }));
+    const confirmar = await dialogo(/Dejar de recibir pedidos/);
+    await userEvent.click(within(confirmar).getByRole('button', { name: 'Mejor no' }));
+    expect(integracionUber.cambiar).not.toHaveBeenCalled();
+    expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
+  });
+
+  it('apagar los pedidos confirmado lo manda y muestra lo que respondió el servidor', async () => {
+    vi.mocked(integracionUber.cambiar).mockResolvedValue({ ...config, ordersEnabled: false });
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' }));
+    await userEvent.click(within(await dialogo(/Dejar de recibir pedidos/)).getByRole('button', { name: 'Dejar de recibir' }));
+    expect(integracionUber.cambiar).toHaveBeenCalledWith(1, { ordersEnabled: false });
+    expect(await within(hoja).findByRole('checkbox', { name: 'Recibir pedidos en el POS' })).not.toBeChecked();
+  });
+
+  it('si Uber no confirma, el interruptor vuelve y se dice', async () => {
+    vi.mocked(integracionUber.cambiar).mockRejectedValue(new ApiError(503, 'PLATFORM_UNAVAILABLE', 'x', 'r'));
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' }));
+    expect(integracionUber.cambiar).toHaveBeenCalledWith(1, { deliveryNotices: false });
+    expect(await within(hoja).findByText(/Uber Eats no respondió/)).toBeInTheDocument();
+    expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
+  });
+
+  it('sin el permiso de credenciales se ve pero no se cambia, y dice por qué', async () => {
+    comoAdmin(['platforms.configure']);
+    const hoja = await abrir();
+    expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeDisabled();
+    expect(within(hoja).getByText(/Solo quien administra las conexiones/)).toBeInTheDocument();
+    expect(within(hoja).queryByRole('button', { name: /Desconectar de Uber Eats/ })).not.toBeInTheDocument();
+  });
+
+  it('avisa si la tienda acepta primero en la tableta de Uber o si los pedidos los recibe otro sistema', async () => {
+    vi.mocked(integracionUber.configuracion).mockResolvedValue({ ...config, manualAcceptance: true, orderManager: false });
+    const hoja = await abrir();
+    expect(within(hoja).getByText(/aceptar primero en la tableta de Uber/)).toBeInTheDocument();
+    expect(within(hoja).getByText(/los recibe otro sistema/)).toBeInTheDocument();
+  });
+
+  it('desconectar exige escribir el nombre, sin importar mayúsculas, y se vacía al cancelar', async () => {
+    vi.mocked(integracionUber.desconectar).mockResolvedValue(undefined);
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('button', { name: /Desconectar de Uber Eats/ }));
+    let conf = await dialogo(/Desconectar Bobah Centro/);
+    const boton = () => within(conf).getByRole('button', { name: 'Desconectar' });
+    expect(boton()).toBeDisabled();
+    await userEvent.type(within(conf).getByRole('textbox'), 'bobah  centro');
+    expect(boton()).toBeEnabled();
+    await userEvent.click(within(conf).getByRole('button', { name: 'Mejor no' }));
+    await userEvent.click(within(hoja).getByRole('button', { name: /Desconectar de Uber Eats/ }));
+    conf = await dialogo(/Desconectar Bobah Centro/);
+    expect(within(conf).getByRole('textbox')).toHaveValue('');
+    await userEvent.type(within(conf).getByRole('textbox'), 'Bobah Centro');
+    await userEvent.click(boton());
+    expect(integracionUber.desconectar).toHaveBeenCalledWith(1, 'Bobah Centro');
+  });
+
+  it('con pedidos por aceptar, dice cuántos y no desconecta', async () => {
+    vi.mocked(integracionUber.desconectar).mockRejectedValue(new ApiError(409, 'PLATFORM_STORE_HAS_PENDING_ORDERS', 'x', 'r', { count: 2 } as never));
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('button', { name: /Desconectar de Uber Eats/ }));
+    const conf = await dialogo(/Desconectar Bobah Centro/);
+    await userEvent.type(within(conf).getByRole('textbox'), 'Bobah Centro');
+    await userEvent.click(within(conf).getByRole('button', { name: 'Desconectar' }));
+    expect(await screen.findByText(/Hay 2 pedidos por aceptar/)).toBeInTheDocument();
+  });
+});

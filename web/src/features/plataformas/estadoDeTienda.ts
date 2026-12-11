@@ -4,6 +4,8 @@ import type { ConexionDePlataforma } from '../../api/plataformas';
 // pantallas no se contradigan. La autorización de DiDi no viene en la lista de tiendas (se consulta
 // aparte, tienda por tienda), así que aquí no cuenta; la fila de Conexión la muestra al lado.
 export function storeStatus(c: Pick<ConexionDePlataforma, 'active' | 'credentialsConfigured'>): { label: string; ok: boolean } {
-  const ok = c.active && c.credentialsConfigured;
+  // Inactiva = desconectada de la plataforma (spec 116): para volver, se conecta otra vez.
+  if (!c.active) return { label: 'Desconectada', ok: false };
+  const ok = c.credentialsConfigured;
   return { label: ok ? 'Recibe pedidos' : 'Sin conexión', ok };
 }

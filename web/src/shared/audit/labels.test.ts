@@ -31,6 +31,7 @@ const FROM_SERVER = [
   'api_token.created', 'api_token.revoked', 'mcp.tool_called',
   'report.resent',
   'platform_store.paused', 'platform_store.reopened', 'platform_store.prep_time_changed',
+  'platform_store.connected', 'platform_store.integration_changed', 'platform_store.disconnected',
 ];
 
 test('cada acción del servidor tiene etiqueta en español', () => {
@@ -151,4 +152,17 @@ test('pausar, reabrir y el tiempo de preparación se leen en palabras de quien o
     .toBe('Sucursal Centro · preparación 15 → 20 min');
   expect(summarizeEvent('platform_store.prep_time_changed', null, { store: 'Sucursal Centro', minutes: 20 }))
     .toBe('Sucursal Centro · preparación 20 min');
+});
+
+// La integración de la tienda (spec 116): qué cambió, en palabras de quien opera.
+test('conectar, cambiar y desconectar la tienda de Uber se leen en palabras de quien opera', () => {
+  expect(summarizeEvent('platform_store.connected', null, { store: 'Sucursal Centro', reactivated: true }))
+    .toBe('Sucursal Centro · conectada otra vez');
+  expect(summarizeEvent('platform_store.integration_changed', { ordersEnabled: true, deliveryNotices: true },
+    { store: 'Sucursal Centro', ordersEnabled: false, deliveryNotices: true }))
+    .toBe('Sucursal Centro · pedidos en el POS apagados');
+  expect(summarizeEvent('platform_store.integration_changed', { ordersEnabled: true, deliveryNotices: false },
+    { store: 'Sucursal Centro', ordersEnabled: true, deliveryNotices: true }))
+    .toBe('Sucursal Centro · avisos de entrega encendidos');
+  expect(summarizeEvent('platform_store.disconnected', null, { store: 'Sucursal Centro' })).toBe('Sucursal Centro');
 });

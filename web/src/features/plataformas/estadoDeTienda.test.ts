@@ -5,7 +5,8 @@ import { storeStatus } from './estadoDeTienda';
 it.each([
   [true, true, 'Recibe pedidos', true],
   [true, false, 'Sin conexión', false],
-  [false, true, 'Sin conexión', false],
+  // Desconectada de la plataforma (spec 116): no es lo mismo que «falta el acceso a la app».
+  [false, true, 'Desconectada', false],
 ])('activa=%s, con acceso=%s → %s', (active, credentialsConfigured, label, ok) => {
   expect(storeStatus({ active, credentialsConfigured })).toEqual({ label, ok });
 });

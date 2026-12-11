@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
-import { LuLink2, LuListChecks, LuPlus, LuTrash2 } from 'react-icons/lu';
+import { LuLink2, LuListChecks, LuPlug, LuPlus, LuSettings2, LuTrash2 } from 'react-icons/lu';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { borrarConexion, getCredentialsState, isDiDi, parejasDeLaConexion, type ConexionDePlataforma } from '../../api/plataformas';
@@ -10,6 +10,10 @@ import { Alta, DiDiAuthorization, LlaveDePedidos, PlatformConnection } from './c
 import { PlatformSection } from './PestanasDePlataforma';
 import { CONNECTIONS_KEY, storeQuery } from './usePlatformTabs';
 import { storeStatus } from './estadoDeTienda';
+import { IntegracionDeTienda } from './IntegracionDeTienda';
+import { empezarConexion, textoDeFalla } from './conectarConUber';
+import { can } from '../../app/permissions';
+import { useSessionStore } from '../../stores/session';
 
 /**
  * «Conexión»: solo la plataforma de la pestaña. Primero el acceso a la app —sin él no hay lista de
@@ -44,6 +48,11 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   // llave tiene que mostrar sin recargar.
   const [refreshKey, setRefreshKey] = useState(0);
   const didi = isDiDi(platform.name);
+  // Uber se conecta y se desconecta desde aquí (spec 116); una tienda conectada no se «quita».
+  const uber = platform.name.trim().toLowerCase() === 'uber eats';
+  const puedeConectar = can('platforms.credentials', useSessionStore((s) => s.user));
+  const [enUber, setEnUber] = useState<ConexionDePlataforma | null>(null);
+  const [fallaAlConectar, setFallaAlConectar] = useState<string | null>(null);
 
   // Sin acceso posible a la app (este sistema no sabe hablar con esa plataforma), dar de alta una
   // tienda lleva a «primero conecta», donde no hay nada que hacer: se dice qué sí se puede.
@@ -110,7 +119,12 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
               </HStack>
               {c.branchName && <Text fontSize="sm" color="fg.muted">{c.branchName}</Text>}
             </VStack>
-            <HStack gap={2}>
+            <HStack gap={2} wrap="wrap">
+              {uber && c.active && (
+                <Button minH="44px" variant="outline" aria-label={`En Uber Eats: ${c.label}`} onClick={() => setEnUber(c)}>
+                  <LuSettings2 /> En Uber Eats
+                </Button>
+              )}
               {didi ? (
                 <DiDiAuthorization connectionId={c.id} conectada={c.credentialsConfigured} onMatch={() => emparejar(c)} />
               ) : (
@@ -118,11 +132,14 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
                   <LuLink2 /> Emparejar
                 </Button>
               )}
-              {/* Apartada de lo demás: el dedo que se resbala no cae en quitar una tienda. */}
-              <Button minH="44px" ml={6} variant="ghost" colorPalette="red" aria-label={`Quitar ${c.label}`}
-                onClick={() => void preguntar(c)}>
-                <LuTrash2 /> Quitar
-              </Button>
+              {/* Apartada de lo demás: el dedo que se resbala no cae en quitar una tienda. Una de Uber
+                  conectada no se quita: Uber le seguiría mandando pedidos (se desconecta en su hoja). */}
+              {!(uber && c.active) && (
+                <Button minH="44px" ml={6} variant="ghost" colorPalette="red" aria-label={`Quitar ${c.label}`}
+                  onClick={() => void preguntar(c)}>
+                  <LuTrash2 /> Quitar
+                </Button>
+              )}
             </HStack>
           </HStack>
           );
@@ -145,6 +162,16 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         )
       )}
 
+      {!loading && uber && puedeConectar && cred.data?.configured && !cred.data.needsRecapture && (
+        <VStack align="start" gap={1}>
+          <Button minH="44px" alignSelf="flex-start"
+            onClick={() => { setFallaAlConectar(null); void empezarConexion().catch((e: unknown) => setFallaAlConectar(textoDeFalla(e))); }}>
+            <LuPlug /> Conectar una tienda desde Uber Eats
+          </Button>
+          {fallaAlConectar && <Text color="fg.error">{fallaAlConectar}</Text>}
+        </VStack>
+      )}
+
       {!loading && connectable && (stores.length === 0 || abrirAlta ? (
         <Alta platformId={platform.id} platformName={platform.name} label={label}
           onListo={() => { setAbrirAlta(false); void refrescar(); }} />
@@ -153,6 +180,10 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
           <LuPlus /> Conectar otra tienda
         </Button>
       ))}
+
+      {enUber && (
+        <IntegracionDeTienda tienda={enUber} onClose={() => setEnUber(null)} onDisconnected={() => void refrescar()} />
+      )}
 
       {porQuitar && porQuitar.parejas === null ? (
         <ConfirmSheet

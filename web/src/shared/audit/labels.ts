@@ -63,6 +63,9 @@ export const ACTION_LABELS: Record<string, string> = {
   'platform_store.paused': 'Pausó la tienda de Uber Eats',
   'platform_store.reopened': 'Reabrió la tienda de Uber Eats',
   'platform_store.prep_time_changed': 'Cambió el tiempo de preparación en Uber Eats',
+  'platform_store.connected': 'Conectó una tienda de Uber Eats',
+  'platform_store.integration_changed': 'Cambió la conexión con Uber Eats',
+  'platform_store.disconnected': 'Desconectó una tienda de Uber Eats',
   'settings.waste_threshold': 'Cambió el tope de aprobación',
   'settings.count_limits_changed': 'Cambió los límites del conteo',
   'ingredient.created': 'Creó el artículo',
@@ -221,6 +224,14 @@ function summarizeStore(action: string, before: ChangeData, after: ChangeData, z
   if (action === 'platform_store.paused') {
     if (typeof after?.duration === 'string') parts.push(PAUSAS[after.duration] ?? after.duration);
     if (typeof after?.until === 'string') parts.push(`hasta las ${soloHora(after.until, zona)}`);
+  }
+  if (action === 'platform_store.connected' && after?.reactivated === true) parts.push('conectada otra vez');
+  if (action === 'platform_store.integration_changed') {
+    const sw = (k: string, nombre: string, f: string, m: string) => {
+      if (typeof after?.[k] === 'boolean' && before?.[k] !== after[k]) parts.push(`${nombre} ${after[k] ? m : f}`);
+    };
+    sw('ordersEnabled', 'pedidos en el POS', 'apagados', 'encendidos');
+    sw('deliveryNotices', 'avisos de entrega', 'apagados', 'encendidos');
   }
   if (action === 'platform_store.prep_time_changed' && typeof after?.minutes === 'number') {
     parts.push(typeof before?.minutes === 'number'
