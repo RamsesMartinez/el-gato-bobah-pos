@@ -85,9 +85,6 @@ export function LiquidacionSheet({ orderId, plataforma, folio, total, isOpen, on
           <Text fontSize="lg" fontWeight="700">
             {[`Liquidación de ${plataforma}`, folio, total !== undefined ? money(total) : null].filter(Boolean).join(' · ')}
           </Text>
-          <Text fontSize="sm" color="fg.muted">
-            Copia los importes tal como vienen en el documento de pago.
-          </Text>
         </DrawerHeader>
         <DrawerBody flex="1" minH={0} overflowY="auto" pb={2}>
           {isLoading ? (

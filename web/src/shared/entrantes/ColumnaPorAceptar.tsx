@@ -66,7 +66,7 @@ export function ColumnaPorAceptar({ oculta = false }: { oculta?: boolean }) {
       const quien = p.customerName || p.displayId;
       toaster.create({
         title: creado.reference ? `Pedido ${creado.reference} aceptado` : `Pedido de ${quien} aceptado`,
-        description: 'Ya está en cocina.', type: 'success',
+        type: 'success',
       });
     } catch (e) {
       // Cada causa dice la suya (avisoDeDecisionFallida): otra tableta, vencido, cancelado allá,

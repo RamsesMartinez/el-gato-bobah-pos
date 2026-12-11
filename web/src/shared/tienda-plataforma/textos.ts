@@ -33,7 +33,7 @@ export function errorDeAccion(e: unknown): string {
   const code = e instanceof ApiError ? e.code : '';
   switch (code) {
     case 'STORE_REOPEN_BLOCKED':
-      return 'Uber Eats no permite reabrir por ahora porque detectó una falla al recibir pedidos. Intenta en unos minutos.';
+      return 'Uber Eats no deja reabrir por ahora. Intenta en unos minutos.';
     case 'PLATFORM_CREDENTIALS_MISSING_SCOPES':
       return PROBLEMAS.missing_permission;
     case 'PLATFORM_CREDENTIALS_REJECTED':

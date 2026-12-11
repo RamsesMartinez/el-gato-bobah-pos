@@ -113,7 +113,7 @@ describe('ConexionPage', () => {
 
   it('Rappi se lleva a mano y manda a Menú y precios', async () => {
     montar('/plataformas/conexion?p=7');
-    expect(await screen.findByText('Rappi se lleva a mano: sus precios se capturan en Menú y precios.')).toBeInTheDocument();
+    expect(await screen.findByText('Rappi se lleva a mano')).toBeInTheDocument();
     expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Menú y precios/ }));
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
@@ -595,7 +595,9 @@ describe('DiDi (spec 105)', () => {
   it('da de alta la tienda sin pedir cuál: el sistema le pone su identificador', async () => {
     vi.mocked(api.crearConexion).mockResolvedValue({ id: 9 });
     montar('/plataformas/conexion?p=5');
-    expect(await screen.findByText(/autoriza la tienda en DiDi desde «Tus tiendas»/)).toBeInTheDocument();
+    expect(await screen.findByText(/Conectar una tienda de/)).toBeInTheDocument();
+    // La fila de la tienda ya dice «Falta autorizar en DiDi»: el formulario no lo repite (#466).
+    expect(screen.queryByText(/autoriza la tienda en DiDi/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Elige tu tienda/ })).not.toBeInTheDocument();
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
     await userEvent.type(screen.getByPlaceholderText('Sucursal Centro'), 'DiDi Centro');

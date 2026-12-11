@@ -39,7 +39,7 @@ describe('botón de la tienda en Pedidos', () => {
     tiendas.pausar.mockResolvedValue(pausada);
     montar(['platforms.store_pause'], [abierta]);
     fireEvent.click(await screen.findByRole('button', { name: /Uber Eats · Abierta/ }));
-    expect(await screen.findByText('Abierta: recibe pedidos')).toBeTruthy();
+    expect(await screen.findByText('Abierta')).toBeTruthy();
     expect(screen.getByText('Actualizado 02:52 p.m.')).toBeTruthy();
     for (const d of ['15 min', '30 min', '1 h', '2 h', 'Resto del día']) expect(screen.getByRole('button', { name: d })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '30 min' }));
@@ -99,12 +99,12 @@ describe('la hoja de una tienda', () => {
     tiendas.reabrir.mockRejectedValue(new ApiError(409, 'STORE_REOPEN_BLOCKED', 'la plataforma no permite…', 'r1'));
     montar(['platforms.store_pause'], [], <BloqueDeTienda tienda={pausada} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Reabrir ahora' }));
-    expect(await screen.findByText(/Uber Eats no permite reabrir por ahora porque detectó una falla al recibir pedidos/)).toBeTruthy();
+    expect(await screen.findByText('Uber Eats no deja reabrir por ahora. Intenta en unos minutos.')).toBeTruthy();
   });
 
   test('sin permiso de pausar se ve el estado pero no las acciones', async () => {
     montar(['platforms.configure'], [], <BloqueDeTienda tienda={abierta} />);
-    expect(await screen.findByText('Abierta: recibe pedidos')).toBeTruthy();
+    expect(await screen.findByText('Abierta')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '30 min' })).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe('lo que encontró la revisión de código', () => {
     tiendas.reabrir.mockRejectedValue(new ApiError(409, 'STORE_REOPEN_BLOCKED', 'x', 'r'));
     montar(['platforms.store_pause'], [pausada], <FranjaDeTiendaPausada />);
     fireEvent.click(await screen.findByRole('button', { name: 'Reabrir' }));
-    expect(await screen.findByText(/Uber Eats no permite reabrir por ahora/)).toBeTruthy();
+    expect(await screen.findByText(/Uber Eats no deja reabrir por ahora/)).toBeTruthy();
   });
 
   test('la hoja de varias pausadas no se vuelve a abrir sola cuando se reabrieron todas', async () => {

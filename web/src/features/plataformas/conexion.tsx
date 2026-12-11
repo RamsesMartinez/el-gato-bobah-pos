@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, HStack, IconButton, Input, Text, VStack } from '@chakra-ui/react';
 import { LuCircleHelp, LuExternalLink, LuKeyRound, LuLink2, LuPlug, LuPlus, LuRefreshCw } from 'react-icons/lu';
 import { Picker } from '../../components/Picker';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import {
   crearConexion,
   createAuthorizationLink,
@@ -95,11 +96,6 @@ export function Alta({ platformId, platformName, label: brandLabel, onListo }: {
         Conectar una tienda de {shown}
       </Text>
       <VStack align="stretch" gap={3}>
-        {didi && (
-          <Text fontSize="sm" color="fg.muted">
-            Después de conectarla, autoriza la tienda en DiDi desde «Tus tiendas».
-          </Text>
-        )}
         {!didi && (
           <VStack align="stretch" gap={1}>
             <Text fontSize="sm" color="fg.muted">
@@ -489,20 +485,25 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
 
       {editando && (
         <VStack align="stretch" gap={2} mt={2}>
-          <Input
-            type="password"
-            autoComplete="off"
-            aria-label={`Llave de firma de ${platformName}`}
-            placeholder="Pega aquí la llave"
-            value={llave}
-            onChange={(e) => setLlave(e.target.value)}
-            minH="44px"
-          />
-          {estado.configured && (
-            <Text fontSize="sm" color="fg.muted">
-              La llave actual sigue sirviendo hasta que retires la anterior.
-            </Text>
-          )}
+          {(() => {
+            const campo = (
+              <Input
+                type="password"
+                autoComplete="off"
+                aria-label={`Llave de firma de ${platformName}`}
+                placeholder="Pega aquí la llave"
+                value={llave}
+                onChange={(e) => setLlave(e.target.value)}
+                minH="44px"
+                flex="1"
+              />
+            );
+            return estado.configured ? (
+              <LabelWithInfo label="Qué pasa con la llave actual" info="La llave actual sigue sirviendo hasta que retires la anterior.">
+                {campo}
+              </LabelWithInfo>
+            ) : campo;
+          })()}
           {error && <Text color="fg.error">{error}</Text>}
           <HStack gap={2}>
             <Button minH="44px" variant="outline" onClick={cerrar}>

@@ -104,7 +104,6 @@ function EnUberEats({ connectionId }: { connectionId: number }) {
   if (!tienda) return null;
   return (
     <Box bg="bg.muted" borderRadius="md" p={3} mt={3}>
-      <Text fontWeight="700" mb={1}>En Uber Eats</Text>
       <BloqueDeTienda tienda={tienda} />
     </Box>
   );
@@ -123,7 +122,7 @@ function WithoutStores({ platform, label }: { platform: MenuPlatform; label: str
   return (
     <Box borderWidth="1px" borderRadius="lg" p={4} bg="bg.panel" maxW="720px">
       <Text fontWeight="700">
-        {conectable ? `${label} no está conectado` : `${label} se lleva a mano. Sus precios se capturan en Menú y precios.`}
+        {conectable ? `${label} no está conectado` : `${label} se lleva a mano`}
       </Text>
       <HStack mt={3}>
         {conectable ? (
