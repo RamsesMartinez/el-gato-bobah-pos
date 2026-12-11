@@ -69,7 +69,7 @@ describe('ResumenPage', () => {
     montar();
     expect(await screen.findByText('Sucursal Centro', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getByText('Sucursal: Matriz')).toBeInTheDocument();
-    expect(screen.getByText('Recibe pedidos')).toBeInTheDocument();
+    expect(screen.getByText('Conectada')).toBeInTheDocument();
     expect(screen.getByText(/Menú leído el/)).toBeInTheDocument();
     expect(await screen.findByText('12 platillos sin pareja')).toBeInTheDocument();
     expect(api.diferencias).toHaveBeenCalledWith(1);
@@ -121,7 +121,7 @@ describe('ResumenPage', () => {
 
   it('una tienda que recibe pedidos no ofrece ir a Conexión', async () => {
     montar();
-    await screen.findByText('Recibe pedidos');
+    await screen.findByText('Conectada');
     expect(screen.queryByRole('button', { name: /Ir a Conexión/ })).not.toBeInTheDocument();
   });
 

@@ -119,6 +119,9 @@ describe('la hoja «En Uber Eats»', () => {
 
   it('muestra la configuración leída de Uber', async () => {
     const hoja = await abrir();
+    // El texto de cada renglón dice lo que pasa HOY, no lo que pasaría apagado (prueba con usuario nuevo).
+    expect(within(hoja).getByText('Los pedidos de Uber entran al POS')).toBeInTheDocument();
+    expect(within(hoja).queryByText(/llegan solo a la tableta/)).not.toBeInTheDocument();
     expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
     expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
     expect(within(hoja).getByText(/Consultado a Uber a las/)).toBeInTheDocument();

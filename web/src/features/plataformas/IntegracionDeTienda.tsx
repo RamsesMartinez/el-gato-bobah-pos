@@ -98,13 +98,16 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
               </HStack>
             )}
             {!cfg && !falla && <Text color="fg.muted">Consultando a Uber Eats…</Text>}
+            {/* Separados: dos interruptores pegados se tocan uno por otro (prueba con usuario nuevo). */}
             {cfg && (
-              <VStack align="stretch" gap={1}>
-                <Fila label="Recibir pedidos en el POS" nota="Apagado, los pedidos llegan solo a la tableta de Uber">
+              <VStack align="stretch" gap={3}>
+                <Fila label="Recibir pedidos en el POS"
+                  nota={cfg.ordersEnabled ? 'Los pedidos de Uber entran al POS' : 'Apagado: los pedidos llegan solo a la tableta de Uber'}>
                   <Interruptor key={`p${vuelta}`} aria-label="Recibir pedidos en el POS" checked={cfg.ordersEnabled} disabled={!puede || guardando}
                     onCheckedChange={(e) => (e.checked ? void cambiar({ ordersEnabled: true }) : setApagar(true))} />
                 </Fila>
-                <Fila label="Avisos de entrega" nota="El POS sabe dónde va el repartidor sin preguntar">
+                <Fila label="Avisos de entrega"
+                  nota={cfg.deliveryNotices ? 'Uber avisa al POS dónde va el repartidor' : 'Apagados: el POS le pregunta a Uber cada minuto'}>
                   <Interruptor key={`a${vuelta}`} aria-label="Avisos de entrega" checked={cfg.deliveryNotices} disabled={!puede || guardando}
                     onCheckedChange={(e) => void cambiar({ deliveryNotices: e.checked })} />
                 </Fila>
@@ -170,7 +173,7 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
 
 function Fila({ label, nota, children }: { label: string; nota: string; children: React.ReactNode }) {
   return (
-    <HStack justify="space-between" minH="44px" gap={3}>
+    <HStack justify="space-between" minH="56px" gap={3}>
       <VStack align="start" gap={0} minW={0}>
         <Text>{label}</Text>
         <Text fontSize="sm" color="fg.muted">{nota}</Text>

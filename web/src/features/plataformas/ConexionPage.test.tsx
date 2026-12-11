@@ -286,7 +286,7 @@ describe('ConexionPage', () => {
     ]);
     montar();
     const centro = (await screen.findByText('Matriz')).closest('[data-testid="tienda"]') as HTMLElement;
-    expect(within(centro).getByText('Recibe pedidos')).toBeInTheDocument();
+    expect(within(centro).getByText('Conectada')).toBeInTheDocument();
     const sur = screen.getByText('Sur').closest('[data-testid="tienda"]') as HTMLElement;
     // El mismo estado, con las mismas palabras, que la tarjeta de Resumen.
     expect(within(sur).getByText('Sin conexión')).toBeInTheDocument();

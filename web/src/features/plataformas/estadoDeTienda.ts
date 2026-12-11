@@ -7,5 +7,7 @@ export function storeStatus(c: Pick<ConexionDePlataforma, 'active' | 'credential
   // Inactiva = desconectada de la plataforma (spec 116): para volver, se conecta otra vez.
   if (!c.active) return { label: 'Desconectada', ok: false };
   const ok = c.credentialsConfigured;
-  return { label: ok ? 'Recibe pedidos' : 'Sin conexión', ok };
+  // «Conectada» y no «Recibe pedidos»: con Uber, una tienda conectada puede tener los pedidos apagados
+  // (spec 116), y eso se ve en su hoja «En Uber Eats».
+  return { label: ok ? 'Conectada' : 'Sin conexión', ok };
 }
