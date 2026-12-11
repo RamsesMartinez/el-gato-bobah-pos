@@ -97,7 +97,7 @@ describe('conectar desde Uber Eats', () => {
     expect(screen.queryByText('¿Cuál de tus tiendas?')).not.toBeInTheDocument();
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Agregar tienda' }));
-    await userEvent.click(await screen.findByRole('button', { name: /Ya está conectada en Uber/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Ya la conectó el soporte de Uber/ }));
     expect(await screen.findByText('¿Cuál de tus tiendas?')).toBeInTheDocument();
   });
 

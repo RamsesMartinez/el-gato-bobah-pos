@@ -57,7 +57,7 @@ Una pantalla con disposición cambiada: **Plataformas › Conexión** (`web/src/
 
 1. **Panel «Acceso a {plataforma}»** (`bg.muted`, `borderRadius="l3"`): encabezado con el nombre y una insignia de estado de conjunto («Listo» / «Falta»). Un renglón por dato: «Credenciales de la app · Guardadas» (DiDi y Uber), «Llave de pedidos · Guardada» (solo Uber, solo con al menos una tienda) y, en DiDi durante una rotación, el secreto anterior. Cada renglón: nombre, estado, `InfoButton` que abre qué es y dónde se consigue debajo del renglón, y «Cambiar» a la derecha (sólido cuando falta). Al cambiar, el formulario se despliega dentro del renglón, como hoy.
 2. **Panel «Tiendas»**: encabezado con «Agregar tienda» (único). Un renglón por tienda: nombre, insignia de estado, sucursal; a la derecha «Pedidos y avisos» (Uber conectada) y «Emparejar platillos»; DiDi sin autorizar muestra «Autorizar en DiDi» / «Ya autoricé» (componente de hoy); «Quitar» apartado y solo donde hoy aparece.
-3. **«Agregar tienda»** abre una hoja inferior: en Uber, «Conectar desde Uber Eats» (principal) y «Ya está conectada en Uber» (abre el alta de hoy); en DiDi, el alta de hoy directo.
+3. **«Agregar tienda»** abre una hoja inferior: en Uber, «Conectar desde Uber Eats» (principal) y «Ya la conectó el soporte de Uber» (abre el alta de hoy); en DiDi, el alta de hoy directo.
 4. **Rappi y plataformas no conectables**: un renglón, sin panel de acceso.
 5. Medido en la maqueta: con 3 tiendas el contenido termina a 591 px de 854.
 
@@ -107,3 +107,11 @@ web/src/features/plataformas/*.test.tsx             # ajustar y agregar
 ## Complexity Tracking
 
 Sin violaciones.
+
+## Prueba con usuario nuevo (2026-12-11)
+
+Contra la app local (`make start` del worktree) a 1280×854 y 2560×1440, con los datos de plataforma simulados en el navegador (inventados; la base local no tiene Uber ni DiDi conectados). Medido: controles de al menos 44 px, con 3 tiendas la última termina a 536 px de 854 y no hay desplazamiento.
+
+- Acertó sin dudar: si Uber está listo, dónde se apagan los pedidos de una tienda, dónde se emparejan platillos, qué falta en DiDi y qué es Rappi.
+- Corregido: en DiDi la insignia «Conectada» contradecía «Falta autorizar en DiDi» (ahora el estado lo dice solo la autorización), y «Ya está conectada en Uber» no se entendía (ahora «Ya la conectó el soporte de Uber»).
+- Sin cambio, a propósito: qué son las credenciales solo se entiende con el (i) (#466: el detalle va ahí); la ayuda nombra «webhooks» y «Signing Key» porque son los nombres que muestra el portal donde se copian.

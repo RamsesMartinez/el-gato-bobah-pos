@@ -710,6 +710,17 @@ describe('DiDi (spec 105)', () => {
     expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
   });
 
+  // Prueba con usuario nuevo: «Conectada» en verde junto a «Falta autorizar en DiDi» se contradecían.
+  // En DiDi el estado de la tienda lo dice su autorización, una sola vez.
+  it('una tienda sin autorizar no dice también «Conectada»', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
+    vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);
+    montar('/plataformas/conexion?p=5');
+    const fila = await screen.findByTestId('tienda');
+    expect(await within(fila).findByText('Falta autorizar en DiDi')).toBeInTheDocument();
+    expect(within(fila).queryByText('Conectada')).not.toBeInTheDocument();
+  });
+
   it('un acceso vencido no se ve como ligado', async () => {
     vi.mocked(api.getCredentialsState).mockResolvedValue(didiConnected);
     vi.mocked(api.listarConexiones).mockResolvedValue([didiStore]);

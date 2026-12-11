@@ -47,13 +47,13 @@ Sin tareas: no hay dependencias, esquema ni configuración nuevos.
 
 **Independent test**: vitest de `ConexionPage`.
 
-- [X] T011 [US3] Tests en rojo: un solo «Agregar tienda» por pestaña; en Uber abre hoja con «Conectar desde Uber Eats» y «Ya está conectada en Uber» (que despliega el alta de hoy); en DiDi despliega el alta directo; sin tiendas no hay formulario desplegado, en web/src/features/plataformas/ConexionPage.test.tsx
+- [X] T011 [US3] Tests en rojo: un solo «Agregar tienda» por pestaña; en Uber abre hoja con «Conectar desde Uber Eats» y «Ya la conectó el soporte de Uber» (que despliega el alta de hoy); en DiDi despliega el alta directo; sin tiendas no hay formulario desplegado, en web/src/features/plataformas/ConexionPage.test.tsx
 - [X] T012 [US3] Botón único en el encabezado de «Tiendas», hoja inferior de dos caminos para Uber que cierra con «Cancelar», alta plegada por omisión, en web/src/features/plataformas/ConexionPage.tsx
 
 ## Phase 8: Polish
 
 - [X] T013 /revision-de-codigo sobre el diff; cada hallazgo corregido con su test
-- [ ] T014 Prueba con usuario nuevo a 1280×854 (y 2K) contra el `make start` del worktree: SC-001, SC-002, SC-003, SC-006; capturas solo en test-results/ o el scratchpad
+- [X] T014 Prueba con usuario nuevo a 1280×854 (y 2K) contra el `make start` del worktree: SC-001, SC-002, SC-003, SC-006; capturas solo en test-results/ o el scratchpad
 - [ ] T015 `make ci-local` verde; PR a develop
 
 ## Dependencies

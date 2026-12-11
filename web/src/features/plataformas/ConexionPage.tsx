@@ -172,7 +172,9 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
             <VStack align="start" gap={0} minW={0}>
               <HStack gap={2}>
                 <Text fontWeight="semibold">{c.label}</Text>
-                <Badge colorPalette={estado.ok ? 'green' : 'orange'}>{estado.label}</Badge>
+                {/* En DiDi una tienda «Conectada» puede faltar de autorizar: ese estado lo dice su
+                    autorización a la derecha, y dos estados en la misma fila se contradecían. */}
+                {!(didi && estado.ok) && <Badge colorPalette={estado.ok ? 'green' : 'orange'}>{estado.label}</Badge>}
               </HStack>
               {c.branchName && <Text fontSize="sm" color="fg.muted">{c.branchName}</Text>}
             </VStack>
@@ -226,7 +228,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
                 </Button>
                 <Button minH="56px" size="lg" variant="outline" justifyContent="flex-start"
                   onClick={() => { setElegirAlta(false); setAbrirAlta(true); }}>
-                  <LuPlus /> Ya está conectada en Uber
+                  <LuPlus /> Ya la conectó el soporte de Uber
                 </Button>
               </VStack>
             </DrawerBody>
