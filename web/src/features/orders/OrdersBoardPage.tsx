@@ -20,6 +20,7 @@ import { printHtmlOffscreen } from '../../utils/printReceipt';
 import { useOrderEvents } from '../../hooks/useOrderEvents';
 import { ReprintTicket } from '../../shared/tickets/ReprintTicket';
 import { CobrarSheet } from '../../shared/CobrarSheet';
+import { AvisoDeAlergia } from '../../components/AvisoDeAlergia';
 import { DevolucionSheet } from './DevolucionSheet';
 import { NoEntregados } from './NoEntregados';
 import { CancelarRenglonDialog } from '../../shared/CancelarRenglonDialog';
@@ -183,8 +184,9 @@ export function OrdersBoardPage() {
     onError: conError('No se pudo entregar'),
   });
   const cancelMut = useMutation({
-    mutationFn: ({ id, reason, devolver, cardFolio }: { id: number; reason: string; devolver: boolean; cardFolio?: string }) =>
-      posApi.cancelOrder(id, reason, devolver, cardFolio),
+    mutationFn: ({ id, reason, devolver, cardFolio, plataforma }: {
+      id: number; reason: string; devolver: boolean; cardFolio?: string; plataforma?: { reason: string; details?: string };
+    }) => posApi.cancelOrder(id, reason, devolver, cardFolio, plataforma?.reason, plataforma?.details),
     onSuccess: invalidateAll,
     // Un pedido del que ya salió comida no se cancela: reponer el stock de lo que el cliente se
     // llevó le inventaría existencias al almacén. El servidor lo rechaza y aquí se dice por qué.
@@ -403,11 +405,11 @@ export function OrdersBoardPage() {
           enviando={cancelMut.isPending || refundMut.isPending}
           onCerrar={() => setDevolviendo(null)}
           tarjeta={infoDevolucion ? { terminales: infoDevolucion.cardTerminals, pideFolio: infoDevolucion.needsFolio } : undefined}
-          onConfirmar={(monto, motivo, folio) => {
+          onConfirmar={(monto, motivo, folio, plataforma) => {
             const { pedido, cancelando } = devolviendo;
             const cardFolio = folio || undefined;
             if (cancelando) {
-              cancelMut.mutate({ id: pedido.id, reason: motivo, devolver: monto > 0, cardFolio });
+              cancelMut.mutate({ id: pedido.id, reason: motivo, devolver: monto > 0, cardFolio, plataforma });
             } else {
               refundMut.mutate({ id: pedido.id, reason: motivo, amount: monto, cardFolio });
             }
@@ -544,6 +546,9 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
       {/* Con muchos pendientes la lista se recorta y hace scroll propio: una tarjeta de once
           productos medía ~620 px y en una tableta de 600 los botones quedaban fuera, sin salida a
           la vista. El alto en dvh porque lo que se reparte es el alto de la tableta. */}
+      {o.notes && (
+        <Text fontSize="sm" fontWeight="600" mb={1.5}>Instrucciones del pedido: {o.notes}</Text>
+      )}
       <VStack role="list" aria-label="Falta por entregar" align="stretch" gap={1} mb={2}
         {...(faltan.length > PENDIENTES_A_LA_VISTA ? { maxH: '40dvh', overflowY: 'auto' } : {})}>
         {faltan.map((l) => (
@@ -668,6 +673,7 @@ function Renglon({ l, onEntregar, onQuitar }: {
         {extras.length > 0 && (
           <Text fontSize="2xs" color="fg.muted" lineHeight="1.25">{extras.join(' · ')}</Text>
         )}
+        {l.allergy && <AvisoDeAlergia texto={l.allergy} />}
         {Number(l.delivered) > 0 && (
           <Text fontSize="2xs" color="orange.600" lineHeight="1.25">
             salieron {Number(l.delivered)} de {Number(l.qty)}

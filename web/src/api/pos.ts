@@ -171,8 +171,10 @@ export const posApi = {
   // `devolver` confirma que el dinero se le regresa al cliente. Sin él, un pedido con cobros NO se
   // cancela: cancelarlo a secas lo sacaba de los reportes y dejaba el arqueo esperando ese dinero
   // en el cajón.
-  cancelOrder: (id: number, reason: string, devolver = false, cardFolio?: string) =>
-    api.post<void>(`/orders/${id}/cancel`, { reason, devolver, cardFolio }),
+  // `platformReason` y su detalle solo viajan en un pedido de plataforma: la plataforma exige el suyo.
+  cancelOrder: (id: number, reason: string, devolver = false, cardFolio?: string,
+    platformReason?: string, platformReasonDetails?: string) =>
+    api.post<void>(`/orders/${id}/cancel`, { reason, devolver, cardFolio, platformReason, platformReasonDetails }),
   // «Cancelar lo que falta» (2026-10-09): lo pagado se queda como venta y el resto se da por perdido.
   writeOffOrder: (id: number, reason: string) => api.post<void>(`/orders/${id}/write-off`, { reason }),
   // Cancelar UN renglón. Responde si repuso el inventario: el que ya salió a cocina baja el total

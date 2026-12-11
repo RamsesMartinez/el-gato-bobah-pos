@@ -186,3 +186,44 @@ it('la comanda de un pedido de plataforma lleva su número de la app', () => {
   expect(html).toContain('Uber Eats · CBDAF');
   expect(buildKitchenHtml(pedido)).not.toContain('Uber Eats');
 });
+
+// ALERGIA Y INSTRUCCIONES EN LA COMANDA (spec 114).
+describe('comanda con alergia e instrucciones', () => {
+  const con: ReceiptOrder = {
+    ...pedido,
+    notes: 'Tocar <timbre> & esperar',
+    lines: [
+      { productName: 'Bubble tea', quantity: '1', unitPrice: '50', lineTotal: '50', allergy: 'Sin: lácteos · «leche» <b>' },
+      { productName: 'Refresco', quantity: '1', unitPrice: '25', lineTotal: '25' },
+    ],
+  };
+  const html = buildKitchenHtml(con);
+
+  it('«ALERGIA: …» va bajo su platillo, escapado', () => {
+    expect(html).toContain('<div class="alergia">ALERGIA: Sin: lácteos · «leche» &lt;b&gt;</div>');
+    expect(html.indexOf('Bubble tea')).toBeLessThan(html.indexOf('ALERGIA:'));
+    expect(html.indexOf('ALERGIA:')).toBeLessThan(html.indexOf('Refresco'));
+    expect(html.match(/ALERGIA:/g)).toHaveLength(1);
+  });
+
+  // Sin print-color-adjust Chrome imprime sin fondos y el texto blanco desaparece sobre el papel.
+  it('el bloque invertido fuerza imprimir el fondo negro', () => {
+    const regla = html.match(/\.alergia \{([^}]*)\}/)?.[1] ?? '';
+    expect(regla).toMatch(/background: #000/);
+    expect(regla).toMatch(/color: #fff/);
+    expect(regla).toMatch(/font-weight: 800/);
+    expect(regla).toContain('-webkit-print-color-adjust: exact');
+    expect(regla).toMatch(/(^|[^-])print-color-adjust: exact/);
+  });
+
+  it('las instrucciones del pedido van en un recuadro antes de los renglones, escapadas', () => {
+    expect(html).toContain('<div class="instrucciones">INSTRUCCIONES: Tocar &lt;timbre&gt; &amp; esperar</div>');
+    expect(html.indexOf('INSTRUCCIONES:')).toBeLessThan(html.indexOf('Bubble tea'));
+    expect(html).toMatch(/\.instrucciones \{[^}]*border: 2px solid #000/);
+  });
+
+  it('sin alergia ni instrucciones no sale nada nuevo', () => {
+    const limpio = buildKitchenHtml(pedido);
+    expect(limpio.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/ALERGIA|INSTRUCCIONES/);
+  });
+});

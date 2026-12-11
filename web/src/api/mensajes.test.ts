@@ -32,6 +32,8 @@ describe('rechazos de la cuenta', () => {
     ['DRAFT_SENT', /cocina/i],
     ['ORDER_CLOSED', /cuenta nueva/i],
     ['PLATFORM_ORDER_NO_LINES', /plataforma/i],
+    ['PLATFORM_DID_NOT_CONFIRM', /no lo confirmó.*sigue como estaba/i],
+    ['PLATFORM_CANCEL_REFUSED', /ya no permite cancelar/i],
   ])('%s', (code, esperado) => {
     const m = mensajeDeError(new ApiError(409, code, 'draft version mismatch', 'r'));
     expect(m).toMatch(esperado);

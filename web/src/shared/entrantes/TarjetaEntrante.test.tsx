@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { Provider } from '../../components/ui/provider';
 import type { PedidoEntrante, RenglonEntrante } from '../../api/pedidosEntrantes';
 import { TarjetaEntrante } from './TarjetaEntrante';
@@ -28,5 +28,60 @@ describe('TarjetaEntrante: lo que eligió el cliente', () => {
     // sin el 25% el bubble tea sale con el azúcar que sea.
     expect(screen.getByText('2× Búfalo · BBQ · Bubble tea chico (25%) (+$20.00)')).toBeInTheDocument();
     expect(screen.getByText('Grande (+$25.00) · 50%')).toBeInTheDocument();
+  });
+});
+
+describe('TarjetaEntrante: alergias e instrucciones (spec 114)', () => {
+  const conAlergia: PedidoEntrante = {
+    ...pedido,
+    instructions: 'Sin cubiertos',
+    lines: [
+      { ...r('Bubble tea Taro', '1', '100.00'), allergy: 'Sin: lácteos · «soy alérgico a la leche»' },
+      r('Alitas 6 pzas', '1', '149.00', [{ ...r('Perlas', '1', '0.00'), allergy: 'Sin: gluten' }]),
+      r('Refresco', '1', '25.00'),
+    ],
+  };
+  const pintar = (p: PedidoEntrante, plegada = false) => render(<Provider><TarjetaEntrante p={p} ahora={Date.now()}
+    plegada={plegada} aceptando={false} ocupada={false} onAceptar={vi.fn()} onRechazar={vi.fn()} /></Provider>);
+
+  it('el aviso va bajo el platillo y bajo la opción que lo trae', () => {
+    pintar(conAlergia);
+    const avisos = screen.getAllByRole('note');
+    expect(avisos[0]).toHaveTextContent('Alergia Sin: lácteos · «soy alérgico a la leche»');
+    expect(avisos[1]).toHaveTextContent('Alergia Perlas: Sin: gluten');
+    expect(avisos).toHaveLength(2);
+  });
+
+  it('plegada, el botón anuncia la alergia', () => {
+    pintar(conAlergia, true);
+    const boton = screen.getByRole('button', { name: /3 productos · Alergia/ });
+    expect(within(boton).getByText('Alergia').className).not.toBe('');
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('abierta, una línea fija cuenta los productos con alergia y queda fuera del scroll', () => {
+    pintar(conAlergia);
+    const linea = screen.getByText('Alergia en 2 productos');
+    const lista = screen.getByRole('list');
+    expect(lista).not.toContainElement(linea);
+    expect(linea.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('las instrucciones del pedido van arriba de los platillos y fuera del scroll', () => {
+    pintar(conAlergia);
+    const instr = screen.getByText('Instrucciones del pedido: Sin cubiertos');
+    const lista = screen.getByRole('list');
+    expect(lista).not.toContainElement(instr);
+    expect(instr.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('sin alergia ni instrucciones no aparece nada nuevo, ni plegada', () => {
+    const { unmount } = pintar(pedido);
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.queryByText(/Alergia/)).toBeNull();
+    expect(screen.queryByText(/Instrucciones/)).toBeNull();
+    unmount();
+    pintar(pedido, true);
+    expect(screen.getByRole('button', { name: /^2 productos$/ })).toBeInTheDocument();
   });
 });

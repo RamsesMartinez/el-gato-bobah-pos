@@ -5,6 +5,7 @@ import { SiUbereats } from 'react-icons/si';
 import type { IconType } from 'react-icons';
 import type { PedidoEntrante, RenglonEntrante } from '../../api/pedidosEntrantes';
 import { money } from '../../utils/format';
+import { AvisoDeAlergia } from '../../components/AvisoDeAlergia';
 import { tiempoDe } from './urgencia';
 
 const TAP = '44px';
@@ -43,6 +44,12 @@ function textoDeOpciones(opts: RenglonEntrante[], sep = ' · '): string {
   }).join(sep);
 }
 
+// Las opciones (a cualquier profundidad) que traen alergia, con su nombre para que cocina sepa de cuál.
+const alergiasDeOpciones = (opts: RenglonEntrante[]): string[] =>
+  opts.flatMap((o) => [...(o.allergy ? [`${o.name}: ${o.allergy}`] : []), ...alergiasDeOpciones(o.options ?? [])]);
+
+const tieneAlergia = (l: RenglonEntrante): boolean => !!l.allergy || alergiasDeOpciones(l.options ?? []).length > 0;
+
 const piezas = (ls: RenglonEntrante[]) => ls.reduce((s, l) => s + Number(l.quantity), 0);
 
 /**
@@ -69,6 +76,7 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
   const Svc = recoger ? LuStore : LuBike;
   const sinPareja = lines.filter((l) => !l.matched).length;
   const n = piezas(lines);
+  const conAlergia = lines.filter(tieneAlergia).length;
 
   return (
     <Box data-entrante bg="bg.panel" borderWidth="1px" borderColor="border" borderRadius="lg" p={2.5}>
@@ -99,13 +107,26 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
       {!abierta ? (
         <Button w="100%" minH={TAP} mb={2} variant="outline" colorPalette="gray" justifyContent="space-between"
           onClick={() => setAbierta(true)}>
-          {n === 1 ? '1 producto' : `${n} productos`}{sinPareja > 0 ? ` · ${sinPareja} no está en el menú` : ''}
+          <Text as="span">
+            {n === 1 ? '1 producto' : `${n} productos`}
+            {conAlergia > 0 && <>{' · '}<Text as="span" fontWeight="800" color="red.fg">Alergia</Text></>}
+            {sinPareja > 0 ? ` · ${sinPareja} no está en el menú` : ''}
+          </Text>
           <LuChevronDown />
         </Button>
       ) : (
-        // Los renglones hacen scroll DENTRO de la tarjeta y los botones quedan al pie, fuera de la
-        // lista: con un pedido de 9 renglones a 1024×600 Aceptar y Rechazar salían de la pantalla
-        // con el reloj corriendo. El alto va en dvh porque lo que se reparte es el de la tableta.
+        <>
+        {/* Fuera del scroll: lo que cambia cómo se prepara el pedido entero no puede quedar debajo
+            de una lista que se desplaza. */}
+        {p.instructions && <Text fontSize="sm" fontWeight="600" mb={1.5}>Instrucciones del pedido: {p.instructions}</Text>}
+        {conAlergia > 0 && (
+          <Text fontSize="sm" fontWeight="800" color="red.fg" mb={1.5}>
+            {conAlergia === 1 ? 'Alergia en 1 producto' : `Alergia en ${conAlergia} productos`}
+          </Text>
+        )}
+        {/* Los renglones hacen scroll DENTRO de la tarjeta y los botones quedan al pie, fuera de la
+            lista: con un pedido de 9 renglones a 1024×600 Aceptar y Rechazar salían de la pantalla
+            con el reloj corriendo. El alto va en dvh porque lo que se reparte es el de la tableta. */}
         <VStack role="list" align="stretch" gap={1} mb={2} maxH="38dvh" overflowY="auto">
           {lines.map((l, i) => (
             <HStack role="listitem" key={`${l.name}-${i}`} gap={1.5} borderWidth="1px" borderColor="border" borderRadius="md" px={1.5} py={1}>
@@ -115,12 +136,15 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
                 {(l.options ?? []).length > 0 && (
                   <Text fontSize="xs" color="fg.muted">{textoDeOpciones(l.options ?? [])}</Text>
                 )}
+                {l.allergy && <AvisoDeAlergia texto={l.allergy} />}
+                {alergiasDeOpciones(l.options ?? []).map((t, j) => <AvisoDeAlergia key={`${j}-${t}`} texto={t} />)}
                 {l.instruction && <Text fontSize="xs" fontWeight="700" color="orange.fg">Nota: {l.instruction}</Text>}
                 {!l.matched && <Text fontSize="xs" fontWeight="700" color="orange.600">No está en el menú</Text>}
               </Box>
             </HStack>
           ))}
         </VStack>
+        </>
       )}
 
       {/* Como «Entregar todo | Abrir cuenta» del tablero: la acción frecuente a la izquierda y

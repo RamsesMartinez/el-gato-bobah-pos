@@ -32,6 +32,10 @@ const MENSAJES_DE_CUENTA: Record<string, string> = {
   DRAFT_DISCARDED: 'Esa cuenta se descartó en otra tableta.',
   DRAFT_SENT: 'Esa cuenta ya se mandó a cocina. Para quitarla hay que cancelar el pedido.',
   ORDER_CLOSED: 'Esa cuenta ya está pagada y entregada. Lo que pidan ahora va en una cuenta nueva.',
+  // Cancelar un pedido de plataforma (spec 114): en los dos casos el pedido no cambió. Sin nombrar
+  // la plataforma: el código puede llegar de cualquiera.
+  PLATFORM_DID_NOT_CONFIRM: 'La plataforma no lo confirmó: el pedido sigue como estaba. Inténtalo otra vez.',
+  PLATFORM_CANCEL_REFUSED: 'La plataforma ya no permite cancelar este pedido.',
   PLATFORM_ORDER_NO_LINES: 'A un pedido de plataforma no se le agregan productos.',
   // Caja con asistencia (spec 046). OPENER_NOT_CLOCKED_OUT no va aquí: el del servidor nombra a la
   // persona («Ana abrió esta caja…»), y una frase fija la perdería.
