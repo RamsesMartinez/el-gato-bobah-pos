@@ -30,3 +30,6 @@ Cuerpo, campos nuevos opcionales:
 | Cerrados (`/orders/platform-not-delivered`) | motivo `special_instructions` | Texto «Alergias o instrucciones que no se pudieron pasar» |
 
 Todos opcionales: el front nuevo puede llegar antes que el backend y al revés.
+
+Durante el traslape, la API anterior pinta en «Cerrados» el motivo `special_instructions` vacío
+(no lo conoce; no truena).

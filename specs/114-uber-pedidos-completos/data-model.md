@@ -14,9 +14,19 @@ esta renumera). Solo agrega columnas nullable: la API anterior inserta sin ellas
 - Sin índices, sin FK, sin tabla nueva: RLS y GRANT ya cubren las tres tablas (las columnas heredan).
 - **Respaldo anónimo**: `order_lines.allergy` se borra en el paso 5 y cuenta en `FUGAS`; las dos
   tablas `platform_incoming_*` ya se truncan; `orders.notes` ya se borra.
-- **Down**: `drop column` de las tres. Pierde las alergias guardadas: el `raw_detail` del pedido
-  entrante las conserva, así que no hay guarda que se niegue (se anota en `guardedDownWithoutCleanup`
-  si la prueba lo exige).
+- **Down**: `drop column` de las tres. **Pierde de verdad** las alergias copiadas a `order_lines`:
+  nada reinterpreta `raw_detail` hacia ahí. Es pérdida aceptada (como la 0072); el `drop` no se
+  niega, así que no lleva renglón en `guardedDownCleanup`.
+- **Tope de `order_lines.allergy`**: el dominio arma el texto del renglón (platillo + opciones) y,
+  si pasa de 4000, marca el pedido `NoTransmisible` (rechazo automático) en vez de dejar que el
+  `check` truene al aceptar. Sin alergia se escribe `NULL`, nunca `''`.
+- **Partir la cuenta** (`SplitOffOrderLine`) copia `allergy` igual que `notes`: un renglón partido
+  no pierde su alergia.
+- **`orders.notes`** del pedido que nace al aceptar: hoy nadie más la escribe en ese camino; se
+  pone directo con `special_instructions`.
+- **Traslape azul/verde**: un aviso que atiende la API anterior durante la subida guarda el pedido
+  sin alergia. En la primera subida no hay riesgo porque Uber trae las alergias apagadas hasta que
+  verifica la integración; en las siguientes, las dos versiones ya las leen.
 
 ## Motivos
 

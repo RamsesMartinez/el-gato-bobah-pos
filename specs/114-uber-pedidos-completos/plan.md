@@ -83,21 +83,43 @@ logs y del respaldo anónimo; nada se prueba contra Uber en vivo
 12. `orders.failure` en sus cuatro casos (pendiente, aceptado, desconocido + pedido tardío, repetido).
 13. El JSON crudo de `/orders/incoming` y del tablero sigue con `lines`/`options` como `[]`; sin
     alergia, el campo no aparece.
-14. Respaldo anónimo: `order_lines.allergy` cubierta por `TestEveryColumnIsCoveredByTheAnonymousBackup`.
+14. Partir la cuenta de un pedido con alergia: el renglón nuevo la conserva.
+15. Alergia de renglón (platillo + opciones) de más de 4000 caracteres → rechazo automático, no un 500 al aceptar.
+16. Respaldo anónimo: `order_lines.allergy` cubierta por `TestEveryColumnIsCoveredByTheAnonymousBackup`.
 
 ## Pantallas y maquetas
 
 | Pantalla | Dónde | Cambio |
 | --- | --- | --- |
-| Cancelar un pedido de Uber | Pedidos › En curso › ⋮ › «Cancelar pedido» (`DevolucionSheet` en modo cancelar) | Con `platformCancel`, la hoja pide uno de seis motivos y el detalle con «Otro motivo»; el texto libre de hoy se reemplaza por el motivo |
-| Tarjeta del pedido por aceptar | `TarjetaEntrante` (franja y columna «Por aceptar») | Alergia del renglón marcada e instrucciones de la orden arriba de los renglones |
-| Tarjeta del tablero y comanda | `OrdersBoardPage` (renglones) y `printKitchen.ts` | Alergia del renglón marcada; instrucciones de la orden en la tarjeta y al inicio de la comanda |
+| Cancelar un pedido de Uber | Pedidos › En curso › ⋮ › «Cancelar pedido» (`DevolucionSheet` en modo cancelar) | Con `platformCancel`, el texto libre de hoy se reemplaza por un campo «Motivo» que abre el `Picker` (hoja inferior, filas grandes) con los seis motivos; «Otro motivo» muestra debajo un campo de texto obligatorio. Botón de confirmar apagado hasta tener motivo. 3 toques (abrir, elegir, confirmar) |
+| Tarjeta del pedido por aceptar | `TarjetaEntrante` (franja y columna «Por aceptar») | Bajo el platillo (u opción), bloque de fondo de peligro suave del tema con «Alergia» en negritas y el texto; las instrucciones de la orden en un renglón «Instrucciones del pedido: …» arriba de los platillos. Sin franja en la cabecera |
+| Tarjeta del tablero y comanda | `OrdersBoardPage` (renglones) y `printKitchen.ts` | Tarjeta: el mismo bloque de alergia bajo el platillo e «Instrucciones del pedido» arriba de los renglones. Comanda: «ALERGIA: …» en blanco sobre negro bajo el platillo e «INSTRUCCIONES: …» en recuadro antes de los renglones. Sin bloque repetido al inicio |
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Cancelar un pedido de Uber | [maqueta](https://claude.ai/artifact/CypPehQJGVFoAHJJuA5r8m) | (pendiente del dueño) | |
-| Tarjeta del pedido por aceptar | [maqueta](https://claude.ai/artifact/FvmWwpVZ4VtQS58oSCfw9x) | (pendiente del dueño) | |
-| Tarjeta del tablero y comanda | [maqueta](https://claude.ai/artifact/MqVYRuE3JZD21bZrxNZmuj) | (pendiente del dueño) | |
+| Cancelar un pedido de Uber | [maqueta](https://claude.ai/artifact/CypPehQJGVFoAHJJuA5r8m) | C | La hoja más corta; el motivo se elige en el `Picker` de hoja inferior (nunca `<select>`) |
+| Tarjeta del pedido por aceptar | [maqueta](https://claude.ai/artifact/FvmWwpVZ4VtQS58oSCfw9x) | A | La alergia en su platillo, en rojo suave con «Alergia» en negritas; +34 px por tarjeta |
+| Tarjeta del tablero y comanda | [maqueta](https://claude.ai/artifact/MqVYRuE3JZD21bZrxNZmuj) | A | Igual que en «Por aceptar»; en la comanda «ALERGIA: …» en blanco sobre negro bajo el platillo |
+
+### Ajustes de la revisión de diseño (2026-12-10)
+
+Sobre las opciones elegidas, sin cambiar su disposición:
+
+- **Tarjeta plegada o lista con scroll** («Por aceptar»): si algún renglón trae alergia, el botón
+  plegado dice «N productos · Alergia» y la tarjeta abierta lleva una línea fija «Alergia en N
+  productos» sobre la lista con scroll (no dentro). Las instrucciones del pedido van fuera del
+  scroll. Con test de la tarjeta plegada.
+- **Un solo componente** `AvisoDeAlergia` en `web/src/components/`, usado en «Por aceptar» y en el
+  tablero; colores con tokens semánticos (`colorPalette="red"`, `colorPalette.subtle` /
+  `colorPalette.fg`) para que funcione en tema oscuro; texto `sm` con «Alergia» en negritas; envuelve,
+  nunca `lineClamp`.
+- **Comanda**: el bloque invertido lleva `print-color-adjust: exact` (y la versión `-webkit-`), con
+  test sobre el HTML generado: sin eso Chrome imprime sin fondos y el texto blanco desaparece.
+- **Hoja de cancelar** (pedido de Uber): el motivo arranca **vacío** (nunca preseleccionado); el
+  aviso «Elige el motivo» va en gris, no en rojo; con «Otro motivo» sin texto, «Escribe el motivo»;
+  la etiqueta del campo es «Motivo» y aparte un renglón «El dinero se devuelve por Uber Eats»; el
+  monto no se edita (se muestra «Se devuelve $X»: la cancelación devuelve todo); el cuerpo de la
+  hoja desplaza (`maxH` en dvh) y el campo de detalle se lleva a la vista al enfocarlo.
 
 ## Project Structure
 
