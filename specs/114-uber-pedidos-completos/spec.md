@@ -248,7 +248,7 @@ lo rompa.
 - **SC-001**: El 100 % de las cancelaciones de pedidos de Uber hechas desde el POS llegan a Uber con
   un motivo de su lista, o el pedido queda sin cancelar en el POS; ninguna queda solo de un lado.
 - **SC-002**: Cancelar un pedido de Uber cuesta a lo más dos toques más que cancelar uno del
-  mostrador (elegir motivo y confirmar).
+  mostrador (abrir la lista y elegir el motivo).
 - **SC-003**: En el 100 % de los pedidos de ejemplo con alergias, la alergia aparece en la tarjeta,
   en el detalle y en la comanda, en el renglón de su platillo.
 - **SC-004**: Un aviso de pedido fallido produce el mismo resultado que el de cancelación en los
