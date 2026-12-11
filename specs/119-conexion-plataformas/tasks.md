@@ -54,7 +54,7 @@ Sin tareas: no hay dependencias, esquema ni configuración nuevos.
 
 - [X] T013 /revision-de-codigo sobre el diff; cada hallazgo corregido con su test
 - [X] T014 Prueba con usuario nuevo a 1280×854 (y 2K) contra el `make start` del worktree: SC-001, SC-002, SC-003, SC-006; capturas solo en test-results/ o el scratchpad
-- [ ] T015 `make ci-local` verde; PR a develop
+- [X] T015 `make ci-local` verde; PR a develop
 
 ## Dependencies
 
