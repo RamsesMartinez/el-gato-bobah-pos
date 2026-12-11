@@ -172,7 +172,8 @@ describe('la franja de tienda pausada', () => {
   test('con permiso: dice hasta cuándo y reabre en un toque', async () => {
     tiendas.reabrir.mockResolvedValue(abierta);
     montar(['platforms.store_pause'], [pausada], <FranjaDeTiendaPausada />);
-    expect(await screen.findByText(/No entran pedidos hasta las 03:30 p.m./)).toBeTruthy();
+    // La hora ya termina en punto («p.m.»): la frase no lleva otro (prueba con usuario nuevo).
+    expect(await screen.findByText(/No entran pedidos hasta las 03:30 p\.m\.$/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reabrir' }));
     await waitFor(() => expect(tiendas.reabrir).toHaveBeenCalledWith(7));
   });

@@ -86,9 +86,9 @@ Plataformas › Resumen).
 ## Phase 7: Polish
 
 - [X] T037 Sección «Estado de la tienda (spec 115)» en docs/mecanica/plataformas.md: rutas, scope (research R2), motivos, simulación local, qué probar en la tienda de prueba
-- [ ] T038 `make api-build && make api-test`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
+- [X] T038 `make api-build && make api-test`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
 - [X] T039 `/revision-de-codigo` (incluye security-auditor por la lista blanca) y corregir con test
-- [ ] T040 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con datos restaurados (`make db-restaurar`) y `PLATFORM_ORDERS_SIMULATED=true`; capturas solo en test-results/
+- [X] T040 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con datos restaurados (`make db-restaurar`) y `PLATFORM_ORDERS_SIMULATED=true`; capturas solo en test-results/
 - [ ] T041 `make ci-local`, PR a develop, CI verde, merge con develop al día
 
 ## Dependencies

@@ -46,10 +46,13 @@ export function FranjaDeTiendaPausada() {
       ) : undefined}>
         {una ? <b>Uber Eats está pausada.</b> : <b>{pausadas.length} tiendas de Uber Eats están pausadas.</b>}
         {fallo != null ? ` ${errorDeAccion(fallo)}`
-          : una?.pausedUntil ? ` No entran pedidos hasta las ${hora.soloHora(una.pausedUntil)}.` : ' No entran pedidos.'}
+          : una?.pausedUntil ? ` No entran pedidos hasta las ${conPunto(hora.soloHora(una.pausedUntil))}` : ' No entran pedidos.'}
         {!puede && ' Pide que la reabran.'}
       </FranjaDeAviso>
       <HojaDeTienda abierta={hoja} onClose={() => setHoja(false)} tiendas={pausadas} />
     </>
   );
 }
+
+// conPunto cierra la frase sin duplicar el punto de «p.m.».
+const conPunto = (s: string) => (s.endsWith('.') ? s : `${s}.`);
