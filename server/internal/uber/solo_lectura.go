@@ -1,6 +1,7 @@
-// Package uber lee el menú publicado de una tienda en Uber Eats. **Solo lee**: no existe en este
-// paquete ninguna operación que cree, modifique, borre, publique o suspenda nada en la plataforma,
-// y eso está garantizado por el transporte, no por una convención.
+// Package uber habla con Uber Eats. **Casi todo es lectura**: las únicas escrituras son las rutas
+// exactas de la lista blanca del transporte (decidir, avisar listo, estado y tiempo de preparación
+// de la tienda). Nada que cree, modifique, borre o publique el menú, y eso está garantizado por el
+// transporte, no por una convención.
 //
 // Sigue el precedente de internal/hibp: el conocimiento de una API ajena vive en un paquete propio,
 // sin base de datos ni lógica de negocio, para que no se mezcle con `app` (principio I).
@@ -33,7 +34,7 @@ var escriturasPermitidas = []string{
 }
 
 // soloLectura envuelve un RoundTripper y **rechaza todo verbo distinto de GET antes de abrir el
-// socket**, salvo las rutas de escriturasPermitidas.
+// socket**, salvo las rutas de escriturasPermitidas y las formas exactas de exactWriteRoute.
 //
 // POR QUÉ EN EL TRANSPORTE Y NO EN UNA REVISIÓN. El `PUT` de menú de Uber es reemplazo total
 // —«overwrites any existing menus»— así que el primer disparo contra la tienda viva sustituye el
@@ -50,7 +51,7 @@ func soloLectura(base http.RoundTripper) http.RoundTripper {
 	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet && !escrituraPermitida(r) {
 			return nil, fmt.Errorf(
-				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para aceptar, rechazar o avisar listo un pedido, y un %s de menú reemplaza el menú publicado completo",
+				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir o avisar listo un pedido y para el estado de la tienda, y un %s de menú reemplaza el menú publicado completo",
 				NombreDeLaPlataforma, r.Method, r.URL.Path, r.Method)
 		}
 		return base.RoundTrip(r)
@@ -83,7 +84,7 @@ func escrituraPermitida(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if readyRoute.MatchString(r.URL.Path) && !strings.Contains(r.URL.Path, "/../") && !strings.Contains(r.URL.Path, "/./") {
+	if exactWriteRoute(r.URL.Path) {
 		return true
 	}
 	for _, ruta := range escriturasPermitidas {
@@ -100,6 +101,29 @@ func escrituraPermitida(r *http.Request) bool {
 // llega decodificado en Path y no empata); net/url NO normaliza `.` ni `..`, por eso esos dos
 // segmentos se rechazan aparte.
 var readyRoute = regexp.MustCompile(`^/v1/delivery/order/[^/]+/ready$`)
+
+// storeStatusRoute y storePrepTimeRoute son la cuarta y la quinta escritura (spec 115): pausar o
+// reabrir la tienda y cambiar su tiempo de preparación, que Uber exige para verificar la
+// integración. Formas exactas por la misma razón que readyRoute; los datos de la tienda
+// (`POST /v1/delivery/store/{id}`), su reparto propio y sus días festivos siguen cerrados.
+var (
+	storeStatusRoute   = regexp.MustCompile(`^/v1/delivery/store/[^/]+/update-store-status$`)
+	storePrepTimeRoute = regexp.MustCompile(`^/v1/delivery/store/[^/]+/update-store-prep-time$`)
+)
+
+// exactWriteRoute empata una de las formas exactas y rechaza los segmentos `.` y `..`, que el
+// `[^/]+` deja pasar y net/url no normaliza: `/v1/delivery/store/../update-store-status` es otra ruta.
+func exactWriteRoute(path string) bool {
+	if !readyRoute.MatchString(path) && !storeStatusRoute.MatchString(path) && !storePrepTimeRoute.MatchString(path) {
+		return false
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

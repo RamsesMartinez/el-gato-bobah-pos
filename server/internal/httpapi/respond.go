@@ -394,6 +394,11 @@ func Error(w http.ResponseWriter, err error) {
 		// 412 como «sin credenciales»: la tienda existe, lo que falta es configurar — pero con su
 		// propio código, porque la pantalla dice «vuelve a capturarlas», no «nunca se capturaron».
 		status, code = http.StatusPreconditionFailed, "PLATFORM_CREDENTIALS_UNREADABLE"
+	case errors.Is(err, domain.ErrPlatformStoreReopenBlocked):
+		// 409: la plataforma no deja reabrir mientras dure una falla que detectó; reintentar en unos
+		// minutos es lo correcto. Mensaje fijo: el de la plataforma viene en inglés.
+		status, code = http.StatusConflict, "STORE_REOPEN_BLOCKED"
+		msg = domain.ErrPlatformStoreReopenBlocked.Error()
 	case errors.Is(err, domain.ErrSessionNotClosed):
 		status, code = http.StatusConflict, "SESSION_NOT_CLOSED"
 	case errors.Is(err, domain.ErrAdjustmentReversed):

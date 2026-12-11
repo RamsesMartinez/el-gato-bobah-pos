@@ -401,3 +401,39 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   resuelven con esa tienda y la misma firma; la llave de idempotencia es `sha256:` + el SHA-256 del
   cuerpo crudo (el mismo aviso reintentado es uno solo). Solo estos tipos: un pedido sin `event_id`
   sigue rechazado. El POS no hace nada más con ellos: autentican, quedan registrados y se confirman 200.
+
+## Estado de la tienda de Uber Eats (spec 115)
+
+- **Las tres capacidades que Uber revisa para verificar la integración**: leer el estado
+  (`GET /v1/delivery/store/{id}/status`), pausar o reabrir (`POST …/update-store-status`) y el tiempo
+  de preparación (`POST …/update-store-prep-time`, que se lee de `GET /v1/delivery/store/{id}` en
+  `prep_times.default_value`). Las dos escrituras son formas exactas en
+  [solo_lectura.go](../../server/internal/uber/solo_lectura.go) (`exactWriteRoute`, que rechaza `.` y
+  `..`); los datos de la tienda, su reparto propio y sus días festivos siguen cerrados.
+- **El scope del token no cambió** (`eats.store eats.order eats.report`): la referencia de *Set Store
+  Status* dice que pide `eats.store`; la guía de autenticación nombra `eats.store.status.write`. Pedir
+  un scope que la app no tiene hace que Uber rechace el token entero y tumbaría pedidos y menús. Si
+  al pausar Uber responde 401/403, la pantalla dice «La app de Uber Eats no tiene permiso…»: hay que
+  activar `eats.store.status.write` en el panel de Uber y entonces agregarlo a `scopeDeLectura`.
+- **El estado no se guarda**: vive en Uber. El servidor reusa la última lectura de cada tienda 15 s
+  (en memoria del proceso; con varias réplicas cada una pregunta) y la descarta al escribir y con el
+  aviso `store.status.changed`, que es «delgado» (no trae el estado). Las tabletas preguntan cada
+  45 s y al oír `platform.store.status_changed` por /events: peor caso sin aviso, un minuto.
+- **Pausar siempre lleva hora de regreso** (Uber lo exige): 15 min, 30 min, 1 h, 2 h o «resto del
+  día» (23:59 del negocio, con piso de 15 min). Se manda en UTC con el motivo fijo «Paused from POS».
+- **Solo se reabre una pausa** de la tienda o del POS. Fuera de horario, pausada por Uber u oculta por
+  soporte no ofrece botón; con `offline_reason_metadata = INCIDENT_DETECTED_ON_ORDER_MANAGEMENT_APPLICATION`
+  tampoco, y si se intenta Uber responde 400 «…outage…» → 409 `STORE_REOPEN_BLOCKED`.
+- **Bitácora en la misma transacción que la llamada a Uber**: si Uber no confirma, no queda renglón.
+  Acciones `platform_store.paused|reopened|prep_time_changed` sobre `platform_connection`.
+- **Permisos**: ver el estado, cualquiera con sesión (la franja de pausa es para todos); pausar y
+  reabrir, `platforms.store_pause` (0147: admin, gerente y cajero por herencia); el tiempo de
+  preparación, `platforms.configure`.
+- **Dónde**: botón en el encabezado de Pedidos y franja arriba de «En curso» mientras haya pausa
+  (maqueta C), y el mismo bloque en Plataformas › Resumen.
+- **Probar en local**: con `PLATFORM_ORDERS_SIMULATED=true` el estado vive en memoria (abierta,
+  15 min) y las acciones lo cambian sin hablar con Uber.
+- **Lo que falta probar en la tienda de prueba de Uber**: pausar 15 min y ver en Uber Eats Orders que
+  los pedidos quedan pausados; reabrir; cambiar el tiempo de preparación; que llegue
+  `store.status.changed` (pide `eats.store.status.notification`) y refresque la tableta; y qué
+  responde Uber si falta el scope de escritura.
