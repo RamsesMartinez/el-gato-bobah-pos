@@ -113,7 +113,7 @@ Sobre las opciones elegidas, sin cambiar su disposición:
   tablero; colores con tokens semánticos (`colorPalette="red"`, `colorPalette.subtle` /
   `colorPalette.fg`) para que funcione en tema oscuro; texto `sm` con «Alergia» en negritas; envuelve,
   nunca `lineClamp`.
-- **Comanda**: la alergia va en texto negro grueso con borde de 3 px, sin depender de fondos (cambio
+- **Comanda** (superado, ver abajo): la alergia iba en texto negro grueso con borde de 3 px, sin depender de fondos (cambio
   sobre la maqueta, que la pintaba invertida: dos revisiones encontraron que con «Gráficos de fondo»
   apagado —lo de Chrome por omisión— o un driver térmico que ignora `print-color-adjust`, el texto
   blanco sobre negro sale en blanco). Lo fija un test sobre el HTML generado.
@@ -122,6 +122,13 @@ Sobre las opciones elegidas, sin cambiar su disposición:
   la etiqueta del campo es «Motivo» y aparte un renglón «El dinero se devuelve por Uber Eats»; el
   monto no se edita (se muestra «Se devuelve $X»: la cancelación devuelve todo); el cuerpo de la
   hoja desplaza (`maxH` en dvh) y el campo de detalle se lleva a la vista al enfocarlo.
+
+### Decisión del dueño sobre las impresiones (2026-12-11)
+
+La comanda también se imprime en papel térmico: en papel la alergia sale como un renglón normal
+bajo su platillo («ALERGIA: …», mismo estilo que la nota), sin borde, fondo ni peso extra. En
+pantalla se queda como está (rojo). Lo fija `printKitchen.test.ts`. El ticket del cliente no lleva
+la alergia.
 
 ## Project Structure
 
