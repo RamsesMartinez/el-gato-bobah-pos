@@ -98,7 +98,13 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   solo `integration_enabled` responde 204 sin cambiar nada. `UpdateIntegration` manda con `integration_enabled=true`
   también `is_order_manager:true`, `require_manual_acceptance:false` y `webhooks_config` con
   `webhooks_version:"1.0.0"` y los tres bloques; el GET no trae `is_order_manager`, así que no se puede depender de él.
-- **La hoja «En Uber Eats» muestra lo que Uber guardó, no lo pedido** (issue #467): Uber puede responder
+- **Encender desde apagado pide los avisos de entrega encendidos** (issue #471, medido en el sandbox el
+  2026-12-11): al apagar, Uber deja `delivery_status_webhooks` en false y el GET ya no recuerda el valor
+  de antes. Si el cambio no dice nada de los avisos, `UpdateIntegration` los manda en true; si los
+  pide apagados, gana lo pedido. A una tienda que ya recibe pedidos no se le tocan.
+- **No hay aviso de «otro sistema recibe los pedidos»** (issue #471): salía siempre porque el GET no
+  trae `is_order_manager`. El interruptor «Recibir pedidos en el POS» ya dice si este POS los recibe.
+- **La hoja «Pedidos y avisos» muestra lo que Uber guardó, no lo pedido** (issue #467): Uber puede responder
   200/204 a un cambio de `pos_data` y dejarlo igual. Si lo releído no coincide con lo pedido, el interruptor
   vuelve al valor de Uber y la hoja lo dice.
 - **Primero la plataforma, después la base, también al rechazar.** Si la plataforma no confirma el

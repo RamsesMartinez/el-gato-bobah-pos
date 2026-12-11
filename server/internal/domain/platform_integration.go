@@ -60,7 +60,6 @@ type PlatformIntegration struct {
 	OrdersEnabled    bool      `json:"ordersEnabled"`
 	DeliveryNotices  bool      `json:"deliveryNotices"`
 	ManualAcceptance bool      `json:"manualAcceptance"`
-	OrderManager     bool      `json:"orderManager"`
 	CheckedAt        time.Time `json:"checkedAt"`
 }
 

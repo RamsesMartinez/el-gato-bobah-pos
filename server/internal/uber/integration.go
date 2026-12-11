@@ -163,7 +163,6 @@ func (c *Client) ActivateIntegration(ctx context.Context, userToken, storeID, in
 type posDataReading struct {
 	IntegrationEnabled    *bool           `json:"integration_enabled"`
 	PosIntegrationEnabled *bool           `json:"pos_integration_enabled"`
-	IsOrderManager        bool            `json:"is_order_manager"`
 	RequireManual         bool            `json:"require_manual_acceptance"`
 	WebhooksConfig        json.RawMessage `json:"webhooks_config"`
 }
@@ -208,7 +207,7 @@ func (c *Client) IntegrationConfig(ctx context.Context, storeID string) (domain.
 	_ = json.Unmarshal(r.WebhooksConfig, &wc)
 	return domain.PlatformIntegration{
 		OrdersEnabled: r.ordersEnabled(), DeliveryNotices: wc.Delivery.IsEnabled,
-		ManualAcceptance: r.RequireManual, OrderManager: r.IsOrderManager,
+		ManualAcceptance: r.RequireManual,
 	}, nil
 }
 
@@ -232,6 +231,13 @@ func (c *Client) UpdateIntegration(ctx context.Context, storeID string, ordersEn
 		if err := json.Unmarshal(r.WebhooksConfig, &wc); err != nil {
 			return fmt.Errorf("%w: webhooks_config no es un objeto", ErrRespuesta)
 		}
+	}
+	// Medido en el sandbox (issue #471): al apagar, Uber deja los avisos de entrega en false y el GET
+	// ya no recuerda el valor anterior. Encender desde apagado los pide encendidos, que es lo que el
+	// POS soporta; si el mismo cambio pide otra cosa, gana lo pedido.
+	if enabled && !r.ordersEnabled() && deliveryNotices == nil {
+		on := true
+		deliveryNotices = &on
 	}
 	if deliveryNotices != nil {
 		if wc == nil {

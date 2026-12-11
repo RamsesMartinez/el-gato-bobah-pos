@@ -27,7 +27,6 @@ export interface ConfiguracionDeIntegracion {
   ordersEnabled: boolean;
   deliveryNotices: boolean;
   manualAcceptance: boolean;
-  orderManager: boolean;
   checkedAt: string;
 }
 
