@@ -86,6 +86,17 @@ describe('conectar desde Uber Eats', () => {
     expect(salir.a).toHaveBeenCalledWith('https://login.example/authorize?x=1');
   });
 
+  // La prueba con usuario nuevo se quedó en el formulario de siempre, abierto por omisión sin tiendas,
+  // y nunca vio el camino nuevo. Con Uber se conecta desde Uber; el alta de siempre queda plegada.
+  it('sin tiendas, el formulario de siempre no se abre solo y el camino nuevo es el principal', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([]);
+    montar();
+    expect(await screen.findByRole('button', { name: /Conectar una tienda desde Uber Eats/ })).toBeInTheDocument();
+    expect(screen.queryByText('¿Cuál de tus tiendas?')).not.toBeInTheDocument();
+    expect(api.tiendasDisponibles).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Agregar una tienda que Uber ya conectó/ })).toBeInTheDocument();
+  });
+
   it('sin el permiso de credenciales no se ofrece', async () => {
     comoAdmin(['platforms.configure']);
     montar();

@@ -64,6 +64,11 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   const connectable = !!cred.data?.available;
   const handManaged = platform.name.trim().toLowerCase() === 'rappi';
 
+  // Con Uber, conectar se hace iniciando sesión en Uber: es el camino principal y el alta de siempre
+  // (tiendas que el soporte de Uber ya conectó a la app) queda plegada. Sin tiendas, abierta por
+  // omisión, escondía el camino nuevo (prueba con usuario nuevo).
+  const conectarDesdeUber = uber && puedeConectar && !!cred.data?.configured && !cred.data.needsRecapture;
+
   const refrescar = () => qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
 
   // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
@@ -106,7 +111,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         <HStack justify="space-between" wrap="wrap" gap={2}>
           <Text fontWeight="bold">Tus tiendas</Text>
           {/* Arriba de la lista y no al final: con dos o tres tiendas, al final queda fuera de los 600 px. */}
-          {!loading && uber && puedeConectar && cred.data?.configured && !cred.data.needsRecapture && (
+          {!loading && conectarDesdeUber && (
             <Button minH="44px"
               onClick={() => { setFallaAlConectar(null); void empezarConexion().catch((e: unknown) => setFallaAlConectar(textoDeFalla(e))); }}>
               <LuPlug /> Conectar una tienda desde Uber Eats
@@ -172,12 +177,14 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         )
       )}
 
-      {!loading && connectable && (stores.length === 0 || abrirAlta ? (
+      {!loading && connectable && ((stores.length === 0 && !conectarDesdeUber) || abrirAlta ? (
         <Alta platformId={platform.id} platformName={platform.name} label={label}
           onListo={() => { setAbrirAlta(false); void refrescar(); }} />
       ) : (
         <Button minH="44px" variant="outline" alignSelf="flex-start" onClick={() => setAbrirAlta(true)}>
-          <LuPlus /> Conectar otra tienda
+          {/* Con Uber el camino es «Conectar una tienda desde Uber Eats»; esto es para la tienda que el
+              soporte de Uber ya conectó a la app (spec 116). */}
+          <LuPlus /> {conectarDesdeUber ? 'Agregar una tienda que Uber ya conectó' : 'Conectar otra tienda'}
         </Button>
       ))}
 
