@@ -1,6 +1,6 @@
 // Package uber habla con Uber Eats. **Casi todo es lectura**: las únicas escrituras son las rutas
 // exactas de la lista blanca del transporte (decidir, avisar listo, estado y tiempo de preparación
-// de la tienda). Nada que cree, modifique, borre o publique el menú, y eso está garantizado por el
+// de la tienda, y la configuración de su integración). Nada que cree, modifique, borre o publique el menú, y eso está garantizado por el
 // transporte, no por una convención.
 //
 // Sigue el precedente de internal/hibp: el conocimiento de una API ajena vive en un paquete propio,
@@ -51,7 +51,7 @@ func soloLectura(base http.RoundTripper) http.RoundTripper {
 	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet && !escrituraPermitida(r) {
 			return nil, fmt.Errorf(
-				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir, cancelar o avisar listo un pedido y para el estado de la tienda, y un %s de menú reemplaza el menú publicado completo",
+				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir, cancelar o avisar listo un pedido, para el estado de la tienda y para la configuración de su integración, y un %s de menú reemplaza el menú publicado completo",
 				NombreDeLaPlataforma, r.Method, r.URL.Path, r.Method)
 		}
 		return base.RoundTrip(r)
@@ -77,22 +77,27 @@ func soloElHostDeToken(host string, base http.RoundTripper) http.RoundTripper {
 	})
 }
 
-// escrituraPermitida exige POST y que la ruta TERMINE en una de las dos permitidas. El método se
-// verifica también: un PUT a `/accept_pos_order` no es nada que la plataforma acepte, y dejarlo
-// pasar sería ensanchar la puerta sin ganar nada.
+// escrituraPermitida: POST a una de las rutas de pedido o de tienda, o POST, PATCH y DELETE a la
+// configuración de la integración (spec 116). El método se verifica junto con la ruta: un PUT a
+// `/accept_pos_order` no es nada que la plataforma acepte, y dejarlo pasar sería ensanchar la puerta
+// sin ganar nada; un DELETE a una ruta de pedido, menos.
 func escrituraPermitida(r *http.Request) bool {
-	if r.Method != http.MethodPost {
-		return false
-	}
-	if exactWriteRoute(r.URL.Path) {
-		return true
-	}
-	for _, ruta := range escriturasPermitidas {
-		if strings.HasSuffix(r.URL.Path, ruta) {
+	switch r.Method {
+	case http.MethodPost:
+		if exactWriteRoute(r.URL.Path) || posDataPath(r.URL.Path) {
 			return true
 		}
+		for _, ruta := range escriturasPermitidas {
+			if strings.HasSuffix(r.URL.Path, ruta) {
+				return true
+			}
+		}
+		return false
+	case http.MethodPatch, http.MethodDelete:
+		return posDataPath(r.URL.Path)
+	default:
+		return false
 	}
-	return false
 }
 
 // readyRoute es la TERCERA escritura (spec 109): avisar que un pedido está listo para recoger.
@@ -115,6 +120,14 @@ var (
 	storePrepTimeRoute = regexp.MustCompile(`^/v1/delivery/store/[^/]+/update-store-prep-time$`)
 )
 
+// posDataRoute es la configuración de la integración de una tienda (spec 116): activarla (POST,
+// con el acceso de la persona dueña), cambiarla (PATCH) y quitarla (DELETE). Uber exige las cuatro
+// operaciones para verificar la integración. Forma exacta: los datos de la tienda
+// (`/v1/eats/stores/{id}`) y su menú siguen cerrados.
+var posDataRoute = regexp.MustCompile(`^/v1/eats/stores/[^/]+/pos_data$`)
+
+func posDataPath(path string) bool { return posDataRoute.MatchString(path) && !dotSegment(path) }
+
 // exactWriteRoute empata una de las formas exactas y rechaza los segmentos `.` y `..`, que el
 // `[^/]+` deja pasar y net/url no normaliza: `/v1/delivery/store/../update-store-status` es otra ruta.
 func exactWriteRoute(path string) bool {
@@ -122,12 +135,16 @@ func exactWriteRoute(path string) bool {
 		!storeStatusRoute.MatchString(path) && !storePrepTimeRoute.MatchString(path) {
 		return false
 	}
+	return !dotSegment(path)
+}
+
+func dotSegment(path string) bool {
 	for _, seg := range strings.Split(path, "/") {
 		if seg == "." || seg == ".." {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

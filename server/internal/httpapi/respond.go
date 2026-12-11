@@ -51,6 +51,8 @@ type errorDetails struct {
 	Name string `json:"name,omitempty"`
 	// Lines: los renglones de un traspaso que dejarían el origen en negativo (spec 094), con lo que hay.
 	Lines []transferShortDetail `json:"lines,omitempty"`
+	// Count: los pedidos por aceptar que impiden desconectar una tienda (spec 116).
+	Count int64 `json:"count,omitempty"`
 }
 
 type transferShortDetail struct {
@@ -403,6 +405,25 @@ func Error(w http.ResponseWriter, err error) {
 		// minutos es lo correcto. Mensaje fijo: el de la plataforma viene en inglés.
 		status, code = http.StatusConflict, "STORE_REOPEN_BLOCKED"
 		msg = domain.ErrPlatformStoreReopenBlocked.Error()
+	// La integración de la tienda (spec 116). Un código por caso: la pantalla dice qué hacer en cada
+	// uno, y ninguno lleva texto de la plataforma.
+	case errors.Is(err, domain.ErrConnectAttemptInvalid):
+		status, code = http.StatusBadRequest, "CONNECT_ATTEMPT_INVALID"
+		msg = domain.ErrConnectAttemptInvalid.Error()
+	case errors.Is(err, domain.ErrPlatformAuthorizationDenied):
+		status, code = http.StatusBadRequest, "PLATFORM_AUTHORIZATION_DENIED"
+		msg = domain.ErrPlatformAuthorizationDenied.Error()
+	case errors.Is(err, domain.ErrPlatformStoreHasPendingOrders):
+		status, code = http.StatusConflict, "PLATFORM_STORE_HAS_PENDING_ORDERS"
+	case errors.Is(err, domain.ErrPlatformStoreNotConnected):
+		status, code = http.StatusConflict, "PLATFORM_STORE_NOT_CONNECTED"
+		msg = domain.ErrPlatformStoreNotConnected.Error()
+	case errors.Is(err, domain.ErrPlatformStoreTaken):
+		status, code = http.StatusConflict, "PLATFORM_STORE_TAKEN"
+		msg = domain.ErrPlatformStoreTaken.Error()
+	case errors.Is(err, domain.ErrPlatformStoreStillConnected):
+		status, code = http.StatusConflict, "PLATFORM_STORE_STILL_CONNECTED"
+		msg = domain.ErrPlatformStoreStillConnected.Error()
 	case errors.Is(err, domain.ErrSessionNotClosed):
 		status, code = http.StatusConflict, "SESSION_NOT_CLOSED"
 	case errors.Is(err, domain.ErrAdjustmentReversed):
@@ -566,6 +587,10 @@ func Error(w http.ResponseWriter, err error) {
 	var withStock domain.WarehouseHasStock
 	if errors.As(err, &withStock) {
 		details = &errorDetails{Ingredients: int32(min(withStock.Items, math.MaxInt32))}
+	}
+	var pending domain.PendingOrdersError
+	if errors.As(err, &pending) {
+		details = &errorDetails{Count: pending.Count}
 	}
 	var busy domain.CountPlaceHasIngredients
 	if errors.As(err, &busy) {

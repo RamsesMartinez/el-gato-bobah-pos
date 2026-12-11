@@ -55,6 +55,8 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		"settings.incoming_sound",
 		// Estado de la tienda de plataforma (spec 115).
 		"platform_store.paused", "platform_store.reopened", "platform_store.prep_time_changed",
+		// Conectar, cambiar y desconectar la integración de la tienda (spec 116).
+		"platform_store.connected", "platform_store.integration_changed", "platform_store.disconnected",
 	}
 	got := AllAuditActions()
 	if len(got) != len(want) {
@@ -191,8 +193,9 @@ func TestAuditFilterActions(t *testing.T) {
 	// y familias del catálogo (spec 091), dónde se vende un producto (spec 092) y las cuatro de
 	// almacenes y el traspaso (spec 094). Y las tres de merma esperada: general, de producto y de
 	// artículo (spec 096), y la de que descuente inventario. Y las dos de alta y edición de
-	// categorías (spec 099), y el sonido del aviso de pedido entrante (spec 112).
-	if got := (AuditFilter{Group: "price"}).Actions(); len(got) != 43 {
+	// categorías (spec 099), el sonido del aviso de pedido entrante (spec 112) y las tres de la
+	// integración de la tienda con la plataforma (spec 116).
+	if got := (AuditFilter{Group: "price"}).Actions(); len(got) != 46 {
 		t.Fatalf("grupo precios = %v", got)
 	}
 	if got := (AuditFilter{Group: "price", Action: "price.set"}).Actions(); len(got) != 1 || got[0] != "price.set" {

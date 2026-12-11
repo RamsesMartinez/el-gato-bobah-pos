@@ -271,7 +271,19 @@ func (s *MenusDePlataformaService) ParejasQueSePierden(ctx context.Context, cone
 	return n + int64(e), nil
 }
 
+// BorrarConexion quita la tienda del POS. Una de Uber todavía conectada no se quita (spec 116):
+// Uber le seguiría mandando pedidos y el POS ya no la encontraría. Primero se desconecta.
 func (s *MenusDePlataformaService) BorrarConexion(ctx context.Context, id int64) error {
+	c, err := s.store.QC(ctx).GetPlatformConnection(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("leer la conexión %d: %w", id, err)
+	}
+	if c.IsActive && c.PlatformName == domain.UberPlatformName {
+		return domain.ErrPlatformStoreStillConnected
+	}
 	n, err := s.store.QC(ctx).DeletePlatformConnection(ctx, id)
 	if err != nil {
 		return fmt.Errorf("borrar conexión %d: %w", id, err)

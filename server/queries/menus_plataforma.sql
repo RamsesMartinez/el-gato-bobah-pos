@@ -30,6 +30,50 @@ returning id;
 -- en vez de fingir que hizo algo.
 delete from platform_connections where id = $1;
 
+-- name: UpsertPlatformConnection :one
+-- Conectar una tienda desde la plataforma (spec 116). UNA sola sentencia y no buscar-y-luego-insertar:
+-- con un doble toque, las dos peticiones no veían la fila y la segunda reventaba la llave única.
+-- Reconectar una desconectada la reactiva con su sucursal, sus parejas y sus precios, y le pone el
+-- nombre que tiene hoy en la plataforma. `xmax <> 0` es la forma de Postgres de decir «fue update».
+insert into platform_connections (delivery_platform_id, external_store_id, label)
+values ($1, $2, $3)
+on conflict on constraint platform_connections_tienda
+do update set is_active = true, label = excluded.label
+returning id, branch_id, (xmax <> 0)::boolean as reactivated;
+
+-- name: SetPlatformConnectionActive :execrows
+update platform_connections set is_active = $2 where id = $1;
+
+-- name: CountPendingIncomingOrdersOfConnection :one
+-- Pedidos por aceptar de una tienda: con alguno, no se desconecta (spec 116). Desconectada, ese
+-- pedido ya no se podría aceptar ni rechazar desde aquí y el cliente se queda esperando.
+select count(*) from platform_incoming_orders where connection_id = $1 and state = 'pendiente';
+
+-- name: StoreActiveInOtherCompany :one
+-- ¿Otra empresa tiene activa esta tienda? Va contra la VISTA `candidatas_del_aviso`, que no pasa
+-- por RLS (es de `gatobobah_webhook`): bajo RLS, la conexión de otra empresa no se ve y no habría
+-- cómo saberlo. Solo devuelve sí o no: nada de la otra empresa sale de aquí.
+select exists (
+  select 1 from candidatas_del_aviso
+   where platform_name = @platform_name and external_store_id = @external_store_id
+     and is_active and company_id <> @company_id
+)::boolean;
+
+-- name: ConnectionBranchName :one
+-- La sucursal de una tienda que ya existe en el POS, para decir a cuál se liga al reconectarla.
+select b.name
+  from platform_connections c
+  join delivery_platforms p on p.id = c.delivery_platform_id
+  join branches b on b.id = c.branch_id
+ where p.name = @platform_name and c.external_store_id = @external_store_id;
+
+-- name: GetDeliveryPlatformIDByName :one
+select id from delivery_platforms where name = $1;
+
+-- name: CurrentBranchName :one
+-- La sucursal a la que se liga una tienda nueva: la misma que resuelve el alta (0076).
+select name from branches where id = current_branch_id();
+
 -- name: CountLinksOfConnection :one
 -- Cuántas parejas se pierden al dar de baja la tienda. La pantalla lo dice ANTES de confirmar:
 -- son decisiones manuales de una sesión completa y no se reconstruyen.

@@ -1,0 +1,292 @@
+package uber
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// uberDePrueba responde como auth.uber.com y la Integration Configuration API con los cuerpos de la
+// documentación (2026-12-11) y registra lo que recibió.
+type uberDePrueba struct {
+	tokenBody  string
+	tokenCode  int
+	posData    string // lo que devuelve GET pos_data
+	posCode    int    // estado de GET/PATCH/DELETE/POST pos_data
+	errBody    string
+	storePages []string // páginas de GET /v1/eats/stores; si se acaban, repite la última
+	got        []string // "MÉTODO ruta?query cuerpo [Authorization]"
+	pages      int
+}
+
+func (f *uberDePrueba) server(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f.got = append(f.got, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery+" "+string(b)+" ["+r.Header.Get("Authorization")+"]")
+		switch {
+		case r.URL.Path == "/oauth/v2/token":
+			w.WriteHeader(or(f.tokenCode, 200))
+			if f.tokenBody != "" {
+				_, _ = w.Write([]byte(f.tokenBody))
+				return
+			}
+			if form, _ := url.ParseQuery(string(b)); form.Get("grant_type") == "authorization_code" {
+				_, _ = w.Write([]byte(`{"access_token":"USER-TOKEN","expires_in":2592000,"scope":"eats.pos_provisioning"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"access_token":"APP-TOKEN","expires_in":2592000}`))
+		case r.URL.Path == "/v1/eats/stores":
+			p := f.storePages[min(f.pages, len(f.storePages)-1)]
+			f.pages++
+			_, _ = w.Write([]byte(p))
+		case strings.HasSuffix(r.URL.Path, "/pos_data"):
+			code := or(f.posCode, 200)
+			w.WriteHeader(code)
+			switch {
+			case code >= 300:
+				_, _ = w.Write([]byte(or2(f.errBody, `{"code":"not_found","message":"store secret-detail not found"}`)))
+			case r.Method == http.MethodGet:
+				_, _ = w.Write([]byte(f.posData))
+			}
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func or2(v, d string) string {
+	if v == "" {
+		return d
+	}
+	return v
+}
+
+// LA URL A LA QUE VA LA PERSONA: si falta el state o el desafío, la conexión queda abierta a CSRF;
+// si el scope es otro, Uber da un token que no sirve para conectar.
+func TestAuthorizeURL(t *testing.T) {
+	c := &Client{clientID: "app-id", authBase: "https://sandbox-login.uber.com"}
+	got, err := url.Parse(c.AuthorizeURL("https://app-dev.example/plataformas/uber/regreso", "STATE", "CHALLENGE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Scheme+"://"+got.Host+got.Path != "https://sandbox-login.uber.com/oauth/v2/authorize" {
+		t.Fatalf("destino %s", got)
+	}
+	want := map[string]string{
+		"client_id": "app-id", "response_type": "code", "scope": "eats.pos_provisioning",
+		"redirect_uri": "https://app-dev.example/plataformas/uber/regreso", "state": "STATE",
+		"code_challenge": "CHALLENGE", "code_challenge_method": "S256",
+	}
+	q := got.Query()
+	for k, v := range want {
+		if q.Get(k) != v {
+			t.Errorf("%s = %q, quiere %q", k, q.Get(k), v)
+		}
+	}
+	if len(q) != len(want) {
+		t.Errorf("parámetros de más: %v", q)
+	}
+}
+
+func TestExchangeCodeSendsTheVerifierToTheAuthHost(t *testing.T) {
+	f := &uberDePrueba{}
+	c := clienteContra(t, f.server(t))
+	tok, err := c.ExchangeCode(context.Background(), "CODE", "https://app/regreso", "VERIFIER")
+	if err != nil || tok != "USER-TOKEN" {
+		t.Fatalf("token %q, err %v", tok, err)
+	}
+	form, _ := url.ParseQuery(strings.SplitN(strings.SplitN(f.got[0], " ", 3)[2], " [", 2)[0])
+	for k, v := range map[string]string{"grant_type": "authorization_code", "code": "CODE", "redirect_uri": "https://app/regreso",
+		"code_verifier": "VERIFIER", "client_id": "id", "client_secret": "secreto"} {
+		if form.Get(k) != v {
+			t.Errorf("%s = %q, quiere %q", k, form.Get(k), v)
+		}
+	}
+	// El token de la persona NO se queda en el caché del de la app: si se colara ahí, las lecturas de
+	// pedidos irían con el acceso de una persona.
+	if c.tok.valor != "" {
+		t.Fatal("el token de la persona quedó en el caché del token de la app")
+	}
+}
+
+func TestExchangeCodeRejectedGrant(t *testing.T) {
+	f := &uberDePrueba{tokenCode: 400, tokenBody: `{"error":"invalid_grant","error_description":"code SECRET-XYZ expired"}`}
+	c := clienteContra(t, f.server(t))
+	_, err := c.ExchangeCode(context.Background(), "CODE", "https://app/regreso", "V")
+	if !errors.Is(err, ErrGrantRejected) {
+		t.Fatalf("err %v", err)
+	}
+	if strings.Contains(err.Error(), "SECRET-XYZ") {
+		t.Fatal("el texto de Uber llegó al error")
+	}
+}
+
+func TestMerchantStoresFollowsPagesWithTheUserToken(t *testing.T) {
+	f := &uberDePrueba{storePages: []string{
+		`{"next_key":"Mw==","stores":[{"name":"Sushi","store_id":"s-1","location":{"address":"636 W 28th Street","city":"New York"}}]}`,
+		`{"next_key":"","stores":[{"name":"Sushi 2","store_id":"s-2","location":{"address":"1455 Market Street","city":"San Francisco"}}]}`,
+	}}
+	c := clienteContra(t, f.server(t))
+	stores, err := c.MerchantStores(context.Background(), "USER-TOKEN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stores) != 2 || stores[0].ExternalStoreID != "s-1" || stores[0].Address != "636 W 28th Street, New York" || stores[1].Name != "Sushi 2" {
+		t.Fatalf("tiendas %+v", stores)
+	}
+	if !strings.Contains(f.got[1], "start_key=Mw%3D%3D") || !strings.Contains(f.got[0], "[Bearer USER-TOKEN]") {
+		t.Fatalf("peticiones %v", f.got)
+	}
+}
+
+// Una paginación que nunca termina (la plataforma degradada) no deja la pantalla colgada.
+func TestMerchantStoresStopsAfterTenPages(t *testing.T) {
+	f := &uberDePrueba{storePages: []string{`{"next_key":"otra","stores":[{"name":"x","store_id":"s"}]}`}}
+	c := clienteContra(t, f.server(t))
+	if _, err := c.MerchantStores(context.Background(), "T"); err != nil {
+		t.Fatal(err)
+	}
+	if f.pages != maxStorePages {
+		t.Fatalf("pidió %d páginas", f.pages)
+	}
+}
+
+func TestActivateIntegrationBody(t *testing.T) {
+	f := &uberDePrueba{}
+	c := clienteContra(t, f.server(t))
+	if err := c.ActivateIntegration(context.Background(), "USER-TOKEN", "store-1", "egb-42", "egb-c2"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(f.got[0], "POST /v1/eats/stores/store-1/pos_data?") || !strings.HasSuffix(f.got[0], "[Bearer USER-TOKEN]") {
+		t.Fatalf("petición %s", f.got[0])
+	}
+	body := strings.SplitN(strings.SplitN(f.got[0], " ", 3)[2], " [", 2)[0]
+	var got map[string]any
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"integrator_brand_id":"egb-c2","integrator_store_id":"egb-42","is_order_manager":true,"require_manual_acceptance":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":true},"webhooks_version":"1.0.0"}}`
+	if b, _ := json.Marshal(got); string(b) != want {
+		t.Fatalf("cuerpo\n%s\nquiere\n%s", b, want)
+	}
+}
+
+func TestIntegrationConfigReadsWhatTheOperatorNeeds(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"is_order_manager":true,"require_manual_acceptance":false,
+		"webhooks_config":{"delivery_status_webhooks":{"is_enabled":true},"webhooks_version":"1.0.0"}}`}
+	c := clienteContra(t, f.server(t))
+	got, err := c.IntegrationConfig(context.Background(), "store-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.OrdersEnabled || !got.DeliveryNotices || got.ManualAcceptance || !got.OrderManager {
+		t.Fatalf("%+v", got)
+	}
+	if !strings.HasPrefix(f.got[1], "GET /v1/eats/stores/store-1/pos_data") || !strings.HasSuffix(f.got[1], "[Bearer APP-TOKEN]") {
+		t.Fatalf("peticiones %v", f.got)
+	}
+}
+
+// Respuestas viejas traen `pos_integration_enabled` en vez de `integration_enabled`.
+func TestIntegrationConfigFallsBackToTheOldField(t *testing.T) {
+	f := &uberDePrueba{posData: `{"pos_integration_enabled":true,"webhooks_config":{}}`}
+	got, err := clienteContra(t, f.server(t)).IntegrationConfig(context.Background(), "s")
+	if err != nil || !got.OrdersEnabled || got.DeliveryNotices {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestPosDataErrors(t *testing.T) {
+	cases := []struct {
+		code int
+		want error
+	}{
+		{404, ErrStoreNotConnected}, {401, ErrAuth}, {403, ErrAuth}, {500, ErrUnavailable}, {429, ErrUnavailable}, {400, ErrRespuesta},
+	}
+	for _, tc := range cases {
+		f := &uberDePrueba{posCode: tc.code}
+		_, err := clienteContra(t, f.server(t)).IntegrationConfig(context.Background(), "s")
+		if !errors.Is(err, tc.want) {
+			t.Errorf("HTTP %d → %v, quiere %v", tc.code, err, tc.want)
+		}
+		if err != nil && strings.Contains(err.Error(), "secret-detail") {
+			t.Errorf("HTTP %d: el texto de Uber llegó al error", tc.code)
+		}
+	}
+}
+
+// EL PATCH REEMPLAZA webhooks_config COMPLETO: mandar solo el aviso que cambió apagaría los demás
+// (medido por quien orquesta). Lo que no se conoce viaja intacto.
+func TestUpdateIntegrationKeepsTheRestOfTheWebhooks(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"webhooks_config":{"webhooks_version":"1.0.0",
+		"order_release_webhooks":{"is_enabled":true},"delivery_status_webhooks":{"is_enabled":false,"extra":7},"new_thing":{"x":[1,2]}}}`}
+	c := clienteContra(t, f.server(t))
+	on := true
+	if err := c.UpdateIntegration(context.Background(), "store-1", nil, &on); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	if !strings.HasPrefix(last, "PATCH /v1/eats/stores/store-1/pos_data") {
+		t.Fatalf("última petición %s", last)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(strings.SplitN(strings.SplitN(last, " ", 3)[2], " [", 2)[0]), &got); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(got)
+	want := `{"integration_enabled":true,"webhooks_config":{"delivery_status_webhooks":{"extra":7,"is_enabled":true},"new_thing":{"x":[1,2]},"order_release_webhooks":{"is_enabled":true},"webhooks_version":"1.0.0"}}`
+	if string(b) != want {
+		t.Fatalf("cuerpo\n%s\nquiere\n%s", b, want)
+	}
+}
+
+func TestUpdateIntegrationWithoutWebhooksConfig(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true}`}
+	off := false
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &off, nil); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	if !strings.Contains(last, `"integration_enabled":false`) || strings.Contains(last, "webhooks_config") {
+		t.Fatalf("%s", last)
+	}
+}
+
+func TestRemoveIntegration(t *testing.T) {
+	f := &uberDePrueba{}
+	if err := clienteContra(t, f.server(t)).RemoveIntegration(context.Background(), "store-1"); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	if !strings.HasPrefix(last, "DELETE /v1/eats/stores/store-1/pos_data") || !strings.HasSuffix(last, "[Bearer APP-TOKEN]") {
+		t.Fatalf("%s", last)
+	}
+	f = &uberDePrueba{posCode: 404}
+	if err := clienteContra(t, f.server(t)).RemoveIntegration(context.Background(), "s"); !errors.Is(err, ErrStoreNotConnected) {
+		t.Fatalf("404 → %v", err)
+	}
+}
+
+// Un id de tienda que no es un id no llega a armar una ruta.
+func TestPosDataRejectsBadStoreIDs(t *testing.T) {
+	f := &uberDePrueba{}
+	c := clienteContra(t, f.server(t))
+	for _, id := range []string{"", "..", "a/b"} {
+		if _, err := c.IntegrationConfig(context.Background(), id); err == nil {
+			t.Errorf("%q pasó", id)
+		}
+	}
+	if n := len(f.got); n != 0 {
+		t.Fatalf("%d peticiones llegaron: %v", n, fmt.Sprint(f.got))
+	}
+}
