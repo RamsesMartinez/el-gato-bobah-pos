@@ -598,6 +598,13 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 				// Reenviar un reporte por correo (spec 103): manda datos del negocio a un correo cualquiera,
 				// así que tiene permiso propio, límite y bitácora.
 				r.With(RequirePermission(h.permissions, domain.PermReportsResend)).Post("/reports/resend", h.ResendReport)
+				// El estado de las tiendas de Uber Eats (spec 115). Lo ve cualquiera que vea Pedidos (la
+				// franja de pausa es para todos); pausar es operación del turno y el tiempo de preparación
+				// es configuración, cada uno con su permiso.
+				r.Get("/platform-stores/status", h.PlatformStoresStatus)
+				r.With(RequirePermission(h.permissions, domain.PermPlatformsStorePause)).Post("/platform-stores/{id}/pause", h.PausePlatformStore)
+				r.With(RequirePermission(h.permissions, domain.PermPlatformsStorePause)).Post("/platform-stores/{id}/reopen", h.ReopenPlatformStore)
+				r.With(RequirePermission(h.permissions, domain.PermPlatformsConfigure)).Put("/platform-stores/{id}/prep-time", h.SetPlatformStorePrepTime)
 				// Alertas de stock bajo (spec 084): leer con «ver el almacén», cambiar con «configurar».
 				r.With(RequirePermission(h.permissions, domain.PermInventoryView)).Group(func(r chi.Router) {
 					r.Get("/stock/articles/{id}/low-stock", h.GetLowStock("ingrediente"))

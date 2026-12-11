@@ -240,6 +240,11 @@ func main() {
 	if cfg.PlatformOrdersSimulated {
 		fulfillment.SimulateDecisions()
 	}
+	// El estado de las tiendas de Uber Eats (spec 115).
+	storeStatus := app.NewPlatformStoreStatusService(st, credentials, nil)
+	if cfg.PlatformOrdersSimulated {
+		storeStatus.Simulate()
+	}
 	logMenuConfig(cfg)
 	media, err := catalogMedia(cfg, st)
 	if err != nil {
@@ -247,37 +252,38 @@ func main() {
 		os.Exit(1)
 	}
 	handlers := httpapi.NewHandlers(httpapi.Deps{
-		Media:           media,
-		Cfg:             cfg,
-		Alerts:          notifier,
-		Version:         version,
-		BuiltAt:         builtAt,
-		JWT:             jm,
-		Auth:            app.NewAuthServiceConPepper(st, jm, nil, cfg.PinPepper),
-		Users:           app.NewUsersService(st, hibpClient, cfg.HIBPEnabled, cfg.PinPepper),
-		Menu:            app.NewMenuService(st, nil),
-		WebSales:        app.NewWebSalesService(st),
-		PublicMenu:      app.NewPublicMenuService(st, cfg.MenuBaseURLOrDefault()),
-		MenuCache:       cache.NewMenuCache(cfg.RedisURL),
-		Suggest:         app.NewSuggestService(st, nil),
-		Costing:         costing,
-		Orders:          orders,
-		Drafts:          app.NewDraftsService(st, orders),
-		Accounts:        app.NewAccountsService(st, orders),
-		Backoffice:      app.NewBackofficeService(st, nil),
-		Tips:            app.NewTipsService(st, nil),
-		CashConcepts:    app.NewCashConceptsService(st),
-		Terminals:       app.NewTerminalsService(st),
-		DailySummary:    resumen,
-		Admin:           app.NewAdminService(st),
-		InventoryHealth: app.NewInventoryHealthService(st),
-		APITokens:       app.NewAPITokensService(st),
-		Settings:        app.NewSettingsService(st, cfg.PinPepper),
-		Company:         companies,
-		Reset:           app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
-		Notifications:   app.NewNotificationsService(st, nil).WithMail(avisosMail),
-		ReportResend:    app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
-		Broker:          broker,
+		Media:               media,
+		Cfg:                 cfg,
+		Alerts:              notifier,
+		Version:             version,
+		BuiltAt:             builtAt,
+		JWT:                 jm,
+		Auth:                app.NewAuthServiceConPepper(st, jm, nil, cfg.PinPepper),
+		Users:               app.NewUsersService(st, hibpClient, cfg.HIBPEnabled, cfg.PinPepper),
+		Menu:                app.NewMenuService(st, nil),
+		WebSales:            app.NewWebSalesService(st),
+		PublicMenu:          app.NewPublicMenuService(st, cfg.MenuBaseURLOrDefault()),
+		MenuCache:           cache.NewMenuCache(cfg.RedisURL),
+		Suggest:             app.NewSuggestService(st, nil),
+		Costing:             costing,
+		Orders:              orders,
+		Drafts:              app.NewDraftsService(st, orders),
+		Accounts:            app.NewAccountsService(st, orders),
+		Backoffice:          app.NewBackofficeService(st, nil),
+		Tips:                app.NewTipsService(st, nil),
+		CashConcepts:        app.NewCashConceptsService(st),
+		Terminals:           app.NewTerminalsService(st),
+		DailySummary:        resumen,
+		Admin:               app.NewAdminService(st),
+		InventoryHealth:     app.NewInventoryHealthService(st),
+		APITokens:           app.NewAPITokensService(st),
+		Settings:            app.NewSettingsService(st, cfg.PinPepper),
+		Company:             companies,
+		Reset:               app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
+		Notifications:       app.NewNotificationsService(st, nil).WithMail(avisosMail),
+		ReportResend:        app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
+		PlatformStoreStatus: storeStatus,
+		Broker:              broker,
 		// nil cuando no hay ANTHROPIC_API_KEY: la extracción de tickets es opcional y el POS
 		// funciona capturando las líneas del gasto a mano (el handler responde 501).
 		PurchaseDoc:       app.NewPurchaseDocService(cfg.AnthropicAPIKey, cfg.AnthropicModel),
@@ -1151,6 +1157,41 @@ func (u uberClient) MarkReady(ctx context.Context, _, orderID string) error {
 
 func (u uberClient) FetchTracking(ctx context.Context, _, orderID string) ([]byte, error) {
 	return u.c.FetchOrder(ctx, orderID)
+}
+
+// La aserción en compilación: el servicio pide el gestor de tienda con una aserción en tiempo de
+// ejecución, y un método renombrado dejaría a Uber sin estado de tienda sin que nada truene.
+var _ app.StoreStatusManager = uberClient{}
+
+func (u uberClient) StoreStatus(ctx context.Context, storeID string) (domain.PlatformStoreReading, error) {
+	r, err := u.c.StoreStatus(ctx, storeID)
+	return r, storeError(err)
+}
+
+func (u uberClient) SetStoreStatus(ctx context.Context, storeID string, until *time.Time) error {
+	return storeError(u.c.SetStoreStatus(ctx, storeID, until))
+}
+
+func (u uberClient) SetPrepTime(ctx context.Context, storeID string, seconds int) error {
+	return storeError(u.c.SetPrepTime(ctx, storeID, seconds))
+}
+
+// storeError traduce los fallos de la Store API de Uber al vocabulario del negocio (spec 115). Lo
+// que no se reconoce es «la plataforma no respondió»: la pantalla dice «intenta de nuevo», y el
+// detalle queda envuelto para el log.
+func storeError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, uber.ErrReopenBlocked):
+		return domain.ErrPlatformStoreReopenBlocked
+	case errors.Is(err, uber.ErrMissingScopes):
+		return fmt.Errorf("%w: %w", domain.ErrCredentialsMissingScopes, err)
+	case errors.Is(err, uber.ErrAuth):
+		return fmt.Errorf("%w: %w", domain.ErrCredentialsRejected, err)
+	default:
+		return fmt.Errorf("%w: %w", domain.ErrPlatformUnavailable, err)
+	}
 }
 
 // Verify traduce el rechazo de Uber a lo que la pantalla le dice a quien captura.

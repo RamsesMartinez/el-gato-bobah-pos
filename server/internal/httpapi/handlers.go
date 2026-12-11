@@ -173,6 +173,9 @@ type Deps struct {
 	Notifications *app.NotificationsService
 	// ReportResend reenvía reportes por correo (spec 103). nil = la ruta responde 400 («no disponible»).
 	ReportResend *app.ReportResendService
+	// PlatformStoreStatus: el estado de las tiendas de Uber Eats (spec 115). nil = la lista responde
+	// vacía y las acciones 400 («no disponible»).
+	PlatformStoreStatus *app.PlatformStoreStatusService
 }
 
 type Handlers struct {
@@ -190,6 +193,7 @@ type Handlers struct {
 	// cada uno puede tardar 30 s con un SMTP lento): con 30 s, un segundo toque repetía el correo a
 	// quien ya lo había recibido. Si el envío falla, el candado se suelta.
 	reportResend                                       *app.ReportResendService
+	platformStoreStatus                                *app.PlatformStoreStatusService
 	reportResendUser, reportResendCompany, resendLocks *rateLimiter
 	stockOut                                           *app.StockOutService
 	notifications                                      *app.NotificationsService
@@ -328,6 +332,7 @@ func newHandlers(d Deps) *Handlers {
 		tokenWrites:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:token-writes:", 30, time.Hour),
 		listEmails:          newRateLimiter(d.Cfg.RedisURL, "ratelimit:shopping-list-email:", 5, time.Hour),
 		reportResend:        d.ReportResend,
+		platformStoreStatus: d.PlatformStoreStatus,
 		reportResendUser:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-user:", reportResendUserMax, time.Hour),
 		reportResendCompany: newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-company:", reportResendCompanyMax, time.Hour),
 		resendLocks:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-lock:", 1, 5*time.Minute),

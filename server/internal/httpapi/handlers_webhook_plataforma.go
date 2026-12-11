@@ -111,6 +111,14 @@ func (h *Handlers) WebhookDePlataforma(rw http.ResponseWriter, r *http.Request) 
 			h.broker.Publish(recibido.Empresa, realtime.Event{Type: "incoming.changed", Data: map[string]any{}})
 		}
 		publishPlatformCancellation(h.broker, recibido.Empresa, recibido.CancelledOrder)
+		// La tienda cambió de estado en Uber (spec 115): se descarta la lectura guardada y las
+		// tabletas vuelven a preguntar. Solo a la empresa que la firma identificó.
+		if recibido.StoreStatusChanged {
+			if h.platformStoreStatus != nil {
+				h.platformStoreStatus.Forget(recibido.Conexion)
+			}
+			h.broker.Publish(recibido.Empresa, realtime.Event{Type: PlatformStoreStatusChanged, Data: map[string]any{}})
+		}
 		// 200 CON CUERPO VACÍO, que es lo que la plataforma espera. Cualquier otra cosa la hace
 		// reintentar un aviso que ya procesamos.
 		w.WriteHeader(http.StatusOK)

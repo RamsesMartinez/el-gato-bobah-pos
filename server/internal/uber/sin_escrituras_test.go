@@ -26,6 +26,10 @@ var archivosDondeSePermiteNombrarUnVerboDeEscritura = map[string]bool{
 	// de rutas del transporte, y TestLaListaBlancaNoAbreElMenuNiLaTienda vigila que no crezca.
 	"pedidos.go":      true,
 	"pedidos_test.go": true,
+	// Las dos de la tienda (spec 115): cambiar su estado y su tiempo de preparación. Mismo trato:
+	// las autoriza su forma exacta en el transporte, no estar aquí.
+	"store_status.go":      true,
+	"store_status_test.go": true,
 }
 
 // LA ALARMA TEMPRANA de que nadie agregó una escritura (FR-007).
@@ -128,6 +132,12 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 	if readyRoute.String() != `^/v1/delivery/order/[^/]+/ready$` {
 		t.Fatalf("la ruta de «listo» cambió de forma: %s", readyRoute)
 	}
+	// Las de la tienda (spec 115) son dos formas exactas más, y solo esas dos: los datos de la
+	// tienda, su horario y su configuración de reparto siguen fuera.
+	if storeStatusRoute.String() != `^/v1/delivery/store/[^/]+/update-store-status$` ||
+		storePrepTimeRoute.String() != `^/v1/delivery/store/[^/]+/update-store-prep-time$` {
+		t.Fatalf("las rutas de la tienda cambiaron de forma: %s %s", storeStatusRoute, storePrepTimeRoute)
+	}
 }
 
 // Y que el guardia siga rechazando lo que no está en la lista, en tiempo de ejecución y no solo en
@@ -156,6 +166,24 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"POST", "https://test-api.uber.com/v1/delivery/order/a%2Fb/ready"},
 		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/READY"},
 		{"POST", "https://test-api.uber.com/v1/DELIVERY/order/abc/ready"},
+		// La tienda (spec 115): solo estado y tiempo de preparación, con su forma exacta. Los datos
+		// de la tienda, su reparto propio y sus días festivos siguen cerrados.
+		{"POST", "https://test-api.uber.com/v1/delivery/store/abc"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/abc/update-fulfillment-configuration"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/abc/holiday-hours"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status/x"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/abc/update-store-prep-time/x"},
+		{"POST", "https://test-api.uber.com/x/v1/delivery/store/abc/update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/../update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/./update-store-prep-time"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/a/b/update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store//update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/a%2Fb/update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status/../../../../v2/eats/stores/abc/menus"},
+		{"POST", "https://test-api.uber.com/v1/delivery/stores/abc/update-store-status"},
+		{"PUT", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status"},
+		{"PATCH", "https://test-api.uber.com/v1/delivery/store/abc/update-store-prep-time"},
+		{"DELETE", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status"},
 	}
 	for _, c := range casos {
 		req, err := http.NewRequest(c.metodo, c.url, nil)
@@ -176,6 +204,8 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		"https://test-api.uber.com/v1/eats/orders/abc-123/accept_pos_order",
 		"https://test-api.uber.com/v1/eats/orders/abc-123/deny_pos_order",
 		"https://test-api.uber.com/v1/delivery/order/abc-123/ready",
+		"https://test-api.uber.com/v1/delivery/store/bd1ed236-ee79/update-store-status",
+		"https://test-api.uber.com/v1/delivery/store/bd1ed236-ee79/update-store-prep-time",
 	} {
 		req, err := http.NewRequest("POST", url, nil)
 		if err != nil {

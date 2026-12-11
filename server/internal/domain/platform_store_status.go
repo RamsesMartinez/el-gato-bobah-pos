@@ -160,3 +160,6 @@ const (
 func ValidPrepMinutes(m int) bool {
 	return m >= MinPrepMinutes && m <= MaxPrepMinutes && m%5 == 0
 }
+
+// UberPlatformName es el nombre de Uber Eats en el catálogo de plataformas de cada empresa.
+const UberPlatformName = "Uber Eats"
