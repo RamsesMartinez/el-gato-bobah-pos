@@ -30,6 +30,7 @@ const FROM_SERVER = [
   'role.reactivated', 'role.deleted', 'user.role_changed',
   'api_token.created', 'api_token.revoked', 'mcp.tool_called',
   'report.resent',
+  'platform_store.paused', 'platform_store.reopened', 'platform_store.prep_time_changed',
 ];
 
 test('cada acción del servidor tiene etiqueta en español', () => {
@@ -135,4 +136,19 @@ test('el reenvío de un reporte se lee en palabras de quien opera', () => {
     .toBe('Resumen del cierre del 28 nov 2026 · a a@ejemplo.mx y b@ejemplo.mx');
   expect(summarizeEvent('report.resent', null, { report: 'stock_alerts', date: '2026-11-03', requestedTo: ['c@ejemplo.mx'] }))
     .toBe('Avisos de inventario del 3 nov 2026 · a c@ejemplo.mx');
+});
+
+// La pausa de una tienda de plataforma dice cuál, por cuánto y hasta qué hora del negocio (spec 115).
+test('pausar, reabrir y el tiempo de preparación se leen en palabras de quien opera', () => {
+  expect(summarizeEvent('platform_store.paused', null,
+    { store: 'Sucursal Centro', duration: '30m', until: '2026-12-10T21:30:00Z' }, { zona: 'America/Mexico_City' }))
+    .toBe('Sucursal Centro · 30 min · hasta las 03:30 p.m.');
+  expect(summarizeEvent('platform_store.paused', null,
+    { store: 'Sucursal Centro', duration: 'rest_of_day', until: '2026-12-11T05:59:00Z' }, { zona: 'America/Mexico_City' }))
+    .toBe('Sucursal Centro · resto del día · hasta las 11:59 p.m.');
+  expect(summarizeEvent('platform_store.reopened', null, { store: 'Sucursal Centro' })).toBe('Sucursal Centro');
+  expect(summarizeEvent('platform_store.prep_time_changed', { minutes: 15 }, { store: 'Sucursal Centro', minutes: 20 }))
+    .toBe('Sucursal Centro · preparación 15 → 20 min');
+  expect(summarizeEvent('platform_store.prep_time_changed', null, { store: 'Sucursal Centro', minutes: 20 }))
+    .toBe('Sucursal Centro · preparación 20 min');
 });

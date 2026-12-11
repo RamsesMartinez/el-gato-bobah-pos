@@ -1,6 +1,6 @@
 import { textoDelPeriodo } from '../../domain/rangoDeFechas';
 import { money } from '../../utils/format';
-import { fechaYHora } from '../../utils/horaDelNegocio';
+import { fechaYHora, soloHora } from '../../utils/horaDelNegocio';
 
 // Cómo se lee cada acción de la bitácora. Las claves son las del servidor (domain.AllAuditActions)
 // y nunca salen a pantalla: son texto para quien programa.
@@ -60,6 +60,9 @@ export const ACTION_LABELS: Record<string, string> = {
   'notification.recipients_changed': 'Cambió quién recibe los avisos',
   'notification.resolved': 'Cerró un aviso',
   'report.resent': 'Reenvió un reporte por correo',
+  'platform_store.paused': 'Pausó la tienda de Uber Eats',
+  'platform_store.reopened': 'Reabrió la tienda de Uber Eats',
+  'platform_store.prep_time_changed': 'Cambió el tiempo de preparación en Uber Eats',
   'settings.waste_threshold': 'Cambió el tope de aprobación',
   'settings.count_limits_changed': 'Cambió los límites del conteo',
   'ingredient.created': 'Creó el artículo',
@@ -189,6 +192,7 @@ export function summarizeEvent(action: string, before: ChangeData, after: Change
   if (action === 'product.sales_changed') return summarizeSales(before, after);
   if (action === 'cash.closed_with_opener_clocked_in') return summarizeWarnedClose(after, ctx.zona ?? 'America/Mexico_City');
   if (action === 'report.resent') return summarizeResend(after);
+  if (action.startsWith('platform_store.')) return summarizeStore(action, before, after, ctx.zona ?? 'America/Mexico_City');
   if (!action.startsWith('role.')) return summarizeChange(before, after);
   const parts: string[] = [];
   const name = (after?.name ?? before?.name) as string | undefined;
@@ -206,6 +210,24 @@ export function summarizeEvent(action: string, before: ChangeData, after: Change
 const REPORTES: Record<string, string> = {
   daily_close: 'Resumen del cierre', morning: 'Resumen de la mañana', stock_alerts: 'Avisos de inventario',
 };
+
+const PAUSAS: Record<string, string> = {
+  '15m': '15 min', '30m': '30 min', '1h': '1 h', '2h': '2 h', rest_of_day: 'resto del día',
+};
+
+// summarizeStore (spec 115): qué tienda, por cuánto y hasta qué hora; o el tiempo de antes y después.
+function summarizeStore(action: string, before: ChangeData, after: ChangeData, zona: string): string {
+  const parts = [typeof after?.store === 'string' ? after.store : 'Tienda'];
+  if (action === 'platform_store.paused') {
+    if (typeof after?.duration === 'string') parts.push(PAUSAS[after.duration] ?? after.duration);
+    if (typeof after?.until === 'string') parts.push(`hasta las ${soloHora(after.until, zona)}`);
+  }
+  if (action === 'platform_store.prep_time_changed' && typeof after?.minutes === 'number') {
+    parts.push(typeof before?.minutes === 'number'
+      ? `preparación ${before.minutes} → ${after.minutes} min` : `preparación ${after.minutes} min`);
+  }
+  return parts.join(' · ');
+}
 
 // summarizeResend (spec 103): qué reporte, de qué día y a quién se reenvió.
 function summarizeResend(after: ChangeData): string {

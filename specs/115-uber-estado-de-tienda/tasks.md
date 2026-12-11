@@ -19,13 +19,13 @@ Plataformas › Resumen).
 
 ## Phase 2: Foundational (bloquea todas las historias)
 
-- [ ] T002 [P] Test table-driven de `ParsePauseDuration`, `PauseUntil` (15m/30m/1h/2h, «resto del día» a las 14:00, a las 23:50 con piso de 15 min, valor desconocido → `ErrValidation`), `ValidPrepMinutes` (4, 5, 7, 180, 185), `StoreStatusFrom` (cada `offline_reason` de research R5, metadata de falla detectada → no reabrible, motivo desconocido → `unknown`, `ONLINE` → open sin motivo) en server/internal/domain/platform_store_status_test.go
-- [ ] T003 Implementar en server/internal/domain/platform_store_status.go los tipos `PlatformStoreStatus`, `StoreState`, `StoreClosedReason`, `PauseDuration` y las funciones de T002, más el sentinel `ErrPlatformStoreReopenBlocked`
-- [ ] T004 [P] Test: `PermPlatformsStorePause` está en `AllPermissions`, tiene etiqueta en el área `platforms` y mensaje de prohibido propio, en server/internal/domain/permission_test.go
-- [ ] T005 Agregar `PermPlatformsStorePause = "platforms.store_pause"` a `AllPermissions`, `permissionMeta` (área platforms, «Pausar y reabrir tiendas de plataforma») y su mensaje en server/internal/domain/permission.go, y la herencia 1, 2, 3 en el `want` del test que compara el catálogo con la base; espejo `'platforms.store_pause'` en web/src/app/permissions.ts
+- [X] T002 [P] Test table-driven de `ParsePauseDuration`, `PauseUntil` (15m/30m/1h/2h, «resto del día» a las 14:00, a las 23:50 con piso de 15 min, valor desconocido → `ErrValidation`), `ValidPrepMinutes` (4, 5, 7, 180, 185), `StoreStatusFrom` (cada `offline_reason` de research R5, metadata de falla detectada → no reabrible, motivo desconocido → `unknown`, `ONLINE` → open sin motivo) en server/internal/domain/platform_store_status_test.go
+- [X] T003 Implementar en server/internal/domain/platform_store_status.go los tipos `PlatformStoreStatus`, `StoreState`, `StoreClosedReason`, `PauseDuration` y las funciones de T002, más el sentinel `ErrPlatformStoreReopenBlocked`
+- [X] T004 [P] Test: `PermPlatformsStorePause` está en `AllPermissions`, tiene etiqueta en el área `platforms` y mensaje de prohibido propio, en server/internal/domain/permission_test.go
+- [X] T005 Agregar `PermPlatformsStorePause = "platforms.store_pause"` a `AllPermissions`, `permissionMeta` (área platforms, «Pausar y reabrir tiendas de plataforma») y su mensaje en server/internal/domain/permission.go, y la herencia 1, 2, 3 en el `want` del test que compara el catálogo con la base; espejo `'platforms.store_pause'` en web/src/app/permissions.ts
 - [ ] T006 [P] Test de la 0147 sobre respaldo real con dos empresas (herencia a sugeridos 1, 2 y 3 y a ningún rol propio; un cajero de cada empresa lo tiene; Down se niega con un ajuste de empresa) en server/internal/integration/migration_0147_test.go, más su renglón `147: delete from role_permission_overrides where permission_id = 44` en `guardedDownCleanup` de server/internal/integration/harness_restaurado_test.go
-- [ ] T007 Escribir server/migrations/0147_store_pause_permission.sql (solo inserta: permiso 44 y herencia a 1, 2, 3; Down con guarda como la 0134)
-- [ ] T008 [P] Agregar las acciones `platform_store.paused`, `platform_store.reopened`, `platform_store.prep_time_changed` en server/internal/domain/audit.go y sus etiquetas en web/src/shared/audit/labels.ts (con su caso en labels.test.ts)
+- [X] T007 Escribir server/migrations/0147_store_pause_permission.sql (solo inserta: permiso 44 y herencia a 1, 2, 3; Down con guarda como la 0134)
+- [X] T008 [P] Agregar las acciones `platform_store.paused`, `platform_store.reopened`, `platform_store.prep_time_changed` en server/internal/domain/audit.go y sus etiquetas en web/src/shared/audit/labels.ts (con su caso en labels.test.ts)
 
 ## Phase 3: User Story 1 — Ver si la tienda recibe pedidos (P1) — MVP
 
