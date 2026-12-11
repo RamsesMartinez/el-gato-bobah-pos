@@ -113,8 +113,10 @@ Sobre las opciones elegidas, sin cambiar su disposición:
   tablero; colores con tokens semánticos (`colorPalette="red"`, `colorPalette.subtle` /
   `colorPalette.fg`) para que funcione en tema oscuro; texto `sm` con «Alergia» en negritas; envuelve,
   nunca `lineClamp`.
-- **Comanda**: el bloque invertido lleva `print-color-adjust: exact` (y la versión `-webkit-`), con
-  test sobre el HTML generado: sin eso Chrome imprime sin fondos y el texto blanco desaparece.
+- **Comanda**: la alergia va en texto negro grueso con borde de 3 px, sin depender de fondos (cambio
+  sobre la maqueta, que la pintaba invertida: dos revisiones encontraron que con «Gráficos de fondo»
+  apagado —lo de Chrome por omisión— o un driver térmico que ignora `print-color-adjust`, el texto
+  blanco sobre negro sale en blanco). Lo fija un test sobre el HTML generado.
 - **Hoja de cancelar** (pedido de Uber): el motivo arranca **vacío** (nunca preseleccionado); el
   aviso «Elige el motivo» va en gris, no en rojo; con «Otro motivo» sin texto, «Escribe el motivo»;
   la etiqueta del campo es «Motivo» y aparte un renglón «El dinero se devuelve por Uber Eats»; el

@@ -110,6 +110,7 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
           <Text as="span">
             {n === 1 ? '1 producto' : `${n} productos`}
             {conAlergia > 0 && <>{' · '}<Text as="span" fontWeight="800" color="red.fg">Alergia</Text></>}
+            {p.instructions ? ' · Instrucciones' : ''}
             {sinPareja > 0 ? ` · ${sinPareja} no está en el menú` : ''}
           </Text>
           <LuChevronDown />
@@ -118,7 +119,9 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
         <>
         {/* Fuera del scroll: lo que cambia cómo se prepara el pedido entero no puede quedar debajo
             de una lista que se desplaza. */}
-        {p.instructions && <Text fontSize="sm" fontWeight="600" mb={1.5}>Instrucciones del pedido: {p.instructions}</Text>}
+        {/* Con tope: un texto largo del cliente no puede empujar Aceptar fuera de los 600 px. Sin
+            lineClamp, que escondería justo lo que importa. */}
+        {p.instructions && <Text fontSize="sm" fontWeight="600" mb={1.5} maxH="6.5em" overflowY="auto">Instrucciones del pedido: {p.instructions}</Text>}
         {conAlergia > 0 && (
           <Text fontSize="sm" fontWeight="800" color="red.fg" mb={1.5}>
             {conAlergia === 1 ? 'Alergia en 1 producto' : `Alergia en ${conAlergia} productos`}

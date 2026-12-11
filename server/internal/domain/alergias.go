@@ -39,17 +39,43 @@ func leerAlergia(raw json.RawMessage) (string, bool) {
 	if t == "" || t == "null" {
 		return "", true
 	}
-	var lista []alergiaCruda
+	var crudos []map[string]json.RawMessage
 	if strings.HasPrefix(t, "[") {
-		if err := json.Unmarshal(raw, &lista); err != nil {
+		if err := json.Unmarshal(raw, &crudos); err != nil {
 			return "", false
 		}
 	} else {
-		var una alergiaCruda
-		if err := json.Unmarshal(raw, &una); err != nil {
+		var uno map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &uno); err != nil {
 			return "", false
 		}
-		lista = []alergiaCruda{una}
+		crudos = []map[string]json.RawMessage{uno}
+	}
+	// Una forma que no se reconoce NO se lee como «sin alergia»: un objeto con llaves pero sin
+	// `allergy`, o un `allergy` con llaves pero sin las dos conocidas, se rechaza (el fallo seguro).
+	lista := make([]alergiaCruda, 0, len(crudos))
+	for _, c := range crudos {
+		a, hay := c["allergy"]
+		if !hay {
+			if len(c) > 0 {
+				return "", false
+			}
+			continue
+		}
+		var campos map[string]json.RawMessage
+		if err := json.Unmarshal(a, &campos); err != nil {
+			return "", false
+		}
+		_, conAlergenos := campos["allergens_to_exclude"]
+		_, conTexto := campos["allergy_instructions"]
+		if len(campos) > 0 && !conAlergenos && !conTexto {
+			return "", false
+		}
+		var una alergiaCruda
+		if err := json.Unmarshal(json.RawMessage(`{"allergy":`+string(a)+`}`), &una); err != nil {
+			return "", false
+		}
+		lista = append(lista, una)
 	}
 	var sin, notas []string
 	for _, a := range lista {

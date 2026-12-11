@@ -487,6 +487,7 @@ function Columna({ titulo, orders, acciones }: { titulo: string; orders: BoardOr
 function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
   const Svc = SERVICE_META[o.serviceType]?.icon;
   const faltan = pendientes(o);
+  const conAlergia = faltan.filter((l) => !!l.allergy).length;
   const sinProductos = renglonesDe(o).length === 0;
   const listo = faltan.length === 0;
   const debe = Number(o.outstanding) > 0;
@@ -547,7 +548,13 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
           productos medía ~620 px y en una tableta de 600 los botones quedaban fuera, sin salida a
           la vista. El alto en dvh porque lo que se reparte es el alto de la tableta. */}
       {o.notes && (
-        <Text fontSize="sm" fontWeight="600" mb={1.5}>Instrucciones del pedido: {o.notes}</Text>
+        <Text fontSize="sm" fontWeight="600" mb={1.5} maxH="6.5em" overflowY="auto">Instrucciones del pedido: {o.notes}</Text>
+      )}
+      {/* Fuera de la lista: con muchos renglones la lista desplaza y una alergia quedaría bajo el pliegue. */}
+      {conAlergia > 0 && (
+        <Text fontSize="sm" fontWeight="800" color="red.fg" mb={1.5}>
+          {conAlergia === 1 ? 'Alergia en 1 producto' : `Alergia en ${conAlergia} productos`}
+        </Text>
       )}
       <VStack role="list" aria-label="Falta por entregar" align="stretch" gap={1} mb={2}
         {...(faltan.length > PENDIENTES_A_LA_VISTA ? { maxH: '40dvh', overflowY: 'auto' } : {})}>

@@ -658,6 +658,9 @@ func (s *PedidosDePlataformaService) registrarPedido(ctx context.Context, plataf
 		}
 	}
 	_, nuevo, err = s.saveIncomingOrder(ctx, conexion, pedido, crudo, s.plazo, rechazar)
+	if errors.Is(err, domain.ErrPlatformDidNotConfirm) {
+		return false, decisor.ClaseDeFallo(err), err
+	}
 	if err != nil {
 		return false, domain.FalloMapeoImposible, err
 	}
@@ -686,11 +689,17 @@ func (s *PedidosDePlataformaService) autoRejectUnrelayable(ctx context.Context, 
 	motivo := string(razon)
 	return func(ctx context.Context, q *db.Queries, incomingID int64) error {
 		n, err := q.DenyIncomingOrder(ctx, db.DenyIncomingOrderParams{ID: incomingID, DecidedBy: &actor, DenyReason: &motivo})
-		if err != nil || n == 0 {
-			return fmt.Errorf("marcar el rechazo automático: %w (filas %d)", err, n)
+		if err != nil {
+			return fmt.Errorf("marcar el rechazo automático: %w", err)
 		}
+		if n == 0 {
+			return errors.New("marcar el rechazo automático: el pedido recién guardado ya no está pendiente")
+		}
+		// ponytail: si la plataforma confirma y el commit falla, el reintento del aviso vuelve a
+		// rechazar y la plataforma puede responder que ya no se puede; el aviso queda fallando en la
+		// consola de avisos hasta que la plataforma se rinde. Raro, y el pedido ya está rechazado allá.
 		if err := decisor.RechazarPedido(ctx, tienda, pedidoID, razon.PlatformCode(), razon.Label()); err != nil {
-			return fmt.Errorf("%w: %s no confirmó el rechazo automático", domain.ErrPlatformDidNotConfirm, plataforma)
+			return fmt.Errorf("%w: %s no confirmó el rechazo automático: %w", domain.ErrPlatformDidNotConfirm, plataforma, err)
 		}
 		slog.InfoContext(ctx, "platform_order_auto_rejected", "platform", plataforma, "incoming_id", incomingID,
 			"reason", motivo)

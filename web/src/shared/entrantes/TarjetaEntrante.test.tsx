@@ -54,7 +54,7 @@ describe('TarjetaEntrante: alergias e instrucciones (spec 114)', () => {
 
   it('plegada, el botón anuncia la alergia', () => {
     pintar(conAlergia, true);
-    const boton = screen.getByRole('button', { name: /3 productos · Alergia/ });
+    const boton = screen.getByRole('button', { name: /3 productos · Alergia · Instrucciones/ });
     expect(within(boton).getByText('Alergia').className).not.toBe('');
     expect(screen.queryByRole('note')).toBeNull();
   });

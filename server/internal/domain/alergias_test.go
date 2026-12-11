@@ -53,6 +53,10 @@ func TestLasAlergiasDelPedidoSeLeen(t *testing.T) {
 		{nombre: "alérgeno sin tipo", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":{"allergy":{"allergens_to_exclude":[{}]}}}`, noTransmisible: true},
 		{nombre: "special_requests numérico", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":7}`, noTransmisible: true},
 		{nombre: "special_requests texto", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":"sin leche"}`, noTransmisible: true},
+		// Una forma que Uber cambie mañana no pasa en silencio como «sin alergia».
+		{nombre: "llave desconocida", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":{"allergies":[{"type":"DAIRY"}]}}`, noTransmisible: true},
+		{nombre: "llave desconocida en arreglo", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":[{"dietary":"vegano"}]}`, noTransmisible: true},
+		{nombre: "alergia con llaves desconocidas", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":{"allergy":{"excluded":["DAIRY"]}}}`, noTransmisible: true},
 		{nombre: "allergy ilegible", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":{"allergy":"leche"}}`, noTransmisible: true},
 		{nombre: "alergia de 1001", item: `{"id":"a","title":"Taro","quantity":1,"special_requests":{"allergy":{"allergy_instructions":"` + strings.Repeat("x", 1001) + `"}}}`, noTransmisible: true},
 		{nombre: "instrucciones de 1001", item: `{"id":"a","title":"Taro","quantity":1}`, cart: `,"special_instructions":"` + strings.Repeat("x", 1001) + `"`, noTransmisible: true},

@@ -312,3 +312,17 @@ func TestTheV1OrderLinkIsReadThroughV2(t *testing.T) {
 		}
 	}
 }
+
+// Todo motivo de cancelación del dominio sale por la última frontera: si se agrega uno en domain y no
+// aquí, la cancelación fallaría en producción con un error de validación.
+func TestEveryCancelReasonPassesTheClientList(t *testing.T) {
+	for _, k := range domain.UberCancelReasonKeys() {
+		r, err := domain.ParseUberCancelReason(k, "detalle suficiente")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cancelCodes[r.PlatformCode()] {
+			t.Errorf("%s (%s) no está en cancelCodes", k, r.PlatformCode())
+		}
+	}
+}

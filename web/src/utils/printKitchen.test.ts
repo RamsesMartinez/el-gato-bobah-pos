@@ -206,14 +206,15 @@ describe('comanda con alergia e instrucciones', () => {
     expect(html.match(/ALERGIA:/g)).toHaveLength(1);
   });
 
-  // Sin print-color-adjust Chrome imprime sin fondos y el texto blanco desaparece sobre el papel.
-  it('el bloque invertido fuerza imprimir el fondo negro', () => {
+  // La alergia NO depende de que el navegador imprima fondos: con «Gráficos de fondo» apagado (lo que
+  // trae Chrome por omisión) o un driver térmico que ignora print-color-adjust, un texto blanco sobre
+  // negro sale en blanco y cocina no ve la alergia. Texto negro con borde grueso se lee siempre.
+  it('la alergia se lee aunque no se impriman fondos', () => {
     const regla = html.match(/\.alergia \{([^}]*)\}/)?.[1] ?? '';
-    expect(regla).toMatch(/background: #000/);
-    expect(regla).toMatch(/color: #fff/);
-    expect(regla).toMatch(/font-weight: 800/);
-    expect(regla).toContain('-webkit-print-color-adjust: exact');
-    expect(regla).toMatch(/(^|[^-])print-color-adjust: exact/);
+    expect(regla).not.toMatch(/color: #fff/);
+    expect(regla).not.toMatch(/background/);
+    expect(regla).toMatch(/border: 3px solid #000/);
+    expect(regla).toMatch(/font-weight: 900/);
   });
 
   it('las instrucciones del pedido van en un recuadro antes de los renglones, escapadas', () => {

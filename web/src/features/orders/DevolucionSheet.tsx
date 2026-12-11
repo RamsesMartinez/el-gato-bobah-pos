@@ -154,12 +154,14 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
                   options={MOTIVOS_DE_CANCELACION.map((x) => ({ value: x.value, label: x.label }))} />
               </Box>
               {llave === 'other' && (
-                <Input minH={TAP} aria-label="Detalle del motivo" maxLength={DETALLE_MAX}
+                <Input minH={TAP} aria-label="Detalle del motivo" placeholder="Escribe el motivo" maxLength={DETALLE_MAX}
                   value={detalle} onChange={(e) => setDetalle(e.target.value)}
                   // El teclado se come media pantalla: sin esto el campo queda tapado.
                   onFocus={(e) => e.currentTarget.scrollIntoView?.({ block: 'center' })} />
               )}
-              <Text fontSize="sm" color="fg.muted">El dinero se devuelve por {pedido.platformName || 'la plataforma'}</Text>
+              {!soloCancelar && (
+                <Text fontSize="sm" color="fg.muted">El dinero se devuelve por {pedido.platformName || 'la plataforma'}</Text>
+              )}
             </>
           ) : (
             <Box>

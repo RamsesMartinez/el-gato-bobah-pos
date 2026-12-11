@@ -194,5 +194,7 @@ describe('cancelar un pedido de Uber Eats', () => {
     await u.click(await screen.findByText('El cliente pidió cancelar'));
     await u.click(await screen.findByRole('button', { name: 'Cancelar pedido' }));
     expect(onConfirmar).toHaveBeenCalledWith(0, 'El cliente pidió cancelar', '', { reason: 'customer_asked' });
+    // Sin cobros no se devuelve nada: decir que el dinero se devuelve sería falso.
+    expect(screen.queryByText(/se devuelve por/)).toBeNull();
   });
 });

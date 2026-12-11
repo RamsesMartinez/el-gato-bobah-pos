@@ -41,7 +41,7 @@ func ParseUberCancelReason(key, details string) (UberCancelReason, error) {
 		return UberCancelReason{key: key}, nil
 	}
 	d := MotivoLimpio(details)
-	if n := utf8.RuneCountInString(d); n < 3 || n > maxUberCancelDetails {
+	if n := utf8.RuneCountInString(d); n < 3 || n > maxUberCancelDetails || !PrintableName(d) {
 		return UberCancelReason{}, fmt.Errorf("%w: escribe el motivo (entre 3 y %d caracteres)", ErrValidation, maxUberCancelDetails)
 	}
 	return UberCancelReason{key: key, details: d}, nil
@@ -67,4 +67,17 @@ func (r UberCancelReason) IsZero() bool { return r.key == "" }
 
 // PlatformCancelsOnline dice si el POS le avisa a la plataforma cuando cancela un pedido que entró
 // por su API. Hoy solo Uber (spec 114); DiDi se cancela solo en el POS.
-func PlatformCancelsOnline(platformName string) bool { return platformName == "Uber Eats" }
+func PlatformCancelsOnline(platformName string) bool { return platformName == UberPlatformName }
+
+// UberPlatformName es como se llama Uber en `delivery_platforms`, como DiDiPlatformName: un renombre
+// que no pase por aquí apagaría la cancelación en línea sin que nada falle.
+const UberPlatformName = "Uber Eats"
+
+// UberCancelReasonKeys son las llaves de los motivos, para que el cliente de Uber pruebe su lista.
+func UberCancelReasonKeys() []string {
+	out := make([]string, 0, len(uberCancelReasons))
+	for k := range uberCancelReasons {
+		out = append(out, k)
+	}
+	return out
+}

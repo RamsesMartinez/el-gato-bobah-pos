@@ -900,6 +900,16 @@ describe('alergias e instrucciones en la tarjeta', () => {
     expect(lista).not.toContainElement(instr);
   });
 
+  // Con muchos renglones la lista desplaza: una alergia en el octavo quedaría bajo el pliegue.
+  test('una línea fija fuera del scroll avisa cuántos productos traen alergia', async () => {
+    pintar(pedido({
+      lines: [{ ...linea(1, 1), allergy: 'Sin: lácteos' }, linea(2, 1), { ...linea(3, 1), allergy: 'Sin: soya' }],
+    }));
+    const c = await tarjeta();
+    const aviso = within(c).getByText('Alergia en 2 productos');
+    expect(within(c).getByRole('list', { name: 'Falta por entregar' })).not.toContainElement(aviso);
+  });
+
   test('sin alergia ni instrucciones no aparece nada nuevo', async () => {
     pintar(pedido());
     const c = await tarjeta();
