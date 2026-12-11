@@ -165,4 +165,7 @@ test('conectar, cambiar y desconectar la tienda de Uber se leen en palabras de q
     { store: 'Sucursal Centro', ordersEnabled: true, deliveryNotices: true }))
     .toBe('Sucursal Centro · avisos de entrega encendidos');
   expect(summarizeEvent('platform_store.disconnected', null, { store: 'Sucursal Centro' })).toBe('Sucursal Centro');
+  // Sin el «antes» no se afirma que algo cambió.
+  expect(summarizeEvent('platform_store.integration_changed', null, { store: 'Sucursal Centro', deliveryNotices: false }))
+    .toBe('Sucursal Centro');
 });

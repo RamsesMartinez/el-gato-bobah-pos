@@ -18,8 +18,13 @@ export function RegresoDeUberPage() {
   const navegar = useNavigate();
   const [cuenta, setCuenta] = useState<RegresoDeUber | null>(null);
   // Sin state no hay nada que canjear: ni se le pregunta al servidor.
-  const [falla, setFalla] = useState<string | null>(() =>
-    params.get('state') ? null : textoDeFalla(new ApiError(400, 'CONNECT_ATTEMPT_INVALID', '', '')));
+  // Uber regresa sin state cuando la persona niega el permiso; sin state no hay nada que canjear.
+  const [falla, setFalla] = useState<string | null>(() => {
+    if (params.get('state')) return null;
+    return textoDeFalla(new ApiError(400, params.get('error') ? 'PLATFORM_AUTHORIZATION_DENIED' : 'CONNECT_ATTEMPT_INVALID', '', ''));
+  });
+  // Un fallo al conectar UNA tienda: la autorización sigue vigente y se elige otra sin volver a Uber.
+  const [fallaAlConectar, setFallaAlConectar] = useState<string | null>(null);
   const [elegida, setElegida] = useState<TiendaDeLaCuenta | null>(null);
   const [conectando, setConectando] = useState(false);
   const [listo, setListo] = useState<TiendaConectada | null>(null);
@@ -30,22 +35,28 @@ export function RegresoDeUberPage() {
     if (pedido.current) return;
     pedido.current = true;
     const state = params.get('state') ?? '';
+    const code = params.get('code') ?? '';
+    const error = params.get('error') ?? '';
+    // El code y el state no se quedan en la barra ni en el historial.
+    navegar('/plataformas/uber/regreso', { replace: true });
     if (!state) return;
     integracionUber
-      .regresar({ state, code: params.get('code') ?? '', error: params.get('error') ?? '' })
+      .regresar({ state, code, error })
       .then(setCuenta)
       .catch((e: unknown) => setFalla(textoDeFalla(e)));
-  }, [params]);
+  }, [params, navegar]);
 
   const conectar = async () => {
     if (!cuenta || !elegida) return;
     setConectando(true);
+    setFallaAlConectar(null);
     try {
       setListo(await integracionUber.activar(cuenta.attempt, elegida.externalStoreId));
       setElegida(null);
     } catch (e) {
       setElegida(null);
-      setFalla(textoDeFalla(e));
+      if (e instanceof ApiError && e.code === 'CONNECT_ATTEMPT_INVALID') setFalla(textoDeFalla(e));
+      else setFallaAlConectar(textoDeFalla(e));
     } finally {
       setConectando(false);
     }
@@ -65,7 +76,7 @@ export function RegresoDeUberPage() {
           </HStack>
           <Text>
             Falta emparejar su menú con el del POS. Los pedidos empiezan a entrar cuando enciendas «Recibir
-            pedidos en el POS» en Conexión.
+            pedidos en el POS»: en Conexión, toca «En Uber Eats» junto a la tienda.
           </Text>
           <HStack gap={3} wrap="wrap">
             <Button minH="52px" onClick={() => navegar(`/plataformas/${listo.connectionId}/emparejar`)}>
@@ -86,9 +97,10 @@ export function RegresoDeUberPage() {
           {cuenta && cuenta.stores.length === 0 && !falla && (
             <Text>Esa cuenta de Uber Eats no tiene tiendas. Intenta con la cuenta de la persona dueña de la tienda.</Text>
           )}
-          {cuenta && cuenta.stores.length > 0 && (
+          {cuenta && cuenta.stores.length > 0 && !falla && (
             <>
               <Text mb={2}>Tus tiendas en Uber Eats</Text>
+              {fallaAlConectar && <Text color="fg.error" mb={2}>{fallaAlConectar}</Text>}
               {/* Con scroll propio: una cuenta con muchas tiendas no empuja «Cancelar» fuera de la tableta. */}
               <Box flex="1" minH={0} overflowY="auto">
                 {cuenta.stores.map((t) => (

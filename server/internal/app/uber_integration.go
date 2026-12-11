@@ -244,6 +244,11 @@ func (s *UberIntegrationService) markStores(ctx context.Context, in []domain.Mer
 
 // Activate conecta en Uber la tienda elegida y la da de alta (o la reactiva) en el POS, en una sola
 // transacción: si Uber no confirma, no queda tienda ni bitácora.
+//
+// shortcut: la llamada a Uber (hasta 10 s) ocurre con la transacción abierta y ocupa una conexión
+// del pool; si Uber confirma y el commit falla, la tienda queda conectada allá y no aquí (volver a
+// conectar lo arregla: el alta es idempotente). Conectar es raro y va limitado por usuario; si algún
+// día no, llamar a Uber primero y dar de alta después.
 func (s *UberIntegrationService) Activate(ctx context.Context, company, user int64, attempt, storeID string) (ConnectedStore, error) {
 	now := s.now()
 	s.mu.Lock()
@@ -347,6 +352,8 @@ func (s *UberIntegrationService) Integration(ctx context.Context, id int64) (dom
 
 // Update enciende o apaga recibir pedidos y los avisos de entrega (nil = no cambiar). La bitácora se
 // escribe en la transacción de la llamada: si Uber no confirma, no queda renglón.
+//
+// shortcut: igual que Activate, la llamada a Uber ocurre con la transacción abierta.
 func (s *UberIntegrationService) Update(ctx context.Context, id int64, ordersEnabled, deliveryNotices *bool, actor int64) (domain.PlatformIntegration, error) {
 	if ordersEnabled == nil && deliveryNotices == nil {
 		return domain.PlatformIntegration{}, fmt.Errorf("%w: no hay nada que cambiar", domain.ErrValidation)
@@ -387,10 +394,10 @@ func (s *UberIntegrationService) Update(ctx context.Context, id int64, ordersEna
 
 // Disconnect quita la app de la tienda en Uber y deja la tienda inactiva en el POS.
 //
-// EL ORDEN IMPORTA (revisión de arquitectura): primero se apaga la tienda aquí y, en la misma
-// transacción, se cuentan los pedidos por aceptar. Contar primero dejaba una ventana en la que un
-// pedido nuevo entraba entre el conteo y el apagado y se quedaba sin poder aceptarse. Apagada, el
-// aviso de Uber ya no la encuentra. Después se le avisa a Uber; si no confirma, se vuelve a
+// Primero se apaga la tienda aquí y se cuentan sus pedidos por aceptar; apagada, el aviso de Uber
+// ya no la encuentra. Se vuelven a contar DESPUÉS del commit: un aviso que leyó la tienda activa
+// antes del commit pudo insertar un pedido entre el conteo y el commit (revisión de código), y sin
+// esta segunda cuenta ese pedido quedaría sin poder aceptarse. Si Uber no confirma, se vuelve a
 // encender.
 func (s *UberIntegrationService) Disconnect(ctx context.Context, id int64, confirm string, actor int64) error {
 	c, err := s.connection(ctx, id)
@@ -408,22 +415,17 @@ func (s *UberIntegrationService) Disconnect(ctx context.Context, id int64, confi
 		if _, err := q.SetPlatformConnectionActive(ctx, db.SetPlatformConnectionActiveParams{ID: c.ID, IsActive: false}); err != nil {
 			return fmt.Errorf("apagar la tienda: %w", err)
 		}
-		n, err := q.CountPendingIncomingOrdersOfConnection(ctx, c.ID)
-		if err != nil {
-			return fmt.Errorf("contar pedidos por aceptar: %w", err)
-		}
-		if n > 0 {
-			return domain.PendingOrdersError{Count: n}
-		}
-		return nil
+		return pendingOrders(ctx, q, c.ID)
 	})
 	if err != nil {
 		return err
 	}
+	if err := pendingOrders(ctx, s.store.QC(ctx), c.ID); err != nil {
+		s.reactivate(ctx, c.ID)
+		return err
+	}
 	if err := m.RemoveIntegration(ctx, c.ExternalStoreID); err != nil && !errors.Is(err, domain.ErrPlatformStoreNotConnected) {
-		if _, rerr := s.store.QC(ctx).SetPlatformConnectionActive(ctx, db.SetPlatformConnectionActiveParams{ID: c.ID, IsActive: true}); rerr != nil {
-			slog.ErrorContext(ctx, "platform_disconnect_rollback_failed", "connection_id", c.ID, "error", rerr)
-		}
+		s.reactivate(ctx, c.ID)
 		return err
 	}
 	return s.store.WithTx(ctx, func(q *db.Queries) error {
@@ -431,6 +433,28 @@ func (s *UberIntegrationService) Disconnect(ctx context.Context, id int64, confi
 		return auditEntity(ctx, q, domain.AuditPlatformStoreDisconnected, "platform_connection", c.ID, &c.BranchID, &who,
 			nil, map[string]any{"store": c.Label})
 	})
+}
+
+func pendingOrders(ctx context.Context, q *db.Queries, connection int64) error {
+	n, err := q.CountPendingIncomingOrdersOfConnection(ctx, connection)
+	if err != nil {
+		return fmt.Errorf("contar pedidos por aceptar: %w", err)
+	}
+	if n > 0 {
+		return domain.PendingOrdersError{Count: n}
+	}
+	return nil
+}
+
+// reactivate vuelve a encender una tienda que no se pudo desconectar. Con un contexto propio: si el
+// request se cortó mientras Uber respondía, ese contexto ya no sirve, y la tienda quedaría apagada
+// aquí y conectada en Uber, perdiendo pedidos en silencio.
+func (s *UberIntegrationService) reactivate(ctx context.Context, id int64) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := s.store.QC(rctx).SetPlatformConnectionActive(rctx, db.SetPlatformConnectionActiveParams{ID: id, IsActive: true}); err != nil {
+		slog.ErrorContext(rctx, "platform_disconnect_rollback_failed", "connection_id", id, "error", err)
+	}
 }
 
 // simulatedIntegration es Uber en memoria para probar en local. Su liga de autorización regresa

@@ -1,6 +1,7 @@
 package uber
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -288,5 +289,40 @@ func TestPosDataRejectsBadStoreIDs(t *testing.T) {
 	}
 	if n := len(f.got); n != 0 {
 		t.Fatalf("%d peticiones llegaron: %v", n, fmt.Sprint(f.got))
+	}
+}
+
+// Si Uber contesta comprimido, el cliente lo descomprime solo, siempre que nadie ponga
+// Accept-Encoding a mano (revisión de código: con el encabezado puesto, net/http ya no descomprime
+// y la configuración llegaba como bytes ilegibles).
+func TestPosDataReadsAGzippedAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/v2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"APP-TOKEN","expires_in":3600}`))
+			return
+		}
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			_, _ = w.Write([]byte(`{"integration_enabled":true}`))
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		_, _ = gz.Write([]byte(`{"integration_enabled":true}`))
+		_ = gz.Close()
+	}))
+	t.Cleanup(srv.Close)
+	got, err := clienteContra(t, srv).IntegrationConfig(context.Background(), "s")
+	if err != nil || !got.OrdersEnabled {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Un 404 de la lista de tiendas no es «la tienda ya no está conectada»: eso solo lo dice pos_data.
+func TestA404OfTheStoreListIsNotNotConnected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }))
+	t.Cleanup(srv.Close)
+	_, err := clienteContra(t, srv).MerchantStores(context.Background(), "T")
+	if err == nil || errors.Is(err, ErrStoreNotConnected) {
+		t.Fatalf("err %v", err)
 	}
 }

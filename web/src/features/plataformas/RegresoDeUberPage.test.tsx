@@ -12,6 +12,11 @@ vi.mock('../../api/integracionUber', () => ({
   integracionUber: { regresar: vi.fn(), activar: vi.fn(), empezar: vi.fn() },
 }));
 
+function Url() {
+  const l = useLocation();
+  return <output data-testid="url">{l.pathname}{l.search}</output>;
+}
+
 function Donde() {
   const l = useLocation();
   return <output data-testid="donde">{l.pathname}</output>;
@@ -22,7 +27,7 @@ const montar = (q = '?code=CODE&state=STATE&otra=cosa') =>
     <MemoryRouter initialEntries={[`/plataformas/uber/regreso${q}`]}>
       <Provider>
         <Routes>
-          <Route path="/plataformas/uber/regreso" element={<RegresoDeUberPage />} />
+          <Route path="/plataformas/uber/regreso" element={<><RegresoDeUberPage /><Url /></>} />
           <Route path="*" element={<Donde />} />
         </Routes>
       </Provider>
@@ -90,6 +95,32 @@ it('una tienda tomada por otro negocio lo dice al conectar', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Conectar Bobah Norte' }));
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Conectar' }));
   expect(await screen.findByText(/ya está conectada en otro negocio/)).toBeInTheDocument();
+});
+
+// Uber puede regresar sin state cuando la persona niega el permiso: decir «ya se usó» sería mentir.
+it('sin state pero con error de Uber dice que no se dio permiso', async () => {
+  montar('?error=access_denied');
+  expect(await screen.findByText(/No se dio permiso en Uber Eats/)).toBeInTheDocument();
+  expect(integracionUber.regresar).not.toHaveBeenCalled();
+});
+
+// El code y el state no se quedan en la barra de direcciones ni en el historial.
+it('quita code y state de la URL después de leerlos', async () => {
+  montar();
+  await screen.findByText('Bobah Norte');
+  expect(screen.getByTestId('url')).toHaveTextContent(/^\/plataformas\/uber\/regreso$/);
+});
+
+// Un fallo al conectar una tienda no obliga a volver a iniciar sesión en Uber: la autorización sigue
+// vigente y se puede elegir otra tienda (revisión de código).
+it('un fallo al conectar deja la lista para elegir otra tienda, sin mandar a Uber', async () => {
+  vi.mocked(integracionUber.activar).mockRejectedValueOnce(new ApiError(503, 'PLATFORM_UNAVAILABLE', 'x', 'r'));
+  montar();
+  await userEvent.click(await screen.findByRole('button', { name: 'Conectar Bobah Norte' }));
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Conectar' }));
+  expect(await screen.findByText(/Uber Eats no respondió/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Volver a intentar' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Conectar Bobah Norte' })).toBeInTheDocument();
 });
 
 it('una cuenta sin tiendas lo dice', async () => {

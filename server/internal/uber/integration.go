@@ -23,6 +23,8 @@ var (
 	ErrGrantRejected = errors.New("uber: el código de autorización no se aceptó")
 	// ErrStoreNotConnected: pos_data respondió 404 — la tienda no está conectada a esta app.
 	ErrStoreNotConnected = errors.New("uber: la tienda no está conectada a esta app")
+	// errNotFound es el 404 crudo: solo pos_data lo lee como «tienda no conectada».
+	errNotFound = fmt.Errorf("%w: %s respondió HTTP 404", ErrRespuesta, NombreDeLaPlataforma)
 )
 
 const (
@@ -73,7 +75,11 @@ func (c *Client) ExchangeCode(ctx context.Context, code, redirectURI, verifier s
 		if e.Error == "invalid_grant" || e.Error == "access_denied" {
 			return "", fmt.Errorf("%w (HTTP %d)", ErrGrantRejected, resp.StatusCode)
 		}
-		return "", tokenError(&http.Response{StatusCode: resp.StatusCode, Body: io.NopCloser(bytes.NewReader(body))})
+		if e.Error == "invalid_client" || e.Error == "unauthorized_client" || e.Error == "invalid_scope" || resp.StatusCode >= 500 {
+			return "", tokenError(&http.Response{StatusCode: resp.StatusCode, Body: io.NopCloser(bytes.NewReader(body))})
+		}
+		// Cualquier otro rechazo, sin el texto de Uber.
+		return "", fmt.Errorf("%w: el canje del código respondió HTTP %d", ErrAuth, resp.StatusCode)
 	}
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil || tr.AccessToken == "" {
@@ -273,7 +279,11 @@ func (c *Client) posData(ctx context.Context, method, storeID, tok string, paylo
 	}
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
-	return c.call(ctx, method, c.apiBase+"/v1/eats/stores/"+storeID+"/pos_data", tok, payload)
+	body, err := c.call(ctx, method, c.apiBase+"/v1/eats/stores/"+storeID+"/pos_data", tok, payload)
+	if errors.Is(err, errNotFound) {
+		return nil, ErrStoreNotConnected
+	}
+	return body, err
 }
 
 // call hace una petición a la API con el token dado y traduce la respuesta. El cuerpo de un error
@@ -291,8 +301,9 @@ func (c *Client) call(ctx context.Context, method, target, tok string, payload a
 	if err != nil {
 		return nil, fmt.Errorf("armar la petición: %w", err)
 	}
+	// Sin Accept-Encoding a mano: net/http ya pide gzip y lo descomprime solo; puesto a mano, deja de
+	// descomprimir y el JSON llega ilegible.
 	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept-Encoding", "gzip")
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -309,7 +320,7 @@ func (c *Client) call(ctx context.Context, method, target, tok string, payload a
 	case code < 300:
 		return body, nil
 	case code == http.StatusNotFound:
-		return nil, ErrStoreNotConnected
+		return nil, errNotFound
 	case code == http.StatusUnauthorized, code == http.StatusForbidden:
 		return nil, fmt.Errorf("%w: %s rechazó el acceso (HTTP %d)", ErrAuth, NombreDeLaPlataforma, code)
 	case code >= 500, code == http.StatusTooManyRequests:

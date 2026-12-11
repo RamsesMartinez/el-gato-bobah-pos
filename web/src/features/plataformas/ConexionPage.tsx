@@ -103,7 +103,17 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
       </Box>
 
       <Box>
-        <Text fontWeight="bold">Tus tiendas</Text>
+        <HStack justify="space-between" wrap="wrap" gap={2}>
+          <Text fontWeight="bold">Tus tiendas</Text>
+          {/* Arriba de la lista y no al final: con dos o tres tiendas, al final queda fuera de los 600 px. */}
+          {!loading && uber && puedeConectar && cred.data?.configured && !cred.data.needsRecapture && (
+            <Button minH="44px"
+              onClick={() => { setFallaAlConectar(null); void empezarConexion().catch((e: unknown) => setFallaAlConectar(textoDeFalla(e))); }}>
+              <LuPlug /> Conectar una tienda desde Uber Eats
+            </Button>
+          )}
+        </HStack>
+        {fallaAlConectar && <Text color="fg.error">{fallaAlConectar}</Text>}
         {loading && <Text color="fg.muted">Cargando…</Text>}
         {!loading && stores.length === 0 && (
           <Text color="fg.muted">Todavía no hay ninguna tienda de {label}.</Text>
@@ -120,7 +130,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
               {c.branchName && <Text fontSize="sm" color="fg.muted">{c.branchName}</Text>}
             </VStack>
             <HStack gap={2} wrap="wrap">
-              {uber && c.active && (
+              {uber && c.active && c.credentialsConfigured && (
                 <Button minH="44px" variant="outline" aria-label={`En Uber Eats: ${c.label}`} onClick={() => setEnUber(c)}>
                   <LuSettings2 /> En Uber Eats
                 </Button>
@@ -134,7 +144,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
               )}
               {/* Apartada de lo demás: el dedo que se resbala no cae en quitar una tienda. Una de Uber
                   conectada no se quita: Uber le seguiría mandando pedidos (se desconecta en su hoja). */}
-              {!(uber && c.active) && (
+              {!(uber && c.active && c.credentialsConfigured) && (
                 <Button minH="44px" ml={6} variant="ghost" colorPalette="red" aria-label={`Quitar ${c.label}`}
                   onClick={() => void preguntar(c)}>
                   <LuTrash2 /> Quitar
@@ -160,16 +170,6 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         ) : (
           <Text>{label} todavía no se puede conectar desde aquí. Pídeselo a quien te instaló el sistema.</Text>
         )
-      )}
-
-      {!loading && uber && puedeConectar && cred.data?.configured && !cred.data.needsRecapture && (
-        <VStack align="start" gap={1}>
-          <Button minH="44px" alignSelf="flex-start"
-            onClick={() => { setFallaAlConectar(null); void empezarConexion().catch((e: unknown) => setFallaAlConectar(textoDeFalla(e))); }}>
-            <LuPlug /> Conectar una tienda desde Uber Eats
-          </Button>
-          {fallaAlConectar && <Text color="fg.error">{fallaAlConectar}</Text>}
-        </VStack>
       )}
 
       {!loading && connectable && (stores.length === 0 || abrirAlta ? (

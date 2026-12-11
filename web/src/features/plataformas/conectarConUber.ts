@@ -8,6 +8,11 @@ export const salir = { a: (url: string) => window.location.assign(url) };
 /** Empieza la conexión con Uber Eats: el servidor da la liga y el navegador va a iniciar sesión. */
 export async function empezarConexion(): Promise<void> {
   const { authorizeUrl } = await integracionUber.empezar();
+  // Solo a una liga https o a la pantalla de regreso (Uber simulado en local): una respuesta alterada
+  // no manda a quien opera a `javascript:` ni a otro sitio sin cifrar.
+  if (!authorizeUrl.startsWith('https://') && !authorizeUrl.startsWith('/plataformas/uber/regreso?')) {
+    throw new Error('liga de autorización inesperada');
+  }
   salir.a(authorizeUrl);
 }
 

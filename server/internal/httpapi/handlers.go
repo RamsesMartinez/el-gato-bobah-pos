@@ -261,6 +261,9 @@ type Handlers struct {
 	// uberConnectReturns limita el regreso de Uber (spec 116), por usuario Y por IP: es la única ruta
 	// que recibe lo que trae una URL de afuera. 30 por hora sobra para conectar unas tiendas.
 	uberConnectReturns *rateLimiter
+	// uberIntegrationWrites: activar, cambiar y desconectar (spec 116), con su propio contador para
+	// no compartir el de las lecturas de menú.
+	uberIntegrationWrites *rateLimiter
 	// webhookIPs limita la puerta pública de las plataformas. Es la única ruta del negocio sin
 	// sesión, así que es la única que cualquiera puede alcanzar sin credenciales.
 	webhookIPs *rateLimiter
@@ -372,8 +375,9 @@ func newHandlers(d Deps) *Handlers {
 		// que el doc-comment del otro dijera algo falso. Lo que acota aquí no es el límite de
 		// tokens de la plataforma —de eso se encarga el caché, que dura 30 días— sino la ráfaga:
 		// cada lectura baja 211 KB de un tercero y escribe 222 filas.
-		platformAuthLinks:  newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-auth-link:", 60, time.Hour),
-		uberConnectReturns: newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-connect-return:", 30, time.Hour),
+		platformAuthLinks:     newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-auth-link:", 60, time.Hour),
+		uberConnectReturns:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-connect-return:", 30, time.Hour),
+		uberIntegrationWrites: newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-integration-write:", 60, time.Hour),
 		platformMenuReads: newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-read:",
 			platformMenuReadMax, platformMenuReadWindow),
 		// EL LÍMITE DEL WEBHOOK ES POR IP y muy por encima del volumen real: lo que acota es una

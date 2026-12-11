@@ -32,6 +32,7 @@ type uberIntegracionFalsa struct {
 	config    domain.PlatformIntegration
 	writeErr  error
 	removeErr error
+	onRemove  func() // si no es nil, corre dentro de RemoveIntegration (p. ej. cancelar el request)
 	calls     []string
 }
 
@@ -76,6 +77,9 @@ func (f *uberIntegracionFalsa) UpdateIntegration(_ context.Context, store string
 }
 func (f *uberIntegracionFalsa) RemoveIntegration(_ context.Context, store string) error {
 	f.log("remove " + store)
+	if f.onRemove != nil {
+		f.onRemove()
+	}
 	return f.removeErr
 }
 
@@ -341,9 +345,14 @@ func TestIntegrationIsolatedInTheThreeCases(t *testing.T) {
 func TestAnActiveUberStoreCannotBeRemoved(t *testing.T) {
 	t.Parallel()
 	k := newIntegrationKit(t, "admin_116_quitar")
-	conn, _ := tiendaSinLlave(t, k.st, defaultCompanyID, "uber-116-quitar")
+	otra := makeCompany(t, k.st, "con-acceso-116")
+	conn, plat := tiendaSinLlave(t, k.st, otra, "uber-116-quitar")
+	if _, err := k.st.Pool.Exec(context.Background(), `insert into platform_credentials (company_id, delivery_platform_id, client_id, client_secret_encrypted, updated_by)
+		values ($1, $2, 'client-id-de-prueba-116', decode(repeat('ab', 64), 'hex'), $3)`, otra, plat, makeUserIn(t, k.st, otra, "admin_116_q", "admin")); err != nil {
+		t.Fatal(err)
+	}
 	svc := app.NewMenusDePlataformaService(k.app, nil, nil)
-	ctx := k.tenant(t, defaultCompanyID)
+	ctx := k.tenant(t, otra)
 	if err := svc.BorrarConexion(ctx, conn); !errors.Is(err, domain.ErrPlatformStoreStillConnected) {
 		t.Fatalf("quitar activa: %v", err)
 	}
@@ -428,5 +437,38 @@ func TestUberReturnIsRateLimited(t *testing.T) {
 	}
 	if last != http.StatusTooManyRequests {
 		t.Fatalf("el regreso 31 respondió %d", last)
+	}
+}
+
+// Si el request se corta mientras Uber responde, la tienda vuelve a quedar activa: el rollback no
+// puede depender del contexto que se acaba de cancelar (revisión de código).
+func TestDisconnectRollsBackEvenIfTheRequestWasCanceled(t *testing.T) {
+	t.Parallel()
+	k := newIntegrationKit(t, "admin_116_corte")
+	conn, _ := tiendaSinLlave(t, k.st, defaultCompanyID, "uber-116-corte")
+	base := k.tenant(t, defaultCompanyID)
+	ctx, cancel := context.WithCancel(base)
+	k.fake.onRemove = cancel
+	k.fake.removeErr = context.Canceled
+	if err := k.svc.Disconnect(ctx, conn, "Sucursal uber-116-corte", k.admin); err == nil {
+		t.Fatal("desconectó sin respuesta de Uber")
+	}
+	var active bool
+	_ = k.st.Pool.QueryRow(context.Background(), `select is_active from platform_connections where id = $1`, conn).Scan(&active)
+	if !active {
+		t.Fatal("la tienda quedó apagada en el POS y conectada en Uber")
+	}
+}
+
+// Una tienda de Uber sin acceso a la app capturado no se puede desconectar desde aquí (no hay con
+// qué hablarle a Uber), así que sí se puede quitar.
+func TestAnActiveUberStoreWithoutCredentialsCanBeRemoved(t *testing.T) {
+	t.Parallel()
+	k := newIntegrationKit(t, "admin_116_sinacceso")
+	otra := makeCompany(t, k.st, "sin-acceso-116")
+	conn, _ := tiendaSinLlave(t, k.st, otra, "uber-116-sinacceso")
+	svc := app.NewMenusDePlataformaService(k.app, nil, nil)
+	if err := svc.BorrarConexion(k.tenant(t, otra), conn); err != nil {
+		t.Fatalf("quitar sin acceso: %v", err)
 	}
 }

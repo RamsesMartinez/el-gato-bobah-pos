@@ -151,12 +151,18 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
         cancelLabel="Mejor no"
         destructive
         loading={guardando}
-        confirmDisabled={normal(escrito) !== normal(tienda.label)}
+        confirmDisabled={!normal(tienda.label) || normal(escrito) !== normal(tienda.label)}
         onConfirm={() => void confirmarDesconectar()}
         onCancel={cerrarDesconectar}
       >
-        <Text fontSize="sm" mt={3} mb={1}>Para confirmar, escribe <b>{tienda.label}</b></Text>
-        <Input minH="44px" value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" />
+        {/* Enter confirma: con el teclado abierto, el pie de la hoja puede quedar detrás de él. */}
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          if (normal(tienda.label) && normal(escrito) === normal(tienda.label) && !guardando) void confirmarDesconectar();
+        }}>
+          <Text fontSize="sm" mt={3} mb={1}>Para confirmar, escribe <b>{tienda.label}</b></Text>
+          <Input minH="44px" value={escrito} onChange={(e) => setEscrito(e.target.value)} autoComplete="off" enterKeyHint="done" />
+        </form>
       </ConfirmSheet>
     </>
   );

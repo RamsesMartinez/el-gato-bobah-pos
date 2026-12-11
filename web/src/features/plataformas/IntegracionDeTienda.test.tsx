@@ -62,6 +62,13 @@ describe('el renglón de la tienda', () => {
     expect(screen.queryByRole('button', { name: 'Quitar Bobah Centro' })).not.toBeInTheDocument();
   });
 
+  // Sin acceso a la app no hay con qué desconectarla de Uber: se puede quitar.
+  it('una conectada sin acceso a la app sí se puede quitar', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([{ ...centro, credentialsConfigured: false }]);
+    montar();
+    expect(await screen.findByRole('button', { name: 'Quitar Bobah Centro' })).toBeInTheDocument();
+  });
+
   it('una desconectada dice «Desconectada» y sí se puede quitar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([{ ...centro, active: false }]);
     montar();
@@ -163,6 +170,16 @@ describe('la hoja «En Uber Eats»', () => {
     expect(within(conf).getByRole('textbox')).toHaveValue('');
     await userEvent.type(within(conf).getByRole('textbox'), 'Bobah Centro');
     await userEvent.click(boton());
+    expect(integracionUber.desconectar).toHaveBeenCalledWith(1, 'Bobah Centro');
+  });
+
+  // Con el teclado abierto, «Desconectar» puede quedar detrás: Enter confirma (revisión de tableta).
+  it('Enter en el nombre confirma la desconexión', async () => {
+    vi.mocked(integracionUber.desconectar).mockResolvedValue(undefined);
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('button', { name: /Desconectar de Uber Eats/ }));
+    const conf = await dialogo(/Desconectar Bobah Centro/);
+    await userEvent.type(within(conf).getByRole('textbox'), 'Bobah Centro{Enter}');
     expect(integracionUber.desconectar).toHaveBeenCalledWith(1, 'Bobah Centro');
   });
 

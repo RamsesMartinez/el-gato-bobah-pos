@@ -806,16 +806,16 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						r.With(rateLimitUser(h.platformAuthLinks)).Post("/start", h.StartUberConnect)
 						r.With(rateLimit(h.uberConnectReturns, cfg.Env == "production"), rateLimitUser(h.uberConnectReturns)).
 							Post("/return", h.UberConnectReturn)
-						r.With(rateLimitUser(h.platformMenuReads)).Post("/activate", h.ActivateUberStore)
+						r.With(rateLimitUser(h.uberIntegrationWrites)).Post("/activate", h.ActivateUberStore)
 					})
 					r.Route("/connections/{id}", func(r chi.Router) {
 						r.Delete("/", h.DeletePlatformConnection)
 						// La configuración de la integración (spec 116): ver, con configurar plataformas;
 						// cambiar y desconectar, con las credenciales.
 						r.Get("/integration", h.PlatformIntegration)
-						r.With(RequirePermission(h.permissions, domain.PermPlatformsCredentials), rateLimitUser(h.platformMenuReads)).
+						r.With(RequirePermission(h.permissions, domain.PermPlatformsCredentials), rateLimitUser(h.uberIntegrationWrites)).
 							Patch("/integration", h.UpdatePlatformIntegration)
-						r.With(RequirePermission(h.permissions, domain.PermPlatformsCredentials), rateLimitUser(h.platformMenuReads)).
+						r.With(RequirePermission(h.permissions, domain.PermPlatformsCredentials), rateLimitUser(h.uberIntegrationWrites)).
 							Delete("/integration", h.DisconnectPlatformIntegration)
 						r.Get("/links/count", h.CountPlatformLinks)
 						r.Get("/prices", h.PlatformStorePrices)

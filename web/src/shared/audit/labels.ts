@@ -228,7 +228,7 @@ function summarizeStore(action: string, before: ChangeData, after: ChangeData, z
   if (action === 'platform_store.connected' && after?.reactivated === true) parts.push('conectada otra vez');
   if (action === 'platform_store.integration_changed') {
     const sw = (k: string, nombre: string, f: string, m: string) => {
-      if (typeof after?.[k] === 'boolean' && before?.[k] !== after[k]) parts.push(`${nombre} ${after[k] ? m : f}`);
+      if (typeof after?.[k] === 'boolean' && typeof before?.[k] === 'boolean' && before[k] !== after[k]) parts.push(`${nombre} ${after[k] ? m : f}`);
     };
     sw('ordersEnabled', 'pedidos en el POS', 'apagados', 'encendidos');
     sw('deliveryNotices', 'avisos de entrega', 'apagados', 'encendidos');
