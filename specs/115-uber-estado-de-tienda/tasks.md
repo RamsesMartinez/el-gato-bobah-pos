@@ -39,8 +39,8 @@ Plataformas › Resumen).
 - [X] T012 [US1] Implementar `app.StoreStatusManager` (capacidad opcional por aserción, como `StoreAuthorizer`) y `PlatformStoreStatusService.List` con modo simulado en memoria, en server/internal/app/platform_store_status.go; `uberClient` lo implementa traduciendo errores a sentinels de `domain` en server/cmd/api/main.go (con aserción en compilación)
 - [X] T013 [P] [US1] Test de integración bajo `appRoleStore` con `inTheThreeCases`: la lista no devuelve tiendas de otra empresa, con conexión reciclada ni sin empresa; JSON crudo con `[]` y no `null`; mesero 200 (solo lectura), en server/internal/integration/platform_store_status_test.go
 - [X] T014 [US1] Handler `GET /platform-stores/status` (solo sesión) en server/internal/httpapi/handlers_platform_store_status.go y su ruta en server/internal/httpapi/router.go; cablear el servicio en server/cmd/api/main.go
-- [ ] T015 [P] [US1] Test del hook y del botón: `useEstadoDeTiendas` (refresca cada 45 s y con el evento), botón «Uber Eats · Abierta/Pausada hasta HH:MM», sin permiso o sin tiendas no aparece, fallo dice «No se pudo consultar a Uber Eats», en web/src/shared/tienda-plataforma/BotonDeTienda.test.tsx
-- [ ] T016 [US1] Cliente HTTP en web/src/api/tiendasDePlataforma.ts, hook `useEstadoDeTiendas` y `BotonDeTienda` + `HojaDeTienda` (solo lectura en esta historia) en web/src/shared/tienda-plataforma/; montar el botón en el encabezado de web/src/features/orders/OrdersBoardPage.tsx
+- [X] T015 [P] [US1] Test del hook y del botón: `useEstadoDeTiendas` (refresca cada 45 s y con el evento), botón «Uber Eats · Abierta/Pausada hasta HH:MM», sin permiso o sin tiendas no aparece, fallo dice «No se pudo consultar a Uber Eats», en web/src/shared/tienda-plataforma/BotonDeTienda.test.tsx
+- [X] T016 [US1] Cliente HTTP en web/src/api/tiendasDePlataforma.ts, hook `useEstadoDeTiendas` y `BotonDeTienda` + `HojaDeTienda` (solo lectura en esta historia) en web/src/shared/tienda-plataforma/; montar el botón en el encabezado de web/src/features/orders/OrdersBoardPage.tsx
 
 ## Phase 4: User Story 2 — Pausar y reabrir (P1)
 
@@ -56,8 +56,8 @@ Plataformas › Resumen).
 - [X] T022 [US2] Implementar `Pause` y `Reopen` en server/internal/app/platform_store_status.go
 - [X] T023 [P] [US2] Test de integración: cajero pausa (200 + renglón en bitácora con su usuario), mesero 403, conexión de otra empresa 404, duración inválida 400 sin llamar a Uber, en server/internal/integration/platform_store_status_test.go
 - [X] T024 [US2] Handlers `POST /platform-stores/{id}/pause` y `/reopen` (`RequirePermission` store_pause) que publican `platform.store.status_changed`, y mapeo de `ErrPlatformStoreReopenBlocked` (409 `STORE_REOPEN_BLOCKED`) en server/internal/httpapi/respond.go
-- [ ] T025 [P] [US2] Test de la hoja y la franja: cinco duraciones con 44 px, «Reabrir ahora» solo si `reopenable`, cerrada por horario/Uber/soporte sin botón y con su texto, mensaje de cada fallo sin tecnicismos, franja solo con pausa (no fuera de horario), solo en «En curso», arriba de la de caja, con el `Button` outline de 44 px de la franja de caja y «Reabrir» a un toque; sin permiso, sin acciones y franja con «…pide que la reabran»; el fallo y «Reintentar» arriba de la hoja, en web/src/shared/tienda-plataforma/HojaDeTienda.test.tsx y FranjaDeTiendaPausada.test.tsx
-- [ ] T026 [US2] Acciones en `HojaDeTienda` y `FranjaDeTiendaPausada` (usa `FranjaDeAviso`) en web/src/shared/tienda-plataforma/; montar la franja arriba de Pedidos en web/src/features/orders/OrdersBoardPage.tsx
+- [X] T025 [P] [US2] Test de la hoja y la franja: cinco duraciones con 44 px, «Reabrir ahora» solo si `reopenable`, cerrada por horario/Uber/soporte sin botón y con su texto, mensaje de cada fallo sin tecnicismos, franja solo con pausa (no fuera de horario), solo en «En curso», arriba de la de caja, con el `Button` outline de 44 px de la franja de caja y «Reabrir» a un toque; sin permiso, sin acciones y franja con «…pide que la reabran»; el fallo y «Reintentar» arriba de la hoja, en web/src/shared/tienda-plataforma/HojaDeTienda.test.tsx y FranjaDeTiendaPausada.test.tsx
+- [X] T026 [US2] Acciones en `HojaDeTienda` y `FranjaDeTiendaPausada` (usa `FranjaDeAviso`) en web/src/shared/tienda-plataforma/; montar la franja arriba de Pedidos en web/src/features/orders/OrdersBoardPage.tsx
 
 ## Phase 5: User Story 3 — Tiempo de preparación (P2)
 
@@ -69,8 +69,8 @@ Plataformas › Resumen).
 - [X] T028 [US3] Implementar `Client.SetPrepTime` en server/internal/uber/store_status.go y su traducción en server/cmd/api/main.go
 - [X] T029 [P] [US3] Test del servicio `SetPrepTime` (valida 5–180 múltiplo de 5 antes de Uber; bitácora con antes y después) y de integración (admin 200, cajero 403) en server/internal/app/platform_store_status_test.go y server/internal/integration/platform_store_status_test.go
 - [X] T030 [US3] Implementar `SetPrepTime` en server/internal/app/platform_store_status.go y el handler `PUT /platform-stores/{id}/prep-time` (`RequirePermission` configure) en server/internal/httpapi/handlers_platform_store_status.go
-- [ ] T031 [P] [US3] Test: el renglón «Tiempo de preparación» con `Picker` (no `<select>`) solo con `platforms.configure`; y el bloque en la tarjeta de Resumen, en web/src/shared/tienda-plataforma/HojaDeTienda.test.tsx y web/src/features/plataformas/ResumenPage.test.tsx
-- [ ] T032 [US3] Renglón de preparación en `HojaDeTienda` y bloque «En Uber Eats» (mismo componente) en la tarjeta de la tienda de Uber en web/src/features/plataformas/ResumenPage.tsx
+- [X] T031 [P] [US3] Test: el renglón «Tiempo de preparación» con `Picker` (no `<select>`) solo con `platforms.configure`; y el bloque en la tarjeta de Resumen, en web/src/shared/tienda-plataforma/HojaDeTienda.test.tsx y web/src/features/plataformas/ResumenPage.test.tsx
+- [X] T032 [US3] Renglón de preparación en `HojaDeTienda` y bloque «En Uber Eats» (mismo componente) en la tarjeta de la tienda de Uber en web/src/features/plataformas/ResumenPage.tsx
 
 ## Phase 6: User Story 4 — El estado se mantiene al día solo (P2)
 
@@ -80,12 +80,12 @@ Plataformas › Resumen).
 
 - [X] T033 [P] [US4] Test: un `store.status.changed` autenticado marca `StoreStatusChanged`, uno duplicado no; el handler publica `platform.store.status_changed` solo a la empresa del aviso, en server/internal/app/pedidos_de_plataforma_test.go y server/internal/integration (test del webhook existente)
 - [X] T034 [US4] Efecto del aviso en `procesar` (borra el caché de esa conexión) (server/internal/app/pedidos_de_plataforma.go) y publicación en server/internal/httpapi/handlers_webhook_plataforma.go
-- [ ] T035 [P] [US4] Test: el canal de /events invalida la consulta de tiendas al oír `platform.store.status_changed`, en web/src/shared/entrantes/useEntrantes.test.ts
-- [ ] T036 [US4] Escuchar el evento en web/src/shared/entrantes/useEntrantes.ts (invalidar la llave de `useEstadoDeTiendas`)
+- [X] T035 [P] [US4] Test: el canal de /events invalida la consulta de tiendas al oír `platform.store.status_changed`, en web/src/shared/entrantes/useEntrantes.test.ts
+- [X] T036 [US4] Escuchar el evento en web/src/shared/entrantes/useEntrantes.ts (invalidar la llave de `useEstadoDeTiendas`)
 
 ## Phase 7: Polish
 
-- [ ] T037 Sección «Estado de la tienda (spec 115)» en docs/mecanica/plataformas.md: rutas, scope (research R2), motivos, simulación local, qué probar en la tienda de prueba
+- [X] T037 Sección «Estado de la tienda (spec 115)» en docs/mecanica/plataformas.md: rutas, scope (research R2), motivos, simulación local, qué probar en la tienda de prueba
 - [ ] T038 `make api-build && make api-test`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
 - [ ] T039 `/revision-de-codigo` (incluye security-auditor por la lista blanca) y corregir con test
 - [ ] T040 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree con datos restaurados (`make db-restaurar`) y `PLATFORM_ORDERS_SIMULATED=true`; capturas solo en test-results/

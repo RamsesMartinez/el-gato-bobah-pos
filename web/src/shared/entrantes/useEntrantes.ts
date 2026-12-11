@@ -6,6 +6,7 @@ import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
 import { toaster } from '../../components/ui/toaster';
 import { avisoDeCancelacionDeLaPlataforma } from './fallos';
+import { CLAVE_TIENDAS } from '../tienda-plataforma/useEstadoDeTiendas';
 
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
@@ -47,6 +48,10 @@ export function useEntrantes({ escuchar = false }: { escuchar?: boolean } = {}):
       refrescar();
       // Lo que vence, se rechaza o se cancela allá pasa a «Cerrados» en ese mismo momento.
       void qc.invalidateQueries({ queryKey: ['orders', 'platform-not-delivered'] });
+    });
+    // La tienda de Uber cambió de estado (spec 115): el botón y la franja de Pedidos vuelven a preguntar.
+    es.addEventListener('platform.store.status_changed', () => {
+      void qc.invalidateQueries({ queryKey: CLAVE_TIENDAS });
     });
     // El aviso de un pedido aceptado que la plataforma canceló: este canal está montado en todas
     // las pantallas, el del tablero solo en Pedidos y Vender. El mismo `id` no se pinta dos veces.

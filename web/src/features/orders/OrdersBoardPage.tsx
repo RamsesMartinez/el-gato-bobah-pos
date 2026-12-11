@@ -39,6 +39,8 @@ import { esPlataforma, platformBrand, type PlatformBrand } from '../plataformas/
 import { estadoDeCerrado, renglonDeSeguimiento, type Tono } from './seguimiento';
 import { ACCENT_W } from '../../theme/ui';
 import { AvisoDeCajaCerrada, useCobrarConCaja } from '../../shared/cajaCerrada';
+import { BotonDeTienda } from '../../shared/tienda-plataforma/BotonDeTienda';
+import { FranjaDeTiendaPausada } from '../../shared/tienda-plataforma/FranjaDeTiendaPausada';
 
 // para_llevar ya no se ofrece al cobrar, pero hay pedidos históricos con ese tipo y sin su etiqueta
 // la tarjeta los mostraría como "para_llevar", con guion bajo.
@@ -308,6 +310,8 @@ export function OrdersBoardPage() {
     // La franja de caja cerrada va FUERA del área que se desplaza: dentro se iba con el tablero al bajar.
     // Solo en «En curso», que es donde se cobra (spec 108).
     <Flex direction="column" h="100%">
+    {/* La pausa de Uber va arriba de la caja cerrada: es la que cuesta pedidos (spec 115, maqueta C). */}
+    {pestana === 'curso' && <FranjaDeTiendaPausada />}
     {pestana === 'curso' && <AvisoDeCajaCerrada />}
     <Box p={3} flex="1" minH={0} overflowY="auto">
       {/* Encabezado de un solo renglón. Antes ocupaba dos con el título en xl. */}
@@ -336,6 +340,7 @@ export function OrdersBoardPage() {
             {pendiente.cuantos} por cobrar · {money(String(pendiente.monto))}
           </Badge>
         )}
+        <BotonDeTienda />
       </HStack>
 
       {/* «Por aceptar» a la izquierda (093, M-PorAceptar): solo existe con pedidos esperando, y no
