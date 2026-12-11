@@ -434,6 +434,11 @@ Lo que exige Uber para verificar la integración («Quality & Performance Standa
     no queda fila y el aviso responde error. Nunca suena en la tableta. Log
     `platform_order_auto_rejected`, sin detalle.
   - La alergia es dato de salud: no va a logs y el respaldo anónimo la borra.
+  - **Un campo nuevo del pedido entrante pasa por DOS traducciones**: `Pendientes`
+    (`PedidoPendiente`) y la forma común `domain.IncomingOrder` (`IncomingOrdersService.Pending`),
+    que es la que sirve `GET /orders/incoming`. La prueba con usuario nuevo encontró la alergia en la
+    base y ausente en la tarjeta porque solo se movió la primera; lo cubre
+    `TestAllergiesReachTheCardTheBoardAndTheKitchen`.
   - En el traslape de una subida, un aviso que atiende la API anterior guarda el pedido sin
     alergia. Mientras Uber no encienda las alergias en la tienda no llegan.
 - **`orders.failure` y webhooks_version 1.0.0.** Con 1.0.0 Uber manda `orders.failure` en vez de

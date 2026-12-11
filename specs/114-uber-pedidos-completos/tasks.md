@@ -72,8 +72,8 @@ de su código. Los números de borde citan la lista «Bordes enumerados» del pl
 ## Phase 7: Polish
 
 - [X] T033 Documentar en `docs/mecanica/plataformas.md`: cancelar hacia Uber (orden, errores, idempotencia), alergias (formato, rechazo automático, traslape), `orders.failure` y la liga de 1.0.0, y que encender 1.0.0 y las alergias se hace en la tienda de Uber
-- [ ] T034 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
-- [ ] T035 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree (base restaurada, `PLATFORM_ORDERS_SIMULATED=true`): cancelar un pedido de Uber, leer una alergia en «Por aceptar», tablero y comanda; cerrar los pedidos de prueba (quickstart.md)
+- [X] T034 `cd server && go build ./... && go test ./...`, `make test-integration`, `cd web && bun run lint && bun run vitest run && bun run build`
+- [X] T035 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree (base restaurada, `PLATFORM_ORDERS_SIMULATED=true`): cancelar un pedido de Uber, leer una alergia en «Por aceptar», tablero y comanda; cerrar los pedidos de prueba (quickstart.md)
 
 ## Dependencies & Execution Order
 
