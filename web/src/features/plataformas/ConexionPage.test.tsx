@@ -341,6 +341,19 @@ describe('ConexionPage', () => {
       expect(screen.getByLabelText(/Llave de firma de Uber Eats/)).toHaveValue('');
     });
 
+    // #466: «la llave actual sigue sirviendo» pasó detrás del (i); el campo se escribe igual.
+    it('al cambiar una llave ya puesta, que la actual sigue sirviendo está en el (i)', async () => {
+      vi.mocked(api.listarConexiones).mockResolvedValue([uber]);
+      vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
+      montar();
+      await userEvent.click(await screen.findByRole('button', { name: /Cambiar la llave/ }));
+      expect(screen.queryByText(/sigue sirviendo/)).not.toBeInTheDocument();
+      await userEvent.type(screen.getByLabelText(/Llave de firma de Uber Eats/), 'abc');
+      expect(screen.getByLabelText(/Llave de firma de Uber Eats/)).toHaveValue('abc');
+      await userEvent.click(screen.getByRole('button', { name: 'Qué pasa con la llave actual' }));
+      expect(screen.getByText(/La llave actual sigue sirviendo/)).toBeInTheDocument();
+    });
+
     it('si el servidor la rechaza lo dice, y no la da por guardada', async () => {
       vi.mocked(api.listarConexiones).mockResolvedValue([uber]);
       vi.mocked(api.guardarLlave).mockRejectedValue(new Error('400'));

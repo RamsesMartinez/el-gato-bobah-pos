@@ -80,3 +80,13 @@ test('el botón de cómo configurar la impresión directa mide 44 px', async () 
   const b = await screen.findByRole('button', { name: 'Cómo configurar la impresión directa' });
   expect(getComputedStyle(b).minHeight).toBe('44px');
 });
+
+// Revisión de código: sin subtítulo, el único texto junto a cada interruptor era el (i) «Qué hace…»,
+// que no nombra la acción. Cada interruptor lleva su propio nombre.
+test('cada interruptor de Impresión se llama como su ajuste', async () => {
+  pinta(<PrintSettingsPage />);
+  await screen.findByText('Logo del ticket');
+  for (const n of ['Imprimir al cerrar la venta', 'Imprimir adicionales sin costo', 'Imprimir comanda para cocina', 'Desbloquear solo con el PIN']) {
+    expect(screen.getByRole('checkbox', { name: n })).toBeInTheDocument();
+  }
+});

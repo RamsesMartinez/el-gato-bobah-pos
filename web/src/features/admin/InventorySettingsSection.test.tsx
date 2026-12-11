@@ -75,4 +75,13 @@ describe('Almacén en Configuración del negocio (spec 038)', () => {
     expect(await screen.findByText('No se pudo guardar')).toBeInTheDocument();
     await waitFor(() => expect(estado()).toBe('checked'));
   });
+
+  // Revisión de código: el método cambia el costo de todos los insumos; su explicación no se pierde,
+  // queda detrás del (i).
+  it('qué hace cada método de costeo se lee en el (i)', async () => {
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Qué hace cada método de costeo' }));
+    expect(screen.getByText(/compra más reciente/)).toBeInTheDocument();
+    expect(screen.getByText(/se promedia con lo que ya tenías/)).toBeInTheDocument();
+  });
 });

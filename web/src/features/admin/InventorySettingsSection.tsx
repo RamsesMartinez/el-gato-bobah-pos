@@ -60,8 +60,12 @@ export function InventorySettingsSection() {
   return (
     <Box mt={6} borderWidth="1px" borderRadius="lg" p={5}>
       <Heading size="md" mb={3}>Almacén</Heading>
-      <Text fontWeight="600" mb={2}>¿Cómo se calcula el costo de un insumo al comprarlo?</Text>
-      <HStack gap={2} flexWrap="wrap" mb={1} role="group" aria-label="Método de costeo">
+      <Box mb={2}>
+        <LabelWithInfo label="Qué hace cada método de costeo" info="Lo que costó la última compra: el costo de cada insumo es el de su compra más reciente. Promedio de lo que tienes: cada compra se promedia con lo que ya tenías guardado.">
+          <Text fontWeight="600">¿Cómo se calcula el costo de un insumo al comprarlo?</Text>
+        </LabelWithInfo>
+      </Box>
+      <HStack gap={2} flexWrap="wrap" mb={4} role="group" aria-label="Método de costeo">
         {METHODS.map((m) => (
           <Button key={m.value} minH="44px" aria-pressed={method === m.value}
             variant={method === m.value ? 'solid' : 'outline'} colorPalette={method === m.value ? 'brand' : 'gray'}
@@ -71,7 +75,6 @@ export function InventorySettingsSection() {
           </Button>
         ))}
       </HStack>
-      <Box mb={4} />
 
       <Text fontWeight="600" mb={2}>¿Cómo le dices a lo que guardas en el almacén?</Text>
       <HStack gap={2} align="center" flexWrap="wrap">

@@ -76,6 +76,8 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
     }
   };
 
+  const avisoVisible = cfg && aviso(cfg, puede);
+
   return (
     <>
       <DrawerRoot open placement="bottom" onOpenChange={(e) => { if (!e.open) onClose(); }}>
@@ -111,7 +113,7 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
                   <Interruptor key={`a${vuelta}`} aria-label="Avisos de entrega" checked={cfg.deliveryNotices} disabled={!puede || guardando}
                     onCheckedChange={(e) => void cambiar({ deliveryNotices: e.checked })} />
                 </Fila>
-                {aviso(cfg, puede) && <Text fontSize="sm" color="fg.warning">{aviso(cfg, puede)}</Text>}
+                {avisoVisible && <Text fontSize="sm" color="fg.warning">{avisoVisible}</Text>}
               </VStack>
             )}
           </DrawerBody>

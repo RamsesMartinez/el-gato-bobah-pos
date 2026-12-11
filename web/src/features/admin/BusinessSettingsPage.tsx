@@ -168,7 +168,7 @@ export function BusinessSettingsPage() {
           {/* Guardar no pide confirmación y cambia cómo entra todo el equipo: con la explicación
               detrás del (i), esto se dice en cuanto el código cambia. */}
           {company && slugValue.trim() && slugValue.trim() !== company.slug && (
-            <Text fontSize="sm" color="orange.600">Al guardar, todo el equipo entra como usuario@{slugValue.trim()}.</Text>
+            <Text fontSize="sm" color="fg.warning">Al guardar, todo el equipo entra como usuario@{slugValue.trim()}.</Text>
           )}
           <Button alignSelf="start" loading={saveCompany.isPending}
             disabled={!nameValue.trim() || slugValue.trim().length < 2}
@@ -286,18 +286,16 @@ export function BusinessSettingsPage() {
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
         {/* EL ARQUEO CIEGO, arriba de los métodos: es política del negocio y cambia cómo se ve el
             cierre entero, no la configuración de un método. */}
-        <HStack justify="space-between" align="center" mb={4} gap={4}>
-          <Box>
-            <LabelWithInfo label="Qué hace contar sin ver lo esperado" info="Quien cuenta el cajón no ve cuánto debería haber. La diferencia aparece al confirmar el cierre.">
-              <Text fontWeight="700">Contar sin ver lo esperado</Text>
-            </LabelWithInfo>
-            {data?.chargeWithoutRegister && (
-              <Text fontSize="sm" color="fg.warning">No aplica mientras se cobre sin abrir caja.</Text>
-            )}
-          </Box>
+        <HStack justify="space-between" align="center" mb={data?.chargeWithoutRegister ? 1 : 4} gap={4}>
+          <LabelWithInfo label="Qué hace contar sin ver lo esperado" info="Quien cuenta el cajón no ve cuánto debería haber. La diferencia aparece al confirmar el cierre.">
+            <Text fontWeight="700">Contar sin ver lo esperado</Text>
+          </LabelWithInfo>
           <Interruptor checked={data?.blindCashCount ?? false} aria-label="Contar sin ver lo esperado"
             onCheckedChange={(e) => guardarCiego.mutate(e.checked)} />
         </HStack>
+        {data?.chargeWithoutRegister && (
+          <Text fontSize="sm" color="fg.warning" mb={4}>No aplica mientras se cobre sin abrir caja.</Text>
+        )}
 
         <Text fontWeight="700" mb={1}>Métodos de cobro</Text>
         <Text fontSize="sm" color="fg.muted" mb={3}>

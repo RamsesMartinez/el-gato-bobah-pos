@@ -437,6 +437,19 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
   // rotación, para retirar el secreto anterior.
   if (rotationOnly && !estado.rotating) return null;
 
+  const campoDeLlave = (
+    <Input
+      type="password"
+      autoComplete="off"
+      aria-label={`Llave de firma de ${platformName}`}
+      placeholder="Pega aquí la llave"
+      value={llave}
+      onChange={(e) => setLlave(e.target.value)}
+      minH="44px"
+      flex="1"
+    />
+  );
+
   return (
     <Box borderBottomWidth="1px" py={3}>
       <HStack justify="space-between" wrap="wrap" gap={2}>
@@ -485,25 +498,11 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
 
       {editando && (
         <VStack align="stretch" gap={2} mt={2}>
-          {(() => {
-            const campo = (
-              <Input
-                type="password"
-                autoComplete="off"
-                aria-label={`Llave de firma de ${platformName}`}
-                placeholder="Pega aquí la llave"
-                value={llave}
-                onChange={(e) => setLlave(e.target.value)}
-                minH="44px"
-                flex="1"
-              />
-            );
-            return estado.configured ? (
-              <LabelWithInfo label="Qué pasa con la llave actual" info="La llave actual sigue sirviendo hasta que retires la anterior.">
-                {campo}
-              </LabelWithInfo>
-            ) : campo;
-          })()}
+          {estado.configured ? (
+            <LabelWithInfo label="Qué pasa con la llave actual" info="La llave actual sigue sirviendo hasta que retires la anterior.">
+              {campoDeLlave}
+            </LabelWithInfo>
+          ) : campoDeLlave}
           {error && <Text color="fg.error">{error}</Text>}
           <HStack gap={2}>
             <Button minH="44px" variant="outline" onClick={cerrar}>

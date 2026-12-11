@@ -230,6 +230,7 @@ export function PrintSettingsPage() {
               onClick={() => setHelp(true)}><LuCircleHelp /></IconButton>
           </HStack>
           <Interruptor
+            inputProps={{ 'aria-label': 'Imprimir al cerrar la venta' }}
             checked={data?.autoPrintOnClose ?? false}
             disabled={setAutoPrint.isPending}
             onCheckedChange={(e) => setAutoPrint.mutate(e.checked)}
@@ -243,6 +244,7 @@ export function PrintSettingsPage() {
             <Text fontWeight="700">Imprimir adicionales sin costo</Text>
           </LabelWithInfo>
           <Interruptor
+            inputProps={{ 'aria-label': 'Imprimir adicionales sin costo' }}
             checked={data?.printFreeModifiers ?? true}
             disabled={setFreeMods.isPending}
             onCheckedChange={(e) => setFreeMods.mutate(e.checked)}
@@ -256,6 +258,7 @@ export function PrintSettingsPage() {
             <Text fontWeight="700">Imprimir comanda para cocina</Text>
           </LabelWithInfo>
           <Interruptor
+            inputProps={{ 'aria-label': 'Imprimir comanda para cocina' }}
             checked={data?.printKitchenTicket ?? false}
             disabled={setComanda.isPending}
             onCheckedChange={(e) => setComanda.mutate(e.checked)}
@@ -323,6 +326,7 @@ export function PrintSettingsPage() {
               control del producto, igual que un <select> nativo. La página ya tiene diálogos
               propios (el de ayuda, abajo). */}
           <Interruptor
+            inputProps={{ 'aria-label': 'Desbloquear solo con el PIN' }}
             checked={data?.pinOnlyUnlock ?? false}
             disabled={setIdentidad.isPending}
             onCheckedChange={(e) => {

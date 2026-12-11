@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Button, Grid, HStack, Input, Text } from '@chakra-ui/react';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { ApiError } from '../../api/client';
 import {
   BIG_UNIT, countLimitsApi, formatThousands, UNIT_CLASSES, type CountLimits, type UnitClass,
@@ -84,8 +85,9 @@ export function CountLimitsSettings() {
 
   return (
     <Box mt={6} pt={4} borderTopWidth="1px" data-testid="limites-conteo">
-      <Text fontWeight="700" fontSize="lg">Límites del conteo</Text>
-
+      <LabelWithInfo label="Qué hacen los límites del conteo" info="Máximo por conteo: una cifra mayor no se acepta. Pedir confirmar desde: si lo contado pasa de esta cifra, el conteo pide confirmar.">
+        <Text fontWeight="700" fontSize="lg">Límites del conteo</Text>
+      </LabelWithInfo>
       <Grid templateColumns="minmax(90px, auto) 1fr 1fr" gap={2} alignItems="center" maxW="640px">
         <span />
         {FIELDS.map((x) => (
