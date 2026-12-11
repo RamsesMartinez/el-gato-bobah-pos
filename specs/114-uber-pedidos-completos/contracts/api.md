@@ -11,7 +11,7 @@ Cuerpo, campos nuevos opcionales:
 ```
 
 - Pedido con `platformCancel: true`: `platformReason` obligatorio (400 `VALIDATION` sin él o
-  desconocido; `other` sin detalle de 3–200 caracteres → 400). `reason` se ignora: el motivo guardado
+  desconocido; `other` sin detalle de 3–180 caracteres → 400). `reason` se ignora: el motivo guardado
   es el texto del motivo de Uber.
 - Pedido sin `platformCancel`: `platformReason` se ignora; todo como hoy.
 - Respuestas nuevas: 409 `PLATFORM_DID_NOT_CONFIRM` (ya existe: Uber no respondió o falló), 409

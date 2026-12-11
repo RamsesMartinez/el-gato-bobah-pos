@@ -117,16 +117,16 @@ select id, event_id, event_type, connection_id, processed_at, outcome, failure_k
 -- name: InsertIncomingOrder :one
 insert into platform_incoming_orders (
   connection_id, external_order_id, display_id, placed_at, decide_before,
-  service_type, customer_name, total, raw_detail
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  service_type, customer_name, total, raw_detail, special_instructions
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('special_instructions'))
 on conflict (company_id, connection_id, external_order_id) do nothing
 returning id;
 
 -- name: InsertIncomingOrderLine :one
 insert into platform_incoming_order_lines (
   incoming_order_id, parent_line_id, external_item_id, external_name,
-  quantity, unit_price, product_id, modifier_option_id, special_instructions
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  quantity, unit_price, product_id, modifier_option_id, special_instructions, allergy
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('allergy'))
 returning id;
 
 -- name: ListPendingIncomingOrders :many
@@ -135,7 +135,7 @@ returning id;
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
        -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
-       p.incoming_sound
+       p.incoming_sound, o.special_instructions
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -151,7 +151,7 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
 -- Los renglones de varios pedidos de un golpe. Uno por pedido sería N+1 sobre la consulta que la
 -- tableta repite cada pocos segundos.
 select id, incoming_order_id, parent_line_id, external_item_id, external_name,
-       quantity, unit_price, product_id, modifier_option_id, special_instructions
+       quantity, unit_price, product_id, modifier_option_id, special_instructions, allergy
   from platform_incoming_order_lines
  where incoming_order_id = any(sqlc.arg(ids)::bigint[])
  order by incoming_order_id, parent_line_id nulls first, id;
@@ -159,7 +159,8 @@ select id, incoming_order_id, parent_line_id, external_item_id, external_name,
 -- name: GetIncomingOrder :one
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.state, o.service_type, o.customer_name, o.total,
-       o.order_id, o.decided_by, o.settled_at, o.deny_reason, c.external_store_id, o.raw_detail
+       o.order_id, o.decided_by, o.settled_at, o.deny_reason, c.external_store_id, o.raw_detail,
+       o.special_instructions
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -169,6 +170,18 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
 select id, connection_id, state, order_id, decided_by, coalesce(display_id, external_order_id)::text as display_id
   from platform_incoming_orders
  where connection_id = $1 and external_order_id = $2;
+
+-- name: GetAcceptedIncomingByOrder :one
+-- El pedido entrante aceptado que dio origen a un pedido del POS (spec 114): de él sale a qué
+-- plataforma y a qué tienda avisar si el POS lo cancela. `order_id` no es único; vale el aceptado
+-- más reciente.
+select o.id, p.name as platform_name, o.external_order_id, c.external_store_id
+  from platform_incoming_orders o
+  join platform_connections c on c.id = o.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where o.order_id = $1 and o.state = 'aceptado'
+ order by o.settled_at desc, o.id desc
+ limit 1;
 
 -- name: AcceptIncomingOrder :execrows
 -- `where state = 'pendiente'` DENTRO del update, no en un select previo: dos tabletas pueden tocar

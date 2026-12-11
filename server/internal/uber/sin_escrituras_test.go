@@ -128,6 +128,10 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 	if readyRoute.String() != `^/v1/delivery/order/[^/]+/ready$` {
 		t.Fatalf("la ruta de «listo» cambió de forma: %s", readyRoute)
 	}
+	// La cuarta (spec 114): cancelar un pedido ya aceptado, también como forma exacta.
+	if cancelRoute.String() != `^/v1/eats/orders/[^/]+/cancel$` {
+		t.Fatalf("la ruta de cancelar cambió de forma: %s", cancelRoute)
+	}
 }
 
 // Y que el guardia siga rechazando lo que no está en la lista, en tiempo de ejecución y no solo en
@@ -156,6 +160,18 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"POST", "https://test-api.uber.com/v1/delivery/order/a%2Fb/ready"},
 		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/READY"},
 		{"POST", "https://test-api.uber.com/v1/DELIVERY/order/abc/ready"},
+		// Cancelar (spec 114) pasa SOLO con su forma exacta: `/cancel` es un sufijo demasiado común.
+		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/cancel/x"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/a/b/cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders//cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/../cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/./cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/../../stores/x/cancel"},
+		{"PUT", "https://test-api.uber.com/v1/eats/orders/abc/cancel"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/orders/abc/cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/stores/abc/cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/order/abc/cancel"},
+		{"POST", "https://test-api.uber.com/v2/eats/orders/abc/cancel"},
 	}
 	for _, c := range casos {
 		req, err := http.NewRequest(c.metodo, c.url, nil)
@@ -176,6 +192,7 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		"https://test-api.uber.com/v1/eats/orders/abc-123/accept_pos_order",
 		"https://test-api.uber.com/v1/eats/orders/abc-123/deny_pos_order",
 		"https://test-api.uber.com/v1/delivery/order/abc-123/ready",
+		"https://test-api.uber.com/v1/eats/orders/abc-123/cancel",
 	} {
 		req, err := http.NewRequest("POST", url, nil)
 		if err != nil {

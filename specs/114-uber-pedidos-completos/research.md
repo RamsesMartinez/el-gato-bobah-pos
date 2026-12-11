@@ -71,7 +71,7 @@ Get Order Details (v2), Order Suite (v1 delivery), Integration Activation Suite,
 | `CUSTOMER_CALLED_TO_CANCEL` | El cliente pidió cancelar |
 | `RESTAURANT_TOO_BUSY` | Hay demasiados pedidos |
 | `CANNOT_COMPLETE_CUSTOMER_NOTE` | No se puede cumplir lo que pidió el cliente |
-| `OTHER` | Otro motivo (detalle obligatorio, 3–200 caracteres) |
+| `OTHER` | Otro motivo (detalle obligatorio, 3–180 caracteres) |
 
 Al API viaja una llave propia en inglés (`out_of_items`, `kitchen_closed`, `customer_asked`,
 `too_busy`, `cannot_meet_note`, `other`), como los motivos de rechazo: así el código de Uber no
@@ -119,8 +119,7 @@ llega al front. El motivo guardado en el pedido es el texto («Se acabó un prod
   la 0073 exige `decided_by` en `rechazado`), y **al final** se manda el rechazo a Uber. Si Uber no
   confirma, se deshace y el aviso responde error (Uber reintenta). No suena nunca: no hay instante
   en que esté `pendiente` fuera de la transacción.
-- La bitácora del rechazo dice que lo decidió el sistema (`autoRejected: true`), como el
-  `autoAccepted` de DiDi.
+- Queda el log `platform_order_auto_rejected` (id del entrante y plataforma, sin detalle del pedido). Rechazar desde una tableta tampoco deja evento en la bitácora: el rastro es la fila `rechazado` con su motivo y quién responde.
 
 ## R9. webhooks_version 1.0.0: qué cambia
 

@@ -149,15 +149,25 @@ func (h *Handlers) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		Devolver bool `json:"devolver"`
 		// CardFolio: el folio que imprime la terminal si se devuelve algo cobrado con tarjeta.
 		CardFolio string `json:"cardFolio"`
+		// PlatformReason y PlatformReasonDetails: el motivo de la plataforma, que exige un pedido que
+		// entró por la API de Uber (spec 114). En cualquier otro pedido se ignoran.
+		PlatformReason        string `json:"platformReason"`
+		PlatformReasonDetails string `json:"platformReasonDetails"`
 	}
 	if err := Decode(r, &body); err != nil {
 		Error(w, err)
 		return
 	}
 	u, _ := userFrom(r.Context())
-	if err := h.orders.CancelarConDevolucion(r.Context(), app.CancelacionCmd{
+	cmd := app.CancelacionCmd{
 		OrderID: id, Motivo: body.Reason, ActorID: u.ID, Devolver: body.Devolver, CardFolio: body.CardFolio,
-	}); err != nil {
+		PlatformReason: body.PlatformReason, PlatformReasonDetails: body.PlatformReasonDetails,
+	}
+	cancel := h.orders.CancelarConDevolucion
+	if h.pedidosPlataforma != nil {
+		cancel = h.pedidosPlataforma.CancelPOSOrder
+	}
+	if err := cancel(r.Context(), cmd); err != nil {
 		Error(w, err)
 		return
 	}

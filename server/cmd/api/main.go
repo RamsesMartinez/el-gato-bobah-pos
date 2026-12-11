@@ -1019,6 +1019,11 @@ func (d didiClient) FetchTracking(context.Context, string, string) ([]byte, erro
 	return nil, domain.ErrPlatformFeatureUnsupported
 }
 
+// CancelOrder: cancelar hacia DiDi no es parte de la spec 114; el pedido se cancela solo en el POS.
+func (d didiClient) CancelOrder(context.Context, string, string, string, string) error {
+	return domain.ErrPlatformFeatureUnsupported
+}
+
 func (d didiClient) AuthorizationLink(ctx context.Context, shopID string) (string, error) {
 	u, err := d.c.AuthorizationURL(ctx, shopID)
 	return u, didiError(err)
@@ -1075,6 +1080,9 @@ func (simulatedDiDi) MarkReady(context.Context, string, string) error {
 }
 func (simulatedDiDi) FetchTracking(context.Context, string, string) ([]byte, error) {
 	return nil, domain.ErrPlatformFeatureUnsupported
+}
+func (simulatedDiDi) CancelOrder(context.Context, string, string, string, string) error {
+	return domain.ErrPlatformFeatureUnsupported
 }
 func (simulatedDiDi) Verify(context.Context) error { return nil }
 
@@ -1151,6 +1159,20 @@ func (u uberClient) MarkReady(ctx context.Context, _, orderID string) error {
 
 func (u uberClient) FetchTracking(ctx context.Context, _, orderID string) ([]byte, error) {
 	return u.c.FetchOrder(ctx, orderID)
+}
+
+// CancelOrder traduce lo que responde Uber al vocabulario del negocio: 404 es «allá ya no se puede»
+// y todo lo demás «no confirmó», que es lo que la tableta le dice a quien opera.
+func (u uberClient) CancelOrder(ctx context.Context, _, orderID, code, details string) error {
+	err := u.c.CancelOrder(ctx, orderID, code, details)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, uber.ErrPermanentRejection):
+		return fmt.Errorf("%w: %w", domain.ErrPlatformCancelRefused, err)
+	default:
+		return fmt.Errorf("%w: %w", domain.ErrPlatformDidNotConfirm, err)
+	}
 }
 
 // Verify traduce el rechazo de Uber a lo que la pantalla le dice a quien captura.

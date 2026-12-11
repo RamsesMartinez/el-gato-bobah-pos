@@ -270,7 +270,7 @@ lo rompa.
   no reconoce, o un texto de alergia o de instrucciones de la orden más largo que lo que el sistema
   guarda. No se rechaza por un alérgeno de tipo desconocido con nombre: se muestra tal cual.
 - **Del rechazo automático por alergias responde quien capturó el acceso de Uber**, como del
-  pedido que DiDi acepta solo; la bitácora dice que lo decidió el sistema.
+  pedido que DiDi acepta solo; el registro del servidor dice que lo decidió el sistema.
 - **El permiso** es el mismo de cancelar pedidos de hoy; no hace falta uno nuevo.
 - **DiDi** no cambia: su cancelación desde el POS sigue siendo solo local.
 - La lista de motivos de rechazo que ofrece la pantalla no cambia.

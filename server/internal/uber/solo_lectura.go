@@ -50,7 +50,7 @@ func soloLectura(base http.RoundTripper) http.RoundTripper {
 	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet && !escrituraPermitida(r) {
 			return nil, fmt.Errorf(
-				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para aceptar, rechazar o avisar listo un pedido, y un %s de menú reemplaza el menú publicado completo",
+				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para aceptar, rechazar, cancelar o avisar listo un pedido, y un %s de menú reemplaza el menú publicado completo",
 				NombreDeLaPlataforma, r.Method, r.URL.Path, r.Method)
 		}
 		return base.RoundTrip(r)
@@ -83,7 +83,8 @@ func escrituraPermitida(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if readyRoute.MatchString(r.URL.Path) && !strings.Contains(r.URL.Path, "/../") && !strings.Contains(r.URL.Path, "/./") {
+	if (readyRoute.MatchString(r.URL.Path) || cancelRoute.MatchString(r.URL.Path)) &&
+		!strings.Contains(r.URL.Path, "/../") && !strings.Contains(r.URL.Path, "/./") {
 		return true
 	}
 	for _, ruta := range escriturasPermitidas {
@@ -100,6 +101,11 @@ func escrituraPermitida(r *http.Request) bool {
 // llega decodificado en Path y no empata); net/url NO normaliza `.` ni `..`, por eso esos dos
 // segmentos se rechazan aparte.
 var readyRoute = regexp.MustCompile(`^/v1/delivery/order/[^/]+/ready$`)
+
+// cancelRoute es la CUARTA escritura (spec 114): cancelar un pedido ya aceptado, que Uber exige para
+// verificar la integración. Forma exacta y sin segmentos `.`/`..`, por las mismas razones que
+// readyRoute: `/cancel` es un sufijo demasiado común para admitirlo como sufijo.
+var cancelRoute = regexp.MustCompile(`^/v1/eats/orders/[^/]+/cancel$`)
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

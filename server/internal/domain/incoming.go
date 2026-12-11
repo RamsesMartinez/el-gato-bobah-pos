@@ -110,6 +110,22 @@ var incomingRejectReasons = map[IncomingRejectReason]rejectReasonMeta{
 	"too_busy":     {"Estamos saturados", "CAPACITY"},
 	"address":      {"No llegamos a esa dirección", "ADDRESS"},
 	"other":        {"Otro motivo", "OTHER"},
+	// Lo decide el sistema, no quien opera (spec 114): Uber exige rechazar el pedido cuyas alergias o
+	// instrucciones no se pueden pasar al POS. La pantalla no lo ofrece.
+	RejectSpecialInstructions: {"Alergias o instrucciones que no se pudieron pasar", "SPECIAL_INSTRUCTIONS"},
+}
+
+// RejectSpecialInstructions es el rechazo automático de un pedido que no se puede pasar a cocina.
+const RejectSpecialInstructions IncomingRejectReason = "special_instructions"
+
+// IncomingRejectReasonKeys son todas las llaves, ordenadas.
+func IncomingRejectReasonKeys() []string {
+	out := make([]string, 0, len(incomingRejectReasons))
+	for k := range incomingRejectReasons {
+		out = append(out, string(k))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ParseIncomingRejectReason rechaza un motivo fuera de la lista en vez de caer a «other»: caer a un

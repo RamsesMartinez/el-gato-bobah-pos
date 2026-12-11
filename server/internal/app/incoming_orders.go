@@ -94,6 +94,11 @@ func (simulatedOrderDecider) RechazarPedido(_ context.Context, _, _ string, moti
 // MarkReady en desarrollo se da por avisado: en local no hay plataforma a quien avisarle.
 func (simulatedOrderDecider) MarkReady(context.Context, string, string) error { return nil }
 
+// CancelOrder en desarrollo se da por confirmado, como aceptar y rechazar.
+func (simulatedOrderDecider) CancelOrder(context.Context, string, string, string, string) error {
+	return nil
+}
+
 // FetchTracking en desarrollo no tiene repartidor que seguir.
 func (simulatedOrderDecider) FetchTracking(context.Context, string, string) ([]byte, error) {
 	return nil, domain.ErrPlatformFeatureUnsupported

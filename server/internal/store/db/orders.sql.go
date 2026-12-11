@@ -362,9 +362,10 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 
 const createOrderLine = `-- name: CreateOrderLine :one
 insert into order_lines (order_id, product_id, product_name, quantity, unit_price,
-                         modifiers_total, unit_cost, line_total, notes, delivered_qty)
+                         modifiers_total, unit_cost, line_total, notes, delivered_qty, allergy)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-        case when $10::boolean then $4::numeric else 0::numeric end)
+        case when $10::boolean then $4::numeric else 0::numeric end,
+        $11)
 returning id
 `
 
@@ -379,6 +380,7 @@ type CreateOrderLineParams struct {
 	LineTotal      decimal.Decimal `json:"line_total"`
 	Notes          *string         `json:"notes"`
 	NaceEntregada  bool            `json:"nace_entregada"`
+	Allergy        *string         `json:"allergy"`
 }
 
 func (q *Queries) CreateOrderLine(ctx context.Context, arg CreateOrderLineParams) (int64, error) {
@@ -393,6 +395,7 @@ func (q *Queries) CreateOrderLine(ctx context.Context, arg CreateOrderLineParams
 		arg.LineTotal,
 		arg.Notes,
 		arg.NaceEntregada,
+		arg.Allergy,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -1713,9 +1716,10 @@ const listActiveOrders = `-- name: ListActiveOrders :many
 
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
-       o.opened_at, o.ready_at,
+       o.opened_at, o.ready_at, o.notes,
        coalesce(pi.display_id, '')::text as platform_display_id,
        pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
+       coalesce(pi.state = 'aceptado', false)::boolean as accepted_by_api,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
@@ -1724,7 +1728,7 @@ select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type
          where l.order_id = o.id and l.cancelled_at is null and l.delivered_qty >= l.quantity)::int as lineas_entregadas
 from orders o
 left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
-                          i.platform_cancelled_at
+                          i.platform_cancelled_at, i.state
                      from platform_incoming_orders i
                     where i.order_id = o.id
                     order by i.id desc limit 1) pi on true
@@ -1747,12 +1751,14 @@ type ListActiveOrdersRow struct {
 	WrittenOffAmount    decimal.Decimal        `json:"written_off_amount"`
 	OpenedAt            time.Time              `json:"opened_at"`
 	ReadyAt             pgtype.Timestamptz     `json:"ready_at"`
+	Notes               *string                `json:"notes"`
 	PlatformDisplayID   string                 `json:"platform_display_id"`
 	DeliveryState       *PlatformDeliveryState `json:"delivery_state"`
 	CourierName         *string                `json:"courier_name"`
 	CourierVehicle      *string                `json:"courier_vehicle"`
 	PickupEta           pgtype.Timestamptz     `json:"pickup_eta"`
 	PlatformCancelledAt pgtype.Timestamptz     `json:"platform_cancelled_at"`
+	AcceptedByApi       bool                   `json:"accepted_by_api"`
 	PlatformName        string                 `json:"platform_name"`
 	Paid                decimal.Decimal        `json:"paid"`
 	LineasVivas         int32                  `json:"lineas_vivas"`
@@ -1787,12 +1793,14 @@ func (q *Queries) ListActiveOrders(ctx context.Context) ([]ListActiveOrdersRow, 
 			&i.WrittenOffAmount,
 			&i.OpenedAt,
 			&i.ReadyAt,
+			&i.Notes,
 			&i.PlatformDisplayID,
 			&i.DeliveryState,
 			&i.CourierName,
 			&i.CourierVehicle,
 			&i.PickupEta,
 			&i.PlatformCancelledAt,
+			&i.AcceptedByApi,
 			&i.PlatformName,
 			&i.Paid,
 			&i.LineasVivas,
@@ -2265,7 +2273,7 @@ func (q *Queries) ListLinesForSelection(ctx context.Context, orderID int64) ([]L
 
 const listLinesOfActiveOrders = `-- name: ListLinesOfActiveOrders :many
 select l.id, l.order_id, l.product_name, l.quantity, l.delivered_qty, l.notes,
-       (l.enviado_a_cocina_at is not null)::boolean as enviado_a_cocina
+       (l.enviado_a_cocina_at is not null)::boolean as enviado_a_cocina, l.allergy
 from order_lines l
 join orders o on o.id = l.order_id
 where o.status in ('abierta','lista') and l.cancelled_at is null
@@ -2280,6 +2288,7 @@ type ListLinesOfActiveOrdersRow struct {
 	DeliveredQty   decimal.Decimal `json:"delivered_qty"`
 	Notes          *string         `json:"notes"`
 	EnviadoACocina bool            `json:"enviado_a_cocina"`
+	Allergy        *string         `json:"allergy"`
 }
 
 // Los renglones de TODOS los pedidos del tablero, en una consulta.
@@ -2304,6 +2313,7 @@ func (q *Queries) ListLinesOfActiveOrders(ctx context.Context) ([]ListLinesOfAct
 			&i.DeliveredQty,
 			&i.Notes,
 			&i.EnviadoACocina,
+			&i.Allergy,
 		); err != nil {
 			return nil, err
 		}
@@ -2580,7 +2590,7 @@ func (q *Queries) ListOrderLineModifiers(ctx context.Context, orderID int64) ([]
 
 const listOrderLines = `-- name: ListOrderLines :many
 select id, product_id, product_name, quantity, unit_price, modifiers_total, line_total, notes,
-       delivered_qty, cancelled_at
+       delivered_qty, cancelled_at, allergy
 from order_lines where order_id = $1 order by id
 `
 
@@ -2595,6 +2605,7 @@ type ListOrderLinesRow struct {
 	Notes          *string            `json:"notes"`
 	DeliveredQty   decimal.Decimal    `json:"delivered_qty"`
 	CancelledAt    pgtype.Timestamptz `json:"cancelled_at"`
+	Allergy        *string            `json:"allergy"`
 }
 
 func (q *Queries) ListOrderLines(ctx context.Context, orderID int64) ([]ListOrderLinesRow, error) {
@@ -2617,6 +2628,7 @@ func (q *Queries) ListOrderLines(ctx context.Context, orderID int64) ([]ListOrde
 			&i.Notes,
 			&i.DeliveredQty,
 			&i.CancelledAt,
+			&i.Allergy,
 		); err != nil {
 			return nil, err
 		}
@@ -3798,9 +3810,9 @@ func (q *Queries) ShrinkOrderLine(ctx context.Context, arg ShrinkOrderLineParams
 
 const splitOffOrderLine = `-- name: SplitOffOrderLine :one
 insert into order_lines (order_id, product_id, product_name, quantity, unit_price, modifiers_total,
-                         unit_cost, line_total, notes, delivered_qty, enviado_a_cocina_at)
+                         unit_cost, line_total, notes, delivered_qty, enviado_a_cocina_at, allergy)
 select $1, ol.product_id, ol.product_name, $2, ol.unit_price, ol.modifiers_total,
-       ol.unit_cost, $3, ol.notes, $4, ol.enviado_a_cocina_at
+       ol.unit_cost, $3, ol.notes, $4, ol.enviado_a_cocina_at, ol.allergy
 from order_lines ol
 where ol.id = $5
 returning id
