@@ -96,7 +96,7 @@ export function IntegracionDeTienda({ tienda, onClose, onDisconnected }: {
         <DrawerBackdrop />
         <DrawerContent borderTopRadius="l3" maxH="85dvh" display="flex" flexDirection="column">
           <DrawerHeader pb={1}>
-            <Text fontSize="lg" fontWeight="700">{tienda.label} en Uber Eats</Text>
+            <Text fontSize="lg" fontWeight="700">Pedidos y avisos de {tienda.label}</Text>
           </DrawerHeader>
           <DrawerBody flex="1" minH={0} overflowY="auto" pb={2}>
             {falla && (

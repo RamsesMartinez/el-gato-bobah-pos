@@ -122,6 +122,8 @@ describe('ConexionPage', () => {
     expect(await screen.findByText('Rappi se lleva a mano')).toBeInTheDocument();
     expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Acceso a/)).not.toBeInTheDocument();
+    // Un renglón, no un panel de tiendas vacío debajo (revisión de tableta).
+    expect(screen.queryByText(/Todavía no hay ninguna tienda de Rappi/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Menú y precios/ }));
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
   });
@@ -761,6 +763,41 @@ describe('el panel «Acceso a …» (spec 119)', () => {
     montar();
     expect(await screen.findByText('Falta')).toBeInTheDocument();
     expect(screen.queryByText('Listo')).not.toBeInTheDocument();
+  });
+
+  // Revisión de código: con las credenciales leídas y la llave en camino, la insignia decía «Falta» un
+  // instante; si la llave no respondía, se quedaba en «Falta» sin renglón que lo explicara.
+  it('no dice «Falta» mientras no sabe cómo está la llave', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(lista);
+    vi.mocked(api.estadoDeLlave).mockReturnValue(new Promise(() => {}));
+    montar();
+    expect(await screen.findByText('Acceso a Uber Eats')).toBeInTheDocument();
+    await screen.findByText('Credenciales de la app');
+    expect(screen.queryByText('Falta')).not.toBeInTheDocument();
+    expect(screen.queryByText('Listo')).not.toBeInTheDocument();
+  });
+
+  // El formulario se abre bajo el encabezado, no al final de la lista, donde quedaba fuera de pantalla.
+  it('el alta se abre arriba de las tiendas', async () => {
+    vi.mocked(api.listarConexiones).mockResolvedValue([
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'a', label: 'Centro', active: false, credentialsConfigured: true, lastRead: null },
+    ]);
+    montar();
+    await abrirAlta();
+    const alta = await screen.findByText('Conectar una tienda de Uber Eats');
+    const tienda = screen.getByTestId('tienda');
+    expect(alta.compareDocumentPosition(tienda) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // #466: lo que explica la rotación va detrás del (i); a la vista, el nombre del control.
+  it('la explicación de retirar la llave anterior está detrás del (i)', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(lista);
+    vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
+    montar();
+    expect(await screen.findByRole('button', { name: 'Retirar la anterior' })).toBeInTheDocument();
+    expect(screen.queryByText(/sigue sirviendo/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Qué es la llave anterior' }));
+    expect(screen.getByText(/sigue sirviendo/)).toBeInTheDocument();
   });
 
   // Sin la llave no entra ningún pedido: va desde antes de la primera tienda, y el panel no pasa de

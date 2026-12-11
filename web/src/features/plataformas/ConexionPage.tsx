@@ -63,6 +63,8 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   // la app: con las credenciales basta.
   const credOk = !!cred?.configured && !cred.needsRecapture;
   const accesoListo = credOk && (didi || (!!llave?.configured && !llave.needsRecapture));
+  // Sin la respuesta de la llave no se sabe: ni «Listo» ni «Falta» (decía «Falta» mientras cargaba).
+  const accesoConocido = !!cred && (didi || llave !== undefined);
   const handManaged = platform.name.trim().toLowerCase() === 'rappi';
 
   // Con Uber, conectar se hace iniciando sesión en Uber: es el camino principal y el alta de siempre
@@ -109,7 +111,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         <Box bg="bg.muted" borderRadius="l3" px={5} py={3}>
           <HStack justify="space-between" minH="44px">
             <Text fontWeight="bold">Acceso a {label}</Text>
-            {cred && <Badge colorPalette={accesoListo ? 'green' : 'orange'}>{accesoListo ? 'Listo' : 'Falta'}</Badge>}
+            {accesoConocido && <Badge colorPalette={accesoListo ? 'green' : 'orange'}>{accesoListo ? 'Listo' : 'Falta'}</Badge>}
           </HStack>
           <PlatformConnection platformId={platform.id} platformName={platform.name} label={label}
             onSaved={() => { void qc.invalidateQueries({ queryKey: signingKeyKey(platform.id) }); void refrescar(); }} />
@@ -117,7 +119,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
               para que el panel no pase de «Listo» a «Falta» al agregar la primera. */}
           <LlaveDePedidos platformId={platform.id} platformName={label} rotationOnly={didi} />
           {/* Un solo aviso para quien no puede cambiar nada, y solo si algo falta. */}
-          {!puedeConectar && cred && !accesoListo && (
+          {!puedeConectar && accesoConocido && !accesoListo && (
             <Text fontSize="sm" color="fg.muted" pb={2}>Pídele a quien tenga el acceso a las apps que lo conecte.</Text>
           )}
         </Box>
@@ -137,6 +139,8 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
         )
       )}
 
+      {/* Rappi sin tiendas: el renglón de arriba lo dice todo; un panel vacío debajo repetiría. */}
+      {(connectable || stores.length > 0 || loading) && (
       <Box bg="bg.muted" borderRadius="l3" px={5} py={3}>
         <HStack justify="space-between" minH="44px" wrap="wrap" gap={2}>
           <Text fontWeight="bold">Tiendas</Text>
@@ -147,6 +151,15 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
           )}
         </HStack>
         {fallaAlConectar && <Text color="fg.error">{fallaAlConectar}</Text>}
+        {/* El alta se usa una vez por sucursal: plegada hasta que se pide, también sin tiendas. Bajo
+            el encabezado y no al final, donde con varias tiendas se abría fuera de la pantalla. */}
+        {!loading && connectable && abrirAlta && (
+          <Box mb={2}>
+            <Alta platformId={platform.id} platformName={platform.name} label={label}
+              onListo={() => { setAbrirAlta(false); void refrescar(); }} />
+            <Button minH="44px" variant="ghost" mt={2} onClick={() => setAbrirAlta(false)}>Cancelar</Button>
+          </Box>
+        )}
         {loading && <Text color="fg.muted">Cargando…</Text>}
         {!loading && stores.length === 0 && (
           <Text color="fg.muted" py={2}>Todavía no hay ninguna tienda de {label}.</Text>
@@ -191,15 +204,8 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
           </HStack>
           );
         })}
-        {/* El alta se usa una vez por sucursal: plegada hasta que se pide, también sin tiendas. */}
-        {!loading && connectable && abrirAlta && (
-          <Box mt={2}>
-            <Alta platformId={platform.id} platformName={platform.name} label={label}
-              onListo={() => { setAbrirAlta(false); void refrescar(); }} />
-            <Button minH="44px" variant="ghost" mt={2} onClick={() => setAbrirAlta(false)}>Cancelar</Button>
-          </Box>
-        )}
       </Box>
+      )}
 
       {/* Con Uber, conectar se hace iniciando sesión en Uber; la tienda que el soporte de Uber ya
           conectó a la app (spec 116) es el segundo camino de la misma entrada, no un botón hermano. */}

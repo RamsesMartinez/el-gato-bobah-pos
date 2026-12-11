@@ -214,8 +214,8 @@ func (c *Client) IntegrationConfig(ctx context.Context, storeID string) (domain.
 // UpdateIntegration cambia recibir pedidos y los avisos de entrega (Update Integration Config). Lee
 // antes, porque el PATCH reemplaza `webhooks_config` completo: se manda tal cual se leyó, con solo
 // `delivery_status_webhooks.is_enabled` cambiado; lo que el POS no conoce viaja intacto. Al encender
-// (o si Uber ya no trae webhooks_version) se manda el objeto completo. nil = no
-// cambiar ese valor.
+// (o si Uber ya no trae webhooks_version) se manda el objeto completo. nil = no cambiar ese valor,
+// salvo los avisos al encender desde apagado, que se piden encendidos (#471).
 func (c *Client) UpdateIntegration(ctx context.Context, storeID string, ordersEnabled, deliveryNotices *bool) error {
 	r, err := c.readPosData(ctx, storeID)
 	if err != nil {

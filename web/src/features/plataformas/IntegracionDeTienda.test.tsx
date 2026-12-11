@@ -124,6 +124,8 @@ describe('la hoja «Pedidos y avisos»', () => {
 
   it('muestra la configuración leída de Uber', async () => {
     const hoja = await abrir();
+    // El título repite el nombre del botón que la abrió.
+    expect(within(hoja).getByText('Pedidos y avisos de Bobah Centro')).toBeInTheDocument();
     expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
     expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
   });

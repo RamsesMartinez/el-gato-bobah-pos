@@ -483,16 +483,17 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
         </Button>
       )}>
       {estado.rotating && !editando && canEdit && (
-        <HStack justify="space-between" wrap="wrap" gap={2} mt={2}>
-          <Text fontSize="sm" color="fg.muted">
-            {rotationOnly
+        <Box pb={2}>
+          {/* #466: a la vista, el nombre del control; el porqué de retirarla, detrás del (i). */}
+          <LabelWithInfo label={rotationOnly ? 'Qué es el App Secret anterior' : 'Qué es la llave anterior'}
+            info={rotationOnly
               ? 'DiDi todavía puede mandar pedidos con el App Secret anterior. Retíralo cuando ya hayas cambiado el secreto en el portal de DiDi.'
-              : 'La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.'}
-          </Text>
-          <Button minH="44px" variant="ghost" onClick={retirar}>
-            {rotationOnly ? 'Retirar el anterior' : 'Retirar la anterior'}
-          </Button>
-        </HStack>
+              : 'La llave anterior sigue sirviendo. Retírala cuando la app ya use la nueva.'}>
+            <Button minH="44px" variant="outline" onClick={retirar}>
+              {rotationOnly ? 'Retirar el anterior' : 'Retirar la anterior'}
+            </Button>
+          </LabelWithInfo>
+        </Box>
       )}
 
       {editando && (
