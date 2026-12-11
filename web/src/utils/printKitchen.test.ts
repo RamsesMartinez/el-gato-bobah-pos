@@ -186,3 +186,45 @@ it('la comanda de un pedido de plataforma lleva su número de la app', () => {
   expect(html).toContain('Uber Eats · CBDAF');
   expect(buildKitchenHtml(pedido)).not.toContain('Uber Eats');
 });
+
+// ALERGIA Y INSTRUCCIONES EN LA COMANDA (spec 114).
+describe('comanda con alergia e instrucciones', () => {
+  const con: ReceiptOrder = {
+    ...pedido,
+    notes: 'Tocar <timbre> & esperar',
+    lines: [
+      { productName: 'Bubble tea', quantity: '1', unitPrice: '50', lineTotal: '50', allergy: 'Sin: lácteos · «leche» <b>' },
+      { productName: 'Refresco', quantity: '1', unitPrice: '25', lineTotal: '25' },
+    ],
+  };
+  const html = buildKitchenHtml(con);
+
+  it('«ALERGIA: …» va bajo su platillo, escapado', () => {
+    expect(html).toContain('<div class="alergia">ALERGIA: Sin: lácteos · «leche» &lt;b&gt;</div>');
+    expect(html.indexOf('Bubble tea')).toBeLessThan(html.indexOf('ALERGIA:'));
+    expect(html.indexOf('ALERGIA:')).toBeLessThan(html.indexOf('Refresco'));
+    expect(html.match(/ALERGIA:/g)).toHaveLength(1);
+  });
+
+  // La alergia NO depende de que el navegador imprima fondos: con «Gráficos de fondo» apagado (lo que
+  // trae Chrome por omisión) o un driver térmico que ignora print-color-adjust, un texto blanco sobre
+  // negro sale en blanco y cocina no ve la alergia. Texto negro con borde grueso se lee siempre.
+  it('la alergia se lee aunque no se impriman fondos', () => {
+    const regla = html.match(/\.alergia \{([^}]*)\}/)?.[1] ?? '';
+    expect(regla).not.toMatch(/color: #fff/);
+    expect(regla).not.toMatch(/background/);
+    expect(regla).toMatch(/border: 3px solid #000/);
+    expect(regla).toMatch(/font-weight: 900/);
+  });
+
+  it('las instrucciones del pedido van en un recuadro antes de los renglones, escapadas', () => {
+    expect(html).toContain('<div class="instrucciones">INSTRUCCIONES: Tocar &lt;timbre&gt; &amp; esperar</div>');
+    expect(html.indexOf('INSTRUCCIONES:')).toBeLessThan(html.indexOf('Bubble tea'));
+    expect(html).toMatch(/\.instrucciones \{[^}]*border: 2px solid #000/);
+  });
+
+  it('sin alergia ni instrucciones no sale nada nuevo', () => {
+    const limpio = buildKitchenHtml(pedido);
+    expect(limpio.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/ALERGIA|INSTRUCCIONES/);
+  });
+});

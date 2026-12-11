@@ -251,10 +251,43 @@ func (q *Queries) FinishWebhookKeyRotation(ctx context.Context, deliveryPlatform
 	return result.RowsAffected(), nil
 }
 
+const getAcceptedIncomingByOrder = `-- name: GetAcceptedIncomingByOrder :one
+select o.id, p.name as platform_name, o.external_order_id, c.external_store_id
+  from platform_incoming_orders o
+  join platform_connections c on c.id = o.connection_id
+  join delivery_platforms p on p.id = c.delivery_platform_id
+ where o.order_id = $1 and o.state = 'aceptado'
+ order by o.settled_at desc, o.id desc
+ limit 1
+`
+
+type GetAcceptedIncomingByOrderRow struct {
+	ID              int64  `json:"id"`
+	PlatformName    string `json:"platform_name"`
+	ExternalOrderID string `json:"external_order_id"`
+	ExternalStoreID string `json:"external_store_id"`
+}
+
+// El pedido entrante aceptado que dio origen a un pedido del POS (spec 114): de él sale a qué
+// plataforma y a qué tienda avisar si el POS lo cancela. `order_id` no es único; vale el aceptado
+// más reciente.
+func (q *Queries) GetAcceptedIncomingByOrder(ctx context.Context, orderID *int64) (GetAcceptedIncomingByOrderRow, error) {
+	row := q.db.QueryRow(ctx, getAcceptedIncomingByOrder, orderID)
+	var i GetAcceptedIncomingByOrderRow
+	err := row.Scan(
+		&i.ID,
+		&i.PlatformName,
+		&i.ExternalOrderID,
+		&i.ExternalStoreID,
+	)
+	return i, err
+}
+
 const getIncomingOrder = `-- name: GetIncomingOrder :one
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.state, o.service_type, o.customer_name, o.total,
-       o.order_id, o.decided_by, o.settled_at, o.deny_reason, c.external_store_id, o.raw_detail
+       o.order_id, o.decided_by, o.settled_at, o.deny_reason, c.external_store_id, o.raw_detail,
+       o.special_instructions
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -262,23 +295,24 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
 `
 
 type GetIncomingOrderRow struct {
-	ID              int64              `json:"id"`
-	ConnectionID    int64              `json:"connection_id"`
-	PlatformName    string             `json:"platform_name"`
-	ExternalOrderID string             `json:"external_order_id"`
-	DisplayID       *string            `json:"display_id"`
-	PlacedAt        pgtype.Timestamptz `json:"placed_at"`
-	DecideBefore    pgtype.Timestamptz `json:"decide_before"`
-	State           PlatformOrderState `json:"state"`
-	ServiceType     ServiceType        `json:"service_type"`
-	CustomerName    *string            `json:"customer_name"`
-	Total           *decimal.Decimal   `json:"total"`
-	OrderID         *int64             `json:"order_id"`
-	DecidedBy       *int64             `json:"decided_by"`
-	SettledAt       pgtype.Timestamptz `json:"settled_at"`
-	DenyReason      *string            `json:"deny_reason"`
-	ExternalStoreID string             `json:"external_store_id"`
-	RawDetail       *string            `json:"raw_detail"`
+	ID                  int64              `json:"id"`
+	ConnectionID        int64              `json:"connection_id"`
+	PlatformName        string             `json:"platform_name"`
+	ExternalOrderID     string             `json:"external_order_id"`
+	DisplayID           *string            `json:"display_id"`
+	PlacedAt            pgtype.Timestamptz `json:"placed_at"`
+	DecideBefore        pgtype.Timestamptz `json:"decide_before"`
+	State               PlatformOrderState `json:"state"`
+	ServiceType         ServiceType        `json:"service_type"`
+	CustomerName        *string            `json:"customer_name"`
+	Total               *decimal.Decimal   `json:"total"`
+	OrderID             *int64             `json:"order_id"`
+	DecidedBy           *int64             `json:"decided_by"`
+	SettledAt           pgtype.Timestamptz `json:"settled_at"`
+	DenyReason          *string            `json:"deny_reason"`
+	ExternalStoreID     string             `json:"external_store_id"`
+	RawDetail           *string            `json:"raw_detail"`
+	SpecialInstructions *string            `json:"special_instructions"`
 }
 
 func (q *Queries) GetIncomingOrder(ctx context.Context, id int64) (GetIncomingOrderRow, error) {
@@ -302,6 +336,7 @@ func (q *Queries) GetIncomingOrder(ctx context.Context, id int64) (GetIncomingOr
 		&i.DenyReason,
 		&i.ExternalStoreID,
 		&i.RawDetail,
+		&i.SpecialInstructions,
 	)
 	return i, err
 }
@@ -469,22 +504,23 @@ const insertIncomingOrder = `-- name: InsertIncomingOrder :one
 
 insert into platform_incoming_orders (
   connection_id, external_order_id, display_id, placed_at, decide_before,
-  service_type, customer_name, total, raw_detail
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  service_type, customer_name, total, raw_detail, special_instructions
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 on conflict (company_id, connection_id, external_order_id) do nothing
 returning id
 `
 
 type InsertIncomingOrderParams struct {
-	ConnectionID    int64              `json:"connection_id"`
-	ExternalOrderID string             `json:"external_order_id"`
-	DisplayID       *string            `json:"display_id"`
-	PlacedAt        pgtype.Timestamptz `json:"placed_at"`
-	DecideBefore    pgtype.Timestamptz `json:"decide_before"`
-	ServiceType     ServiceType        `json:"service_type"`
-	CustomerName    *string            `json:"customer_name"`
-	Total           *decimal.Decimal   `json:"total"`
-	RawDetail       *string            `json:"raw_detail"`
+	ConnectionID        int64              `json:"connection_id"`
+	ExternalOrderID     string             `json:"external_order_id"`
+	DisplayID           *string            `json:"display_id"`
+	PlacedAt            pgtype.Timestamptz `json:"placed_at"`
+	DecideBefore        pgtype.Timestamptz `json:"decide_before"`
+	ServiceType         ServiceType        `json:"service_type"`
+	CustomerName        *string            `json:"customer_name"`
+	Total               *decimal.Decimal   `json:"total"`
+	RawDetail           *string            `json:"raw_detail"`
+	SpecialInstructions *string            `json:"special_instructions"`
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -501,6 +537,7 @@ func (q *Queries) InsertIncomingOrder(ctx context.Context, arg InsertIncomingOrd
 		arg.CustomerName,
 		arg.Total,
 		arg.RawDetail,
+		arg.SpecialInstructions,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -510,8 +547,8 @@ func (q *Queries) InsertIncomingOrder(ctx context.Context, arg InsertIncomingOrd
 const insertIncomingOrderLine = `-- name: InsertIncomingOrderLine :one
 insert into platform_incoming_order_lines (
   incoming_order_id, parent_line_id, external_item_id, external_name,
-  quantity, unit_price, product_id, modifier_option_id, special_instructions
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  quantity, unit_price, product_id, modifier_option_id, special_instructions, allergy
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 returning id
 `
 
@@ -525,6 +562,7 @@ type InsertIncomingOrderLineParams struct {
 	ProductID           *int64          `json:"product_id"`
 	ModifierOptionID    *int64          `json:"modifier_option_id"`
 	SpecialInstructions *string         `json:"special_instructions"`
+	Allergy             *string         `json:"allergy"`
 }
 
 func (q *Queries) InsertIncomingOrderLine(ctx context.Context, arg InsertIncomingOrderLineParams) (int64, error) {
@@ -538,6 +576,7 @@ func (q *Queries) InsertIncomingOrderLine(ctx context.Context, arg InsertIncomin
 		arg.ProductID,
 		arg.ModifierOptionID,
 		arg.SpecialInstructions,
+		arg.Allergy,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -581,7 +620,7 @@ func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEvent
 
 const listLinesOfIncomingOrders = `-- name: ListLinesOfIncomingOrders :many
 select id, incoming_order_id, parent_line_id, external_item_id, external_name,
-       quantity, unit_price, product_id, modifier_option_id, special_instructions
+       quantity, unit_price, product_id, modifier_option_id, special_instructions, allergy
   from platform_incoming_order_lines
  where incoming_order_id = any($1::bigint[])
  order by incoming_order_id, parent_line_id nulls first, id
@@ -598,6 +637,7 @@ type ListLinesOfIncomingOrdersRow struct {
 	ProductID           *int64          `json:"product_id"`
 	ModifierOptionID    *int64          `json:"modifier_option_id"`
 	SpecialInstructions *string         `json:"special_instructions"`
+	Allergy             *string         `json:"allergy"`
 }
 
 // Los renglones de varios pedidos de un golpe. Uno por pedido sería N+1 sobre la consulta que la
@@ -622,6 +662,7 @@ func (q *Queries) ListLinesOfIncomingOrders(ctx context.Context, ids []int64) ([
 			&i.ProductID,
 			&i.ModifierOptionID,
 			&i.SpecialInstructions,
+			&i.Allergy,
 		); err != nil {
 			return nil, err
 		}
@@ -773,7 +814,7 @@ const listPendingIncomingOrders = `-- name: ListPendingIncomingOrders :many
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
        -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
-       p.incoming_sound
+       p.incoming_sound, o.special_instructions
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -787,17 +828,18 @@ select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.di
 `
 
 type ListPendingIncomingOrdersRow struct {
-	ID              int64              `json:"id"`
-	ConnectionID    int64              `json:"connection_id"`
-	PlatformName    string             `json:"platform_name"`
-	ExternalOrderID string             `json:"external_order_id"`
-	DisplayID       *string            `json:"display_id"`
-	PlacedAt        pgtype.Timestamptz `json:"placed_at"`
-	DecideBefore    pgtype.Timestamptz `json:"decide_before"`
-	ServiceType     ServiceType        `json:"service_type"`
-	CustomerName    *string            `json:"customer_name"`
-	Total           *decimal.Decimal   `json:"total"`
-	IncomingSound   *string            `json:"incoming_sound"`
+	ID                  int64              `json:"id"`
+	ConnectionID        int64              `json:"connection_id"`
+	PlatformName        string             `json:"platform_name"`
+	ExternalOrderID     string             `json:"external_order_id"`
+	DisplayID           *string            `json:"display_id"`
+	PlacedAt            pgtype.Timestamptz `json:"placed_at"`
+	DecideBefore        pgtype.Timestamptz `json:"decide_before"`
+	ServiceType         ServiceType        `json:"service_type"`
+	CustomerName        *string            `json:"customer_name"`
+	Total               *decimal.Decimal   `json:"total"`
+	IncomingSound       *string            `json:"incoming_sound"`
+	SpecialInstructions *string            `json:"special_instructions"`
 }
 
 // Lo que pinta el aviso de la tableta. Ordenado por urgencia: el más cerca de expirar primero, que
@@ -823,6 +865,7 @@ func (q *Queries) ListPendingIncomingOrders(ctx context.Context, now time.Time) 
 			&i.CustomerName,
 			&i.Total,
 			&i.IncomingSound,
+			&i.SpecialInstructions,
 		); err != nil {
 			return nil, err
 		}

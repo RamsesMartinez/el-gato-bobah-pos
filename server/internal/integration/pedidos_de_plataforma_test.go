@@ -44,6 +44,18 @@ type decisorFalso struct {
 	consultas        atomic.Int32
 	// mientrasListo corre dentro del aviso de «listo»: simula una llamada lenta.
 	mientrasListo func()
+	// cancelaciones cuenta las cancelaciones hacia la plataforma (spec 114); cancelFalla es lo que
+	// responde; ultimaCancelacion, el código y el detalle que se mandaron.
+	ultimoRechazo     string
+	cancelaciones     atomic.Int32
+	cancelFalla       error
+	ultimaCancelacion [2]string
+}
+
+func (d *decisorFalso) CancelOrder(ctx context.Context, tienda, pedidoID, code, details string) error {
+	d.cancelaciones.Add(1)
+	d.ultimaCancelacion = [2]string{code, details}
+	return d.cancelFalla
 }
 
 func (d *decisorFalso) MarkReady(ctx context.Context, tienda, pedidoID string) error {
@@ -76,6 +88,7 @@ func (d *decisorFalso) AceptarPedido(ctx context.Context, tienda, pedidoID, ref 
 }
 func (d *decisorFalso) RechazarPedido(ctx context.Context, tienda, pedidoID, motivo, expl string) error {
 	d.decisiones.Add(1)
+	d.ultimoRechazo = motivo
 	if d.durante != nil {
 		d.durante()
 	}

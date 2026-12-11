@@ -2,11 +2,15 @@ package uber
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 )
 
 // EL DETALLE SE PIDE SIGUIENDO LA LIGA DEL AVISO, no armando la ruta a mano.
@@ -164,5 +168,161 @@ func TestFetchOrderReadsTheOrderByID(t *testing.T) {
 	}
 	if !strings.Contains(string(crudo), "ACCEPTED") {
 		t.Fatalf("respuesta: %s", crudo)
+	}
+}
+
+// CANCELAR (spec 114): la cuarta escritura. Ruta y cuerpo de Cancel Order (v1); `details` solo con
+// OTHER, como dice la referencia.
+func TestCancelOrderPostsTheDocumentedBody(t *testing.T) {
+	var metodo, ruta, cuerpo string
+	codigo := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/v2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			return
+		}
+		metodo, ruta = r.Method, r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		cuerpo = string(b)
+		w.WriteHeader(codigo)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := clienteContra(t, srv)
+
+	if err := c.CancelOrder(context.Background(), "ped-1", "OUT_OF_ITEMS", ""); err != nil {
+		t.Fatalf("cancelar: %v", err)
+	}
+	if metodo != "POST" || ruta != "/v1/eats/orders/ped-1/cancel" || cuerpo != `{"reason":"OUT_OF_ITEMS"}` {
+		t.Fatalf("mandó %s %s con %s", metodo, ruta, cuerpo)
+	}
+	if err := c.CancelOrder(context.Background(), "ped-1", "OTHER", "no contesta"); err != nil {
+		t.Fatal(err)
+	}
+	if cuerpo != `{"details":"no contesta","reason":"OTHER"}` {
+		t.Fatalf("OTHER mandó %s", cuerpo)
+	}
+
+	for _, c2 := range []struct {
+		code int
+		want error
+	}{
+		{http.StatusNotFound, ErrPermanentRejection},
+		{http.StatusInternalServerError, ErrRespuesta},
+		{http.StatusBadRequest, ErrRespuesta},
+		{http.StatusUnauthorized, ErrAuth},
+	} {
+		codigo = c2.code
+		err := c.CancelOrder(context.Background(), "ped-1", "OUT_OF_ITEMS", "")
+		if !errors.Is(err, c2.want) {
+			t.Errorf("HTTP %d dio %v; quería %v", c2.code, err, c2.want)
+		}
+		if c2.code != http.StatusNotFound && errors.Is(err, ErrPermanentRejection) {
+			t.Errorf("HTTP %d se leyó como «ya no se puede cancelar»", c2.code)
+		}
+	}
+	codigo = http.StatusOK
+	for _, raro := range []string{" ", ".", ".."} {
+		metodo = ""
+		if err := c.CancelOrder(context.Background(), raro, "OUT_OF_ITEMS", ""); err == nil || metodo != "" {
+			t.Errorf("el id %q llegó a la plataforma (%v)", raro, err)
+		}
+	}
+	if err := c.CancelOrder(context.Background(), "ped-1", "CLOSED", ""); err == nil {
+		t.Error("un código fuera de la lista de Uber salió hacia la plataforma")
+	}
+}
+
+// RECHAZAR (spec 114): cada motivo que ofrece el POS, más el automático por alergias, sale con un
+// código de la tabla «Allowed Reason Codes» de Deny Order y con su explicación.
+func TestEveryRejectReasonSendsADocumentedCode(t *testing.T) {
+	var cuerpo string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/v2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		cuerpo = string(b)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := clienteContra(t, srv)
+	documentados := map[string]bool{"STORE_CLOSED": true, "POS_NOT_READY": true, "POS_OFFLINE": true,
+		"ITEM_AVAILABILITY": true, "MISSING_ITEM": true, "MISSING_INFO": true, "PRICING": true,
+		"CAPACITY": true, "ADDRESS": true, "SPECIAL_INSTRUCTIONS": true, "OTHER": true}
+	for _, llave := range append(domain.IncomingRejectReasonKeys(), string(domain.RejectSpecialInstructions)) {
+		r, err := domain.ParseIncomingRejectReason(llave)
+		if err != nil {
+			t.Fatalf("%s: %v", llave, err)
+		}
+		if !documentados[r.PlatformCode()] {
+			t.Errorf("%s manda %s, que no está en la lista de Deny Order", llave, r.PlatformCode())
+		}
+		if err := c.RechazarPedido(context.Background(), "ped-1", r.PlatformCode(), r.Label()); err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Reason struct{ Code, Explanation string } `json:"reason"`
+		}
+		if err := json.Unmarshal([]byte(cuerpo), &got); err != nil || got.Reason.Code != r.PlatformCode() || got.Reason.Explanation == "" {
+			t.Errorf("%s mandó %s", llave, cuerpo)
+		}
+	}
+}
+
+// CON webhooks_version 1.0.0 la liga del aviso apunta a /v1/delivery/order/{id}, cuya forma no es la
+// que el POS interpreta. Se pide el mismo pedido por la ruta v2 que ya funciona (research R10).
+func TestTheV1OrderLinkIsReadThroughV2(t *testing.T) {
+	var rutas []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/v2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+			return
+		}
+		rutas = append(rutas, r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`{"id":"ped-1"}`))
+	}))
+	defer srv.Close()
+	c := clienteContra(t, srv)
+	for _, cs := range []struct{ liga, want string }{
+		{srv.URL + "/v1/delivery/order/ped-1", "/v2/eats/order/ped-1"},
+		{srv.URL + "/v2/eats/order/ped-1", "/v2/eats/order/ped-1"},
+		// Lo que no es exactamente un pedido v1 se sigue tal cual, como hasta hoy.
+		{srv.URL + "/v1/delivery/order/ped-1/extra", "/v1/delivery/order/ped-1/extra"},
+	} {
+		rutas = nil
+		if _, err := c.TraerDetalleDePedido(context.Background(), cs.liga); err != nil {
+			t.Fatalf("%s: %v", cs.liga, err)
+		}
+		if len(rutas) != 1 || rutas[0] != cs.want {
+			t.Errorf("%s pidió %v; quería %s", cs.liga, rutas, cs.want)
+		}
+	}
+	if _, err := c.TraerDetalleDePedido(context.Background(), "https://evil.example/v1/delivery/order/ped-1"); err == nil {
+		t.Error("una liga v1 de otro host se siguió")
+	}
+	for _, rara := range []string{"/v1/delivery/order/..", "/v1/delivery/order/."} {
+		rutas = nil
+		_, _ = c.TraerDetalleDePedido(context.Background(), srv.URL+rara)
+		for _, r := range rutas {
+			if strings.HasPrefix(r, "/v2/") {
+				t.Errorf("%s se tradujo a %s", rara, r)
+			}
+		}
+	}
+}
+
+// Todo motivo de cancelación del dominio sale por la última frontera: si se agrega uno en domain y no
+// aquí, la cancelación fallaría en producción con un error de validación.
+func TestEveryCancelReasonPassesTheClientList(t *testing.T) {
+	for _, k := range domain.UberCancelReasonKeys() {
+		r, err := domain.ParseUberCancelReason(k, "detalle suficiente")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cancelCodes[r.PlatformCode()] {
+			t.Errorf("%s (%s) no está en cancelCodes", k, r.PlatformCode())
+		}
 	}
 }

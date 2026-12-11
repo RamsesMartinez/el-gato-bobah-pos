@@ -43,6 +43,10 @@ type DecisorDePedidos interface {
 	// FetchTracking devuelve el detalle crudo del pedido para seguir la entrega, o
 	// domain.ErrPlatformFeatureUnsupported.
 	FetchTracking(ctx context.Context, store, orderID string) ([]byte, error)
+	// CancelOrder cancela en la plataforma un pedido ya aceptado (spec 114). code y details son los
+	// de domain.UberCancelReason. domain.ErrPlatformCancelRefused si allá ya no se puede;
+	// domain.ErrPlatformFeatureUnsupported si la plataforma no lo ofrece desde aquí.
+	CancelOrder(ctx context.Context, store, orderID, code, details string) error
 }
 
 // AvisoEntrante es lo que la puerta pública entrega al servicio: los bytes crudos y sus cabeceras.
@@ -657,17 +661,69 @@ func (s *PedidosDePlataformaService) registrarPedido(ctx context.Context, plataf
 	if err != nil {
 		return false, domain.FalloDetalleIlegible, fmt.Errorf("interpretar el pedido: %w", err)
 	}
-	_, nuevo, err = s.saveIncomingOrder(ctx, conexion, pedido, crudo, s.plazo)
+	var rechazar func(context.Context, *db.Queries, int64) error
+	if pedido.NoTransmisible {
+		if rechazar, err = s.autoRejectUnrelayable(ctx, plataforma, decisor, conexion, pedido.ID); err != nil {
+			return false, domain.FalloSinCredenciales, err
+		}
+	}
+	_, nuevo, err = s.saveIncomingOrder(ctx, conexion, pedido, crudo, s.plazo, rechazar)
+	if errors.Is(err, domain.ErrPlatformDidNotConfirm) {
+		return false, decisor.ClaseDeFallo(err), err
+	}
 	if err != nil {
 		return false, domain.FalloMapeoImposible, err
 	}
-	return nuevo, "", nil
+	// Rechazado solo: no hay nada que la tableta tenga que pintar ni sonar.
+	return nuevo && !pedido.NoTransmisible, "", nil
+}
+
+// autoRejectUnrelayable arma el rechazo de un pedido cuyas alergias o instrucciones el POS no puede
+// pasar completas a cocina (spec 114): Uber exige rechazarlo con SPECIAL_INSTRUCTIONS. Corre dentro
+// de la transacción que guarda el pedido y le avisa a la plataforma AL FINAL: si no confirma, no
+// queda fila —nunca suena en la tableta— y el aviso responde error para que Uber lo reintente.
+//
+// Responde por el rechazo quien capturó el acceso de la plataforma, como del aceptado solo de DiDi:
+// `rechazado` exige quién decidió (check de la 0073).
+func (s *PedidosDePlataformaService) autoRejectUnrelayable(ctx context.Context, plataforma string, decisor DecisorDePedidos, conexion int64, pedidoID string) (func(context.Context, *db.Queries, int64) error, error) {
+	actor, err := s.configuredActor(ctx, plataforma)
+	if err != nil {
+		return nil, err
+	}
+	con, err := s.store.QC(ctx).GetPlatformConnection(ctx, conexion)
+	if err != nil {
+		return nil, fmt.Errorf("leer la tienda del pedido: %w", err)
+	}
+	tienda := con.ExternalStoreID
+	razon := domain.RejectSpecialInstructions
+	motivo := string(razon)
+	return func(ctx context.Context, q *db.Queries, incomingID int64) error {
+		n, err := q.DenyIncomingOrder(ctx, db.DenyIncomingOrderParams{ID: incomingID, DecidedBy: &actor, DenyReason: &motivo})
+		if err != nil {
+			return fmt.Errorf("marcar el rechazo automático: %w", err)
+		}
+		if n == 0 {
+			return errors.New("marcar el rechazo automático: el pedido recién guardado ya no está pendiente")
+		}
+		// ponytail: si la plataforma confirma y el commit falla, el reintento del aviso vuelve a
+		// rechazar y la plataforma puede responder que ya no se puede; el aviso queda fallando en la
+		// consola de avisos hasta que la plataforma se rinde. Raro, y el pedido ya está rechazado allá.
+		if err := decisor.RechazarPedido(ctx, tienda, pedidoID, razon.PlatformCode(), razon.Label()); err != nil {
+			return fmt.Errorf("%w: %s no confirmó el rechazo automático: %w", domain.ErrPlatformDidNotConfirm, plataforma, err)
+		}
+		slog.InfoContext(ctx, "platform_order_auto_rejected", "platform", plataforma, "incoming_id", incomingID,
+			"reason", motivo)
+		return nil
+	}, nil
 }
 
 // saveIncomingOrder deja el pedido esperando decisión, con sus renglones emparejados. Lo comparten
 // Uber y DiDi. `nuevo` es falso si el pedido ya estaba (otro aviso ganó, o la cancelación llegó
 // antes): en ese caso no hay nada que confirmar.
-func (s *PedidosDePlataformaService) saveIncomingOrder(ctx context.Context, connID int64, order domain.PedidoDePlataforma, raw []byte, window time.Duration) (incomingID int64, isNew bool, _ error) {
+//
+// afterInsert, si viene, corre en la misma transacción con el pedido recién guardado (el rechazo
+// automático de la spec 114); su error deshace todo.
+func (s *PedidosDePlataformaService) saveIncomingOrder(ctx context.Context, connID int64, order domain.PedidoDePlataforma, raw []byte, window time.Duration, afterInsert func(context.Context, *db.Queries, int64) error) (incomingID int64, isNew bool, _ error) {
 	// El catálogo para emparejar: lo que ya se emparejó a mano en la feature anterior.
 	pairs, err := s.store.QC(ctx).ListItemLinks(ctx, connID)
 	if err != nil {
@@ -693,7 +749,7 @@ func (s *PedidosDePlataformaService) saveIncomingOrder(ctx context.Context, conn
 			PlacedAt: optTime(order.Colocado), DecideBefore: optTime(nowTime.Add(window)),
 			ServiceType:  db.ServiceType(order.TipoDeServicio),
 			CustomerName: opt(order.Cliente), Total: optDec(order.Total),
-			RawDetail: ptr(string(raw)),
+			RawDetail: ptr(string(raw)), SpecialInstructions: opt(order.Instrucciones),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Ya estaba: otro aviso del mismo pedido ganó la carrera. No es un fallo.
@@ -703,7 +759,13 @@ func (s *PedidosDePlataformaService) saveIncomingOrder(ctx context.Context, conn
 			return err
 		}
 		isNew, incomingID = true, id
-		return insertarRenglones(ctx, q, id, 0, order.Renglones, byItem, byOption)
+		if err := insertarRenglones(ctx, q, id, 0, order.Renglones, byItem, byOption); err != nil {
+			return err
+		}
+		if afterInsert != nil {
+			return afterInsert(ctx, q, id)
+		}
+		return nil
 	})
 	if err != nil {
 		return 0, false, fmt.Errorf("registrar el pedido: %w", err)
@@ -737,7 +799,7 @@ func insertarRenglones(ctx context.Context, q *db.Queries, pedido int64, padre i
 			IncomingOrderID: pedido, ParentLineID: padreID,
 			ExternalItemID: r.ItemID, ExternalName: r.Nombre,
 			Quantity: r.Cantidad, UnitPrice: r.PrecioUnitario, ProductID: producto,
-			ModifierOptionID: opcion, SpecialInstructions: opt(r.Instruccion),
+			ModifierOptionID: opcion, SpecialInstructions: opt(r.Instruccion), Allergy: opt(r.Alergia),
 		})
 		if err != nil {
 			return err
@@ -786,6 +848,8 @@ type PedidoPendiente struct {
 	CustomerName string             `json:"customerName"`
 	Total        decimal.Decimal    `json:"total"`
 	Lines        []RenglonPendiente `json:"lines"`
+	// Instructions: las del cliente para el pedido completo (spec 114).
+	Instructions string `json:"instructions,omitempty"`
 	// Sound: el sonido propio de su plataforma (spec 112); nil = el base de la empresa.
 	Sound *string `json:"sound,omitempty"`
 }
@@ -801,6 +865,8 @@ type RenglonPendiente struct {
 	Options      []RenglonPendiente `json:"options"`
 	// Instruction es lo que el cliente pidió para este platillo, con sus palabras.
 	Instruction string `json:"instruction,omitempty"`
+	// Allergy: lo que el cliente marcó como alergia en este renglón, ya escrito para cocina.
+	Allergy string `json:"allergy,omitempty"`
 	// modifierOptionID es la opción del catálogo emparejada: al aceptar, descuenta el almacén.
 	modifierOptionID *int64
 }
@@ -823,7 +889,7 @@ func (s *PedidosDePlataformaService) Pendientes(ctx context.Context) ([]PedidoPe
 			ID: f.ID, PlatformName: f.PlatformName, DisplayID: textoDe(f.DisplayID),
 			PlacedAt: cuando(f.PlacedAt), DecideBefore: cuando(f.DecideBefore),
 			ServiceType: string(f.ServiceType), CustomerName: textoDe(f.CustomerName),
-			Total: valor(f.Total), Sound: f.IncomingSound,
+			Total: valor(f.Total), Sound: f.IncomingSound, Instructions: textoDe(f.SpecialInstructions),
 			Lines: []RenglonPendiente{},
 		})
 	}
@@ -861,8 +927,8 @@ func incomingLinesTree(renglones []db.ListLinesOfIncomingOrdersRow) map[int64][]
 		n := RenglonPendiente{
 			ExternalName: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice,
 			ProductID: r.ProductID, Matched: r.ProductID != nil, modifierOptionID: r.ModifierOptionID,
-			Instruction: textoDe(r.SpecialInstructions),
-			Options:     make([]RenglonPendiente, 0, len(hijos[r.ID])),
+			Instruction: textoDe(r.SpecialInstructions), Allergy: textoDe(r.Allergy),
+			Options: make([]RenglonPendiente, 0, len(hijos[r.ID])),
 		}
 		for _, h := range hijos[r.ID] {
 			n.Options = append(n.Options, armar(h))
@@ -997,6 +1063,7 @@ func (s *PedidosDePlataformaService) accept(ctx context.Context, incomingID, use
 			ServiceType:        ent.ServiceType,
 			DeliveryPlatformID: &platformID,
 			CustomerName:       ent.CustomerName,
+			Notes:              ent.SpecialInstructions,
 			RegisterSessionID:  session,
 			// QUIEN ACEPTA ES QUIEN LO ABRIÓ, y por eso la fila se crea aquí y no al recibir: un
 			// pedido que llega solo no tiene quién lo abrió, y `opened_by` es not null. Inventar un
@@ -1379,6 +1446,7 @@ func copiarRenglones(ctx context.Context, q *db.Queries, graph domain.StockGraph
 				UnitCost:    domain.Round2(costo),
 				LineTotal:   r.Quantity.Mul(r.UnitPrice).Round(2),
 				Notes:       nota,
+				Allergy:     opt(domain.LineAllergy(r.Allergy, opcionesDeNota(r.Options))),
 			})
 			if err != nil {
 				return err
@@ -1443,7 +1511,7 @@ func opcionesDeNota(opts []RenglonPendiente) []domain.PlatformLineOption {
 	for _, o := range opts {
 		out = append(out, domain.PlatformLineOption{
 			Name: o.ExternalName, Quantity: o.Quantity, UnitPrice: o.UnitPrice,
-			Options: opcionesDeNota(o.Options), OptionID: o.modifierOptionID,
+			Options: opcionesDeNota(o.Options), OptionID: o.modifierOptionID, Allergy: o.Allergy,
 		})
 	}
 	return out

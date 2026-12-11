@@ -236,6 +236,9 @@ type OrderLineView struct {
 	LineTotal decimal.Decimal `json:"lineTotal"`
 	Notes     string          `json:"notes,omitempty"`
 	Modifiers []OrderModView  `json:"modifiers,omitempty"`
+	// Allergy: lo que el cliente marcó como alergia en la plataforma (spec 114); la comanda la
+	// imprime aparte de la nota para que no se lea como una opción más.
+	Allergy string `json:"allergy,omitempty"`
 }
 
 type OrderModView struct {
@@ -776,7 +779,7 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 			ID: l.ID, ProductName: l.ProductName, Quantity: l.Quantity,
 			Delivered: l.DeliveredQty, Cancelled: l.CancelledAt.Valid,
 			UnitPrice: l.UnitPrice, LineTotal: l.LineTotal,
-			Notes: derefStr(l.Notes), Modifiers: modsByLine[l.ID],
+			Notes: derefStr(l.Notes), Modifiers: modsByLine[l.ID], Allergy: derefStr(l.Allergy),
 		})
 	}
 	view.MergedIntoOrderID = o.MergedIntoOrderID
@@ -909,6 +912,11 @@ type BoardOrder struct {
 	// PlatformTracking es lo último que se supo de la entrega de la plataforma (spec 109). Falta —no
 	// viaja como `null` con campos— en un pedido que no vino por la API o del que no se sabe nada.
 	PlatformTracking *BoardTracking `json:"platformTracking,omitempty"`
+	// PlatformCancel: cancelar este pedido le avisa a su plataforma y pide su motivo (spec 114). Solo
+	// viaja cuando es cierto.
+	PlatformCancel bool `json:"platformCancel,omitempty"`
+	// Notes son las instrucciones del cliente para el pedido completo (spec 114).
+	Notes string `json:"notes,omitempty"`
 	// Los renglones vivos con lo que falta de cada uno. El tablero los pinta desplegados: lo que
 	// falta por entregar ES lo que el operador vino a leer, no algo que deba destapar con un tap.
 	// Vacío en las entregadas, que ya no tienen nada pendiente.
@@ -952,6 +960,8 @@ type BoardLine struct {
 	// BBQ sin cebolla" son platillos distintos.
 	Notes     string   `json:"notes,omitempty"`
 	Modifiers []string `json:"modifiers,omitempty"`
+	// Allergy: la alergia del cliente (spec 114), aparte de la nota para que se vea inconfundible.
+	Allergy string `json:"allergy,omitempty"`
 	// EnviadoACocina decide qué pasa con el insumo si se cancela este renglón: si ya salió, la comida
 	// se hizo y el ingrediente no vuelve. La pantalla lo ANUNCIA antes de confirmar — callarlo hace
 	// que el almacén cuadre mal y nadie sepa por qué.
@@ -980,6 +990,8 @@ func (s *OrdersService) Board(ctx context.Context) ([]BoardOrder, error) {
 			CustomerName: r.CustomerName,
 			PlatformName: r.PlatformName, PlatformDisplayID: r.PlatformDisplayID,
 			PlatformTracking: boardTracking(r.DeliveryState, r.CourierName, r.CourierVehicle, r.PickupEta, r.PlatformCancelledAt),
+			PlatformCancel:   r.AcceptedByApi && domain.PlatformCancelsOnline(r.PlatformName),
+			Notes:            derefStr(r.Notes),
 			Total:            r.Total, Currency: domain.Currency(r.Currency),
 			Paid:        domain.PedidoSaldado(r.Paid, r.Total),
 			Outstanding: domain.Owed(r.Total, r.Paid, r.WrittenOffAmount),
@@ -2085,7 +2097,7 @@ func (s *OrdersService) lineasDelTablero(ctx context.Context) (map[int64][]Board
 	for _, l := range filas {
 		porPedido[l.OrderID] = append(porPedido[l.OrderID], BoardLine{
 			ID: l.ID, Name: l.ProductName, Qty: l.Quantity, Delivered: l.DeliveredQty,
-			Notes: derefStr(l.Notes), Modifiers: porLinea[l.ID],
+			Notes: derefStr(l.Notes), Modifiers: porLinea[l.ID], Allergy: derefStr(l.Allergy),
 			EnviadoACocina: l.EnviadoACocina, PaidQty: paidQty[l.ID],
 		})
 	}

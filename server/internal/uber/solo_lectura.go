@@ -51,7 +51,7 @@ func soloLectura(base http.RoundTripper) http.RoundTripper {
 	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet && !escrituraPermitida(r) {
 			return nil, fmt.Errorf(
-				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir o avisar listo un pedido y para el estado de la tienda, y un %s de menú reemplaza el menú publicado completo",
+				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir, cancelar o avisar listo un pedido y para el estado de la tienda, y un %s de menú reemplaza el menú publicado completo",
 				NombreDeLaPlataforma, r.Method, r.URL.Path, r.Method)
 		}
 		return base.RoundTrip(r)
@@ -102,6 +102,10 @@ func escrituraPermitida(r *http.Request) bool {
 // segmentos se rechazan aparte.
 var readyRoute = regexp.MustCompile(`^/v1/delivery/order/[^/]+/ready$`)
 
+// cancelRoute es una escritura más (spec 114): cancelar un pedido ya aceptado, que Uber exige para
+// verificar la integración. Forma exacta: `/cancel` es un sufijo demasiado común.
+var cancelRoute = regexp.MustCompile(`^/v1/eats/orders/[^/]+/cancel$`)
+
 // storeStatusRoute y storePrepTimeRoute son la cuarta y la quinta escritura (spec 115): pausar o
 // reabrir la tienda y cambiar su tiempo de preparación, que Uber exige para verificar la
 // integración. Formas exactas por la misma razón que readyRoute; los datos de la tienda
@@ -114,7 +118,8 @@ var (
 // exactWriteRoute empata una de las formas exactas y rechaza los segmentos `.` y `..`, que el
 // `[^/]+` deja pasar y net/url no normaliza: `/v1/delivery/store/../update-store-status` es otra ruta.
 func exactWriteRoute(path string) bool {
-	if !readyRoute.MatchString(path) && !storeStatusRoute.MatchString(path) && !storePrepTimeRoute.MatchString(path) {
+	if !readyRoute.MatchString(path) && !cancelRoute.MatchString(path) &&
+		!storeStatusRoute.MatchString(path) && !storePrepTimeRoute.MatchString(path) {
 		return false
 	}
 	for _, seg := range strings.Split(path, "/") {

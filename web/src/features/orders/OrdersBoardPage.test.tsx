@@ -881,3 +881,56 @@ describe('caja cerrada', () => {
     }
   });
 });
+
+// Spec 114: la alergia y las instrucciones del cliente se leen en la tarjeta, no solo en el papel.
+describe('alergias e instrucciones en la tarjeta', () => {
+  test('la alergia va bajo su renglón y las instrucciones arriba de los renglones', async () => {
+    pintar(pedido({
+      notes: 'Sin cubiertos',
+      lines: [{ ...linea(1, 1), allergy: 'Sin: lácteos · «soy alérgico a la leche»' }, linea(2, 1)],
+    }));
+    const c = await tarjeta();
+    const aviso = within(c).getByRole('note');
+    expect(aviso).toHaveTextContent('Alergia Sin: lácteos · «soy alérgico a la leche»');
+    expect(within(c).getAllByRole('note')).toHaveLength(1);
+    const instr = within(c).getByText('Instrucciones del pedido: Sin cubiertos');
+    const lista = within(c).getByRole('list', { name: 'Falta por entregar' });
+    expect(instr.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lista).toContainElement(aviso);
+    expect(lista).not.toContainElement(instr);
+  });
+
+  // Con muchos renglones la lista desplaza: una alergia en el octavo quedaría bajo el pliegue.
+  test('una línea fija fuera del scroll avisa cuántos productos traen alergia', async () => {
+    pintar(pedido({
+      lines: [{ ...linea(1, 1), allergy: 'Sin: lácteos' }, linea(2, 1), { ...linea(3, 1), allergy: 'Sin: soya' }],
+    }));
+    const c = await tarjeta();
+    const aviso = within(c).getByText('Alergia en 2 productos');
+    expect(within(c).getByRole('list', { name: 'Falta por entregar' })).not.toContainElement(aviso);
+  });
+
+  test('sin alergia ni instrucciones no aparece nada nuevo', async () => {
+    pintar(pedido());
+    const c = await tarjeta();
+    expect(within(c).queryByRole('note')).toBeNull();
+    expect(within(c).queryByText(/Instrucciones del pedido/)).toBeNull();
+  });
+});
+
+// Spec 114: cancelar un pedido de Uber manda la llave del motivo que eligió quien opera.
+test('cancelar un pedido de Uber manda el motivo de la plataforma', async () => {
+  const u = userEvent.setup();
+  api.cancelOrder.mockResolvedValue(undefined);
+  entrar(['orders.cancel']);
+  pintar(pedido({ platformCancel: true, platformName: 'Uber Eats', lines: [linea(1, 1)] }));
+  await u.click(within(await tarjeta()).getByRole('button', { name: 'Más' }));
+  await u.click(await screen.findByRole('menuitem', { name: 'Cancelar pedido' }));
+  const hoja = await screen.findByRole('dialog');
+  await u.click(within(hoja).getByRole('button', { name: /seleccionar/i }));
+  await u.click(await screen.findByText('La cocina ya cerró'));
+  const boton = await within(hoja).findByRole('button', { name: 'Cancelar pedido' });
+  await waitFor(() => expect(boton).toBeEnabled());
+  await u.click(boton);
+  await waitFor(() => expect(api.cancelOrder).toHaveBeenCalledWith(5, 'La cocina ya cerró', false, undefined, 'kitchen_closed', undefined));
+});

@@ -50,6 +50,15 @@ type CancelacionCmd struct {
 	// bitácora la nombra como autora: la persona de ActorID solo responde por ella (lo aceptó),
 	// no tocó nada.
 	Platform string
+	// PlatformReason y PlatformReasonDetails: el motivo de la plataforma con que se cancela un pedido
+	// que entró por su API (spec 114). Los lee PedidosDePlataformaService.CancelPOSOrder.
+	PlatformReason        string
+	PlatformReasonDetails string
+	// BeforeCommit corre al final de la transacción, con el pedido ya cancelado y antes de confirmar:
+	// es donde se le avisa a la plataforma. Si falla, la cancelación se deshace y el pedido queda
+	// como estaba (spec 114): un pedido cancelado aquí y vivo en la plataforma manda un repartidor
+	// por nada.
+	BeforeCommit func(ctx context.Context) error
 }
 
 // Devolver registra una devolución y, si el dinero salió del cajón, su movimiento de caja.
@@ -292,10 +301,16 @@ func (s *OrdersService) CancelarConDevolucion(ctx context.Context, cmd Cancelaci
 			refunds = append(refunds, map[string]any{"methodId": p.MetodoID, "method": p.Nombre, "amount": p.Monto, "tip": p.Tip})
 		}
 		after := map[string]any{"reason": motivo, "refunds": refunds}
+		var err error
 		if cmd.Platform != "" {
-			return auditOrderByPlatform(ctx, q, "order.cancelled", cmd.OrderID, cmd.Platform, after)
+			err = auditOrderByPlatform(ctx, q, "order.cancelled", cmd.OrderID, cmd.Platform, after)
+		} else {
+			err = auditOrder(ctx, q, "order.cancelled", cmd.OrderID, &cmd.ActorID, nil, after)
 		}
-		return auditOrder(ctx, q, "order.cancelled", cmd.OrderID, &cmd.ActorID, nil, after)
+		if err != nil || cmd.BeforeCommit == nil {
+			return err
+		}
+		return cmd.BeforeCommit(ctx)
 	})
 }
 

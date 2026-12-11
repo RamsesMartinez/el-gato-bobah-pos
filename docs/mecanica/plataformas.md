@@ -402,6 +402,54 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   cuerpo crudo (el mismo aviso reintentado es uno solo). Solo estos tipos: un pedido sin `event_id`
   sigue rechazado. El POS no hace nada más con ellos: autentican, quedan registrados y se confirman 200.
 
+## Pedidos de Uber completos: cancelar, alergias y pedido fallido (spec 114)
+
+Lo que exige Uber para verificar la integración («Quality & Performance Standards»).
+
+- **Cancelar hacia Uber un pedido aceptado.** `POST /orders/{id}/cancel` de un pedido que entró
+  por la API de Uber exige `platformReason` (seis llaves propias que se traducen a los códigos de
+  Cancel Order v1; `other` con detalle de 3 a 180 caracteres). La cancelación de siempre
+  (`CancelarConDevolucion`) corre en su transacción y **al final**, todavía dentro de ella, se le
+  avisa a Uber (`CancelacionCmd.BeforeCommit`). Si Uber no confirma, se deshace y el pedido queda
+  como estaba: 409 `PLATFORM_DID_NOT_CONFIRM`, o `PLATFORM_CANCEL_REFUSED` si Uber responde 404 (allá
+  ya terminó). Lo que el POS no cancela (entregado, con entregas) falla antes de llamar a Uber.
+  - El aviso `orders.cancel`/`orders.failure` que Uber manda después encuentra el pedido ya
+    cancelado y no hace nada: sin segunda devolución ni aviso a la tableta.
+  - Hueco aceptado (`ponytail:` en `CancelPOSOrder`): si Uber confirma y el commit falla, el pedido
+    sigue vivo aquí hasta que llega ese aviso de Uber.
+  - La ruta va en la lista blanca como forma exacta (`^/v1/eats/orders/[^/]+/cancel$`).
+  - DiDi por API se sigue cancelando solo en el POS.
+  - Cancelar un pedido de Uber desde la pantalla de venta o la de turno responde «cancélalo desde
+    Pedidos para elegir el motivo»: solo la hoja del tablero ofrece los motivos.
+- **Alergias e instrucciones de la orden** (migración 0148). Se leen de `special_requests.allergy`
+  por renglón (platillo u opción; objeto o arreglo) y de `cart.special_instructions`. Se guardan ya
+  escritas para cocina («Sin: lácteos, cacahuate · «…»») en `platform_incoming_order_lines.allergy`
+  y `platform_incoming_orders.special_instructions`, y al aceptar se copian a `order_lines.allergy`
+  (platillo y opciones juntos) y `orders.notes`. Partir la cuenta copia la alergia.
+  - **Lo que no se puede pasar completo se rechaza solo** con `SPECIAL_INSTRUCTIONS`: forma
+    desconocida, «otro» sin texto, alérgeno sin tipo, alergia de más de 1000 caracteres (4000 con
+    las opciones) o instrucciones de más de 1000. **Una alergia nunca se recorta.** El rechazo se
+    guarda (`rechazado`, `deny_reason = special_instructions`, responde quien capturó el acceso de
+    Uber) en la misma transacción que el pedido y se le avisa a Uber al final: si Uber no confirma,
+    no queda fila y el aviso responde error. Nunca suena en la tableta. Log
+    `platform_order_auto_rejected`, sin detalle.
+  - La alergia es dato de salud: no va a logs y el respaldo anónimo la borra.
+  - **Un campo nuevo del pedido entrante pasa por DOS traducciones**: `Pendientes`
+    (`PedidoPendiente`) y la forma común `domain.IncomingOrder` (`IncomingOrdersService.Pending`),
+    que es la que sirve `GET /orders/incoming`. La prueba con usuario nuevo encontró la alergia en la
+    base y ausente en la tarjeta porque solo se movió la primera; lo cubre
+    `TestAllergiesReachTheCardTheBoardAndTheKitchen`.
+  - En el traslape de una subida, un aviso que atiende la API anterior guarda el pedido sin
+    alergia. Mientras Uber no encienda las alergias en la tienda no llegan.
+- **`orders.failure` y webhooks_version 1.0.0.** Con 1.0.0 Uber manda `orders.failure` en vez de
+  `orders.cancel` (se tratan igual), agrega `orders.scheduled.notification` (entra como pedido
+  nuevo) y cambia la liga del detalle a `/v1/delivery/order/{id}`, cuya forma el POS no interpreta:
+  el cliente la lee como `/v2/eats/order/{id}` en el mismo host (mismo id; `ponytail:` en
+  `v2OrderLink`). `delivery.state_changed` no cambia.
+- **Qué se enciende en Uber, y lo hace una persona en la tienda de prueba**: `webhooks_version`
+  1.0.0 (`PATCH /pos_data`) y pedirle a Uber que encienda las alergias. Después: un pedido con
+  alergia y una cancelación desde el POS.
+
 ## Estado de la tienda de Uber Eats (spec 115)
 
 - **Las tres capacidades que Uber revisa para verificar la integración**: leer el estado

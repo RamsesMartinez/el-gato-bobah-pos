@@ -117,3 +117,84 @@ describe('devolución con tarjeta', () => {
     expect(onConfirmar).toHaveBeenCalledWith(500, 'Producto en mal estado', 'A12');
   });
 });
+
+// CANCELAR UN PEDIDO DE UBER (spec 114): el motivo lo pide la plataforma, se elige de su lista y
+// nunca arranca preseleccionado — un motivo puesto de antemano se confirma sin leerlo.
+describe('cancelar un pedido de Uber Eats', () => {
+  const deUber = () => pedido({ status: 'abierta', platformCancel: true, platformName: 'Uber Eats', total: '249', outstanding: '0' });
+  const abrirMotivos = async (u: ReturnType<typeof userEvent.setup>) => {
+    await u.click(await screen.findByRole('button', { name: /seleccionar/i }));
+  };
+
+  it('abre sin motivo, con el aviso en gris y el botón apagado', async () => {
+    pintar(<DevolucionSheet pedido={deUber()} cancelando enviando={false} onCerrar={() => {}} onConfirmar={() => {}} />);
+    const aviso = await screen.findByText('Elige el motivo');
+    expect(aviso.className).not.toMatch(/error/);
+    expect(screen.getByRole('button', { name: /Cancelar y devolver/ })).toBeDisabled();
+    // El texto libre de siempre ya no está.
+    expect(screen.queryByText('Producto en mal estado')).toBeNull();
+  });
+
+  it('ofrece los seis motivos en español, sin códigos', async () => {
+    const u = userEvent.setup();
+    pintar(<DevolucionSheet pedido={deUber()} cancelando enviando={false} onCerrar={() => {}} onConfirmar={() => {}} />);
+    await abrirMotivos(u);
+    for (const t of ['Se acabó un producto', 'La cocina ya cerró', 'El cliente pidió cancelar', 'Hay demasiados pedidos',
+      'No se puede cumplir lo que pidió el cliente', 'Otro motivo']) {
+      expect(await screen.findByText(t)).toBeInTheDocument();
+    }
+    expect(document.body.textContent).not.toMatch(/out_of_items|kitchen_closed|customer_asked|too_busy|cannot_meet_note/);
+  });
+
+  it('dice que el dinero lo devuelve la plataforma y no deja editar el monto', async () => {
+    pintar(<DevolucionSheet pedido={deUber()} cancelando enviando={false} onCerrar={() => {}} onConfirmar={() => {}} />);
+    expect(await screen.findByText('El dinero se devuelve por Uber Eats')).toBeInTheDocument();
+    expect(screen.getByText('Se devuelve $249')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Cuánto se devuelve')).toBeNull();
+  });
+
+  it('entrega la llave del motivo elegido', async () => {
+    const u = userEvent.setup();
+    const onConfirmar = vi.fn();
+    pintar(<DevolucionSheet pedido={deUber()} cancelando enviando={false} onCerrar={() => {}} onConfirmar={onConfirmar} />);
+    await abrirMotivos(u);
+    await u.click(await screen.findByText('Se acabó un producto'));
+    const boton = screen.getByRole('button', { name: /Cancelar y devolver/ });
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    expect(onConfirmar).toHaveBeenCalledWith(249, 'Se acabó un producto', '', { reason: 'out_of_items' });
+  });
+
+  it('«Otro motivo» exige escribir el motivo y lo entrega como detalle', async () => {
+    const u = userEvent.setup();
+    const onConfirmar = vi.fn();
+    pintar(<DevolucionSheet pedido={deUber()} cancelando enviando={false} onCerrar={() => {}} onConfirmar={onConfirmar} />);
+    await abrirMotivos(u);
+    await u.click(await screen.findByText('Otro motivo'));
+    expect(await screen.findByText('Escribe el motivo')).toBeInTheDocument();
+    const boton = screen.getByRole('button', { name: /Cancelar y devolver/ });
+    expect(boton).toBeDisabled();
+    const campo = screen.getByLabelText('Detalle del motivo');
+    expect(campo).toHaveStyle({ minHeight: '44px' });
+    expect(campo).toHaveAttribute('maxlength', '180');
+    await u.type(campo, 'ab');
+    expect(boton).toBeDisabled();
+    await u.type(campo, 'c');
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    expect(onConfirmar).toHaveBeenCalledWith(249, 'abc', '', { reason: 'other', details: 'abc' });
+  });
+
+  it('un pedido de Uber sin cobros solo cancela, sin monto', async () => {
+    const u = userEvent.setup();
+    const onConfirmar = vi.fn();
+    pintar(<DevolucionSheet pedido={{ ...deUber(), outstanding: '249' }} cancelando enviando={false}
+      onCerrar={() => {}} onConfirmar={onConfirmar} />);
+    await abrirMotivos(u);
+    await u.click(await screen.findByText('El cliente pidió cancelar'));
+    await u.click(await screen.findByRole('button', { name: 'Cancelar pedido' }));
+    expect(onConfirmar).toHaveBeenCalledWith(0, 'El cliente pidió cancelar', '', { reason: 'customer_asked' });
+    // Sin cobros no se devuelve nada: decir que el dinero se devuelve sería falso.
+    expect(screen.queryByText(/se devuelve por/)).toBeNull();
+  });
+});

@@ -117,6 +117,10 @@ func Error(w http.ResponseWriter, err error) {
 	// «Se acabó» (spec 084): la pantalla decide por el código qué mostrar.
 	case errors.Is(err, domain.ErrReportLimit):
 		status, code = http.StatusTooManyRequests, "REPORT_LIMIT"
+	// Allá el pedido ya terminó y no se puede cancelar (spec 114): reintentar no sirve, a diferencia
+	// de «no confirmó».
+	case errors.Is(err, domain.ErrPlatformCancelRefused):
+		status, code = http.StatusConflict, "PLATFORM_CANCEL_REFUSED"
 	// La plataforma no confirmó la decisión: la tableta no la confunde con un fallo del POS.
 	case errors.Is(err, domain.ErrPlatformDidNotConfirm):
 		status, code = http.StatusConflict, "PLATFORM_DID_NOT_CONFIRM"

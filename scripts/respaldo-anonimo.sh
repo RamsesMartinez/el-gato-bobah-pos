@@ -187,6 +187,8 @@ end $$;
 update orders set customer_name = null, notes = null
  where customer_name is not null or notes is not null;
 update order_lines set notes = null where notes is not null;
+-- La alergia del cliente es dato de salud (spec 114).
+update order_lines set allergy = null where allergy is not null;
 -- Las cuentas abiertas que todavía no se cobran (0082) llevan el mismo nombre y las mismas notas.
 update order_drafts      set customer_name = null where customer_name is not null;
 update order_draft_lines set notes         = null where notes         is not null;
@@ -330,7 +332,7 @@ FUGAS=$(psql_ "$TEST_RESTORED_DATABASE_URL" -tAc "
   select (select count(*) from orders where customer_name is not null or notes is not null)
        + (select count(*) from roles where name is not null and name <> 'Rol ' || id)
        + (select count(*) from orders where cancel_reason <> 'motivo anonimizado' or refund_reason <> 'motivo anonimizado' or written_off_reason <> 'motivo anonimizado')
-       + (select count(*) from order_lines where notes is not null or cancel_reason <> 'motivo anonimizado')
+       + (select count(*) from order_lines where notes is not null or allergy is not null or cancel_reason <> 'motivo anonimizado')
        + (select count(*) from order_drafts where customer_name is not null)
        + (select count(*) from order_draft_lines where notes is not null)
        + (select count(*) from order_refunds where reason <> 'motivo anonimizado' or card_refund_folio <> 'folio anonimizado')

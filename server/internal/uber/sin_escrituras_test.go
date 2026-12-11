@@ -132,6 +132,10 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 	if readyRoute.String() != `^/v1/delivery/order/[^/]+/ready$` {
 		t.Fatalf("la ruta de «listo» cambió de forma: %s", readyRoute)
 	}
+	// La cuarta (spec 114): cancelar un pedido ya aceptado, también como forma exacta.
+	if cancelRoute.String() != `^/v1/eats/orders/[^/]+/cancel$` {
+		t.Fatalf("la ruta de cancelar cambió de forma: %s", cancelRoute)
+	}
 	// Las de la tienda (spec 115) son dos formas exactas más, y solo esas dos: los datos de la
 	// tienda, su horario y su configuración de reparto siguen fuera.
 	if storeStatusRoute.String() != `^/v1/delivery/store/[^/]+/update-store-status$` ||
@@ -166,6 +170,18 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"POST", "https://test-api.uber.com/v1/delivery/order/a%2Fb/ready"},
 		{"POST", "https://test-api.uber.com/v1/delivery/order/abc/READY"},
 		{"POST", "https://test-api.uber.com/v1/DELIVERY/order/abc/ready"},
+		// Cancelar (spec 114) pasa SOLO con su forma exacta: `/cancel` es un sufijo demasiado común.
+		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/cancel/x"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/a/b/cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders//cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/../cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/./cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/../../stores/x/cancel"},
+		{"PUT", "https://test-api.uber.com/v1/eats/orders/abc/cancel"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/orders/abc/cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/stores/abc/cancel"},
+		{"POST", "https://test-api.uber.com/v1/eats/order/abc/cancel"},
+		{"POST", "https://test-api.uber.com/v2/eats/orders/abc/cancel"},
 		// La tienda (spec 115): solo estado y tiempo de preparación, con su forma exacta. Los datos
 		// de la tienda, su reparto propio y sus días festivos siguen cerrados.
 		{"POST", "https://test-api.uber.com/v1/delivery/store/abc"},
@@ -206,6 +222,7 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		"https://test-api.uber.com/v1/eats/orders/abc-123/accept_pos_order",
 		"https://test-api.uber.com/v1/eats/orders/abc-123/deny_pos_order",
 		"https://test-api.uber.com/v1/delivery/order/abc-123/ready",
+		"https://test-api.uber.com/v1/eats/orders/abc-123/cancel",
 		"https://test-api.uber.com/v1/delivery/store/bd1ed236-ee79/update-store-status",
 		"https://test-api.uber.com/v1/delivery/store/bd1ed236-ee79/update-store-prep-time",
 	} {
