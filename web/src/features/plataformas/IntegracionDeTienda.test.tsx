@@ -166,6 +166,31 @@ describe('la hoja «En Uber Eats»', () => {
     expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).toBeChecked();
   });
 
+  // Uber respondió 200 al cambio y siguió con el valor de antes (medido en el sandbox, issue #467).
+  it('si Uber guarda otra cosa que la pedida, el interruptor muestra lo de Uber y se dice en una línea', async () => {
+    vi.mocked(integracionUber.cambiar).mockResolvedValue({ ...config, deliveryNotices: false });
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' }));
+    expect(await within(hoja).findByRole('checkbox', { name: 'Avisos de entrega' })).not.toBeChecked();
+    // Pidió apagar y quedó apagado: coincide, sin aviso.
+    expect(within(hoja).queryByText(/no lo aplicó/)).not.toBeInTheDocument();
+
+    vi.mocked(integracionUber.cambiar).mockResolvedValue({ ...config, deliveryNotices: false });
+    await userEvent.click(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' }));
+    expect(integracionUber.cambiar).toHaveBeenLastCalledWith(1, { deliveryNotices: true });
+    expect(await within(hoja).findByText('Uber Eats no lo aplicó: «Avisos de entrega» sigue apagado.')).toBeInTheDocument();
+    expect(within(hoja).getByRole('checkbox', { name: 'Avisos de entrega' })).not.toBeChecked();
+  });
+
+  it('si Uber no apaga los pedidos, dice que sigue encendido', async () => {
+    vi.mocked(integracionUber.cambiar).mockResolvedValue(config);
+    const hoja = await abrir();
+    await userEvent.click(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' }));
+    await userEvent.click(within(await dialogo(/Dejar de recibir pedidos/)).getByRole('button', { name: 'Dejar de recibir' }));
+    expect(await within(hoja).findByText('Uber Eats no lo aplicó: «Recibir pedidos en el POS» sigue encendido.')).toBeInTheDocument();
+    expect(within(hoja).getByRole('checkbox', { name: 'Recibir pedidos en el POS' })).toBeChecked();
+  });
+
   it('sin el permiso de credenciales se ve pero no se cambia, y dice por qué', async () => {
     comoAdmin(['platforms.configure']);
     const hoja = await abrir();

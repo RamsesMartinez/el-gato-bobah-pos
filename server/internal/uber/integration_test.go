@@ -251,6 +251,67 @@ func TestUpdateIntegrationKeepsTheRestOfTheWebhooks(t *testing.T) {
 	}
 }
 
+// Medido en el sandbox (issue #467): tras apagar, Uber devuelve la tienda sin is_order_manager ni
+// webhooks_version, y un PATCH con solo integration_enabled responde 204 sin cambiar nada. Al
+// encender se manda el objeto completo, sin depender de lo que devuelva el GET.
+func TestUpdateIntegrationTurningOnSendsTheWholeObject(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":false,"pos_integration_enabled":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":false}}}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, &on); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	body := strings.SplitN(strings.SplitN(last, " ", 3)[2], " [", 2)[0]
+	want := `{"integration_enabled":true,"is_order_manager":true,"require_manual_acceptance":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":true},"order_release_webhooks":{"is_enabled":false},"schedule_order_webhooks":{"is_enabled":false},"webhooks_version":"1.0.0"}}`
+	var got map[string]any
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(got)
+	if string(b) != want {
+		t.Fatalf("cuerpo\n%s\nquiere\n%s", b, want)
+	}
+}
+
+// Sin webhooks_config en la lectura (Uber lo borró) también se manda completo al encender.
+func TestUpdateIntegrationTurningOnWithoutAnyWebhooksConfig(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":false}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, nil); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	for _, w := range []string{`"is_order_manager":true`, `"webhooks_version":"1.0.0"`, `"schedule_order_webhooks"`, `"order_release_webhooks"`, `"delivery_status_webhooks"`} {
+		if !strings.Contains(last, w) {
+			t.Fatalf("falta %s en %s", w, last)
+		}
+	}
+}
+
+// Con la tienda operando, cambiar solo los avisos no pisa la aceptación manual que puso quien administra.
+func TestUpdateIntegrationOnARunningStoreKeepsWhatUberHas(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"require_manual_acceptance":true,"webhooks_config":{"webhooks_version":"1.0.0","delivery_status_webhooks":{"is_enabled":false}}}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", nil, &on); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.got[len(f.got)-1]; strings.Contains(last, "is_order_manager") || strings.Contains(last, "require_manual_acceptance") {
+		t.Fatalf("pisó lo que Uber tenía: %s", last)
+	}
+}
+
+// Apagar no manda el objeto de encendido.
+func TestUpdateIntegrationTurningOffDoesNotSendTheOnObject(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"webhooks_config":{"webhooks_version":"1.0.0","delivery_status_webhooks":{"is_enabled":true}}}`}
+	off := false
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &off, nil); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.got[len(f.got)-1]; strings.Contains(last, "is_order_manager") || !strings.Contains(last, `"integration_enabled":false`) {
+		t.Fatalf("%s", last)
+	}
+}
+
 func TestUpdateIntegrationWithoutWebhooksConfig(t *testing.T) {
 	f := &uberDePrueba{posData: `{"integration_enabled":true}`}
 	off := false

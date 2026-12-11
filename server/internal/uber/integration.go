@@ -214,7 +214,8 @@ func (c *Client) IntegrationConfig(ctx context.Context, storeID string) (domain.
 
 // UpdateIntegration cambia recibir pedidos y los avisos de entrega (Update Integration Config). Lee
 // antes, porque el PATCH reemplaza `webhooks_config` completo: se manda tal cual se leyó, con solo
-// `delivery_status_webhooks.is_enabled` cambiado; lo que el POS no conoce viaja intacto. nil = no
+// `delivery_status_webhooks.is_enabled` cambiado; lo que el POS no conoce viaja intacto. Al encender
+// (o si Uber ya no trae webhooks_version) se manda el objeto completo. nil = no
 // cambiar ese valor.
 func (c *Client) UpdateIntegration(ctx context.Context, storeID string, ordersEnabled, deliveryNotices *bool) error {
 	r, err := c.readPosData(ctx, storeID)
@@ -247,6 +248,25 @@ func (c *Client) UpdateIntegration(ctx context.Context, storeID string, ordersEn
 		}
 		d["is_enabled"], _ = json.Marshal(*deliveryNotices)
 		wc["delivery_status_webhooks"], _ = json.Marshal(d)
+	}
+	// Solo al encender de verdad, o si la lectura ya no trae webhooks_version: con la tienda operando,
+	// un cambio de avisos no debe pisar lo que quien administra puso en Uber.
+	_, hasVersion := wc["webhooks_version"]
+	if enabled && (!r.ordersEnabled() || !hasVersion) {
+		// Medido en el sandbox (issue #467): tras apagar, Uber devuelve la tienda sin is_order_manager
+		// ni webhooks_version, y un PATCH sin ellos responde 204 sin cambiar nada. Al encender va el
+		// objeto completo, sin depender de lo que devuelva el GET.
+		payload["is_order_manager"] = true
+		payload["require_manual_acceptance"] = false
+		if wc == nil {
+			wc = map[string]json.RawMessage{}
+		}
+		wc["webhooks_version"] = json.RawMessage(`"1.0.0"`)
+		for _, block := range []string{"schedule_order_webhooks", "order_release_webhooks", "delivery_status_webhooks"} {
+			if _, ok := wc[block]; !ok {
+				wc[block] = json.RawMessage(`{"is_enabled":false}`)
+			}
+		}
 	}
 	if wc != nil {
 		payload["webhooks_config"] = wc
