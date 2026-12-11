@@ -13,7 +13,8 @@ export type Permission = 'payments.void' | 'orders.cancel' | 'orders.move_lines'
   | 'platform_settlements.capture' | 'reports.view' | 'expenses.capture' | 'platforms.configure'
   | 'platforms.credentials' | 'business.configure' | 'employees.manage' | 'roles.manage'
   | 'integrations.manage' | 'inventory.report_out' | 'orders.accept_incoming'
-  | 'inventory.warehouse_manage' | 'inventory.transfer' | 'reports.resend';
+  | 'inventory.warehouse_manage' | 'inventory.transfer' | 'reports.resend'
+  | 'platforms.store_pause';
 
 // can pregunta por permiso y nunca por nombre de rol: cuando cada empresa defina sus roles, lo único
 // que cambia es de dónde saca el servidor la lista, y ninguna pantalla se reescribe.

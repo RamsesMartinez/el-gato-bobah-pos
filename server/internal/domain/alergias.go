@@ -10,7 +10,7 @@ import (
 
 // MaxAllergy es el tope de la alergia de un renglón de plataforma; MaxLineAllergy, el de la del
 // renglón del POS, que junta la del platillo con la de sus opciones. Los dos son los `check` de la
-// 0147: el dominio rechaza el pedido antes de que el `check` tumbe el aceptar.
+// 0148: el dominio rechaza el pedido antes de que el `check` tumbe el aceptar.
 const (
 	MaxAllergy     = 1000
 	MaxLineAllergy = 4000

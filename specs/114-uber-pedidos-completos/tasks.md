@@ -9,8 +9,8 @@ de su código. Los números de borde citan la lista «Bordes enumerados» del pl
 
 ## Phase 1: Setup
 
-- [X] T001 Migración `server/migrations/0147_platform_order_allergies.sql`: `platform_incoming_order_lines.allergy` (1..1000), `platform_incoming_orders.special_instructions` (1..1000), `order_lines.allergy` (1..4000), nullables con su `check`; Down que suelta las tres (data-model.md)
-- [X] T002 Test de integración de la migración en `server/internal/integration/migration_0147_test.go` sobre la base restaurada de un respaldo real con dos empresas (`restoredStore`, `migrarAbajoHasta(146)`, `seedCompanyWithStores` ×2, patrón de `migration_0145_test.go`): el conteo de pedidos y renglones no cambia al subir, las columnas existen, los `check` rechazan `''` y el exceso, un insert sin ellas (versión anterior) sigue funcionando, y Down/Up ida y vuelta
+- [X] T001 Migración `server/migrations/0148_platform_order_allergies.sql`: `platform_incoming_order_lines.allergy` (1..1000), `platform_incoming_orders.special_instructions` (1..1000), `order_lines.allergy` (1..4000), nullables con su `check`; Down que suelta las tres (data-model.md)
+- [X] T002 Test de integración de la migración en `server/internal/integration/migration_0148_test.go` sobre la base restaurada de un respaldo real con dos empresas (`restoredStore`, `migrarAbajoHasta(147)`, `seedCompanyWithStores` ×2, patrón de `migration_0145_test.go`): el conteo de pedidos y renglones no cambia al subir, las columnas existen, los `check` rechazan `''` y el exceso, un insert sin ellas (versión anterior) sigue funcionando, y Down/Up ida y vuelta
 - [X] T003 `scripts/respaldo-anonimo.sh`: borrar `order_lines.allergy` en el paso 5 y contarla en `FUGAS`; `TestEveryColumnIsCoveredByTheAnonymousBackup` en verde (borde 16)
 
 ## Phase 2: Foundational

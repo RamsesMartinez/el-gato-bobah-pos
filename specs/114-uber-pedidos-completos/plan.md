@@ -15,7 +15,7 @@ Cuatro piezas para cumplir los requisitos de pedidos de Uber:
 2. **Rechazar**: ya manda códigos válidos; se fija con prueba y se agrega el motivo interno
    `SPECIAL_INSTRUCTIONS`.
 3. **Alergias**: el intérprete del pedido lee `special_requests.allergy` por renglón y
-   `cart.special_instructions`; se guardan como copia (migración 0147) y se ven marcadas en la tarjeta
+   `cart.special_instructions`; se guardan como copia (migración 0148) y se ven marcadas en la tarjeta
    por aceptar, el tablero, el detalle y la comanda. Lo que no se puede pasar se rechaza solo.
 4. **orders.failure / 1.0.0**: ya se clasifica como cancelación; se prueba de punta a punta y la liga
    `/v1/delivery/order/{id}` de 1.0.0 se lee por la ruta v2 que ya funciona.
@@ -28,7 +28,7 @@ Decisiones y su porqué en [research.md](research.md).
 
 **Primary Dependencies**: chi, pgx + sqlc, goose; Chakra UI v3, TanStack Query
 
-**Storage**: PostgreSQL — migración 0147, tres columnas nullable ([data-model.md](data-model.md))
+**Storage**: PostgreSQL — migración 0148, tres columnas nullable ([data-model.md](data-model.md))
 
 **Testing**: `go test` (domain table-driven, uber con `httptest`), integración contra Postgres bajo
 `appRoleStore`, vitest en web, Playwright a 1024×600 contra el `make start` del worktree
@@ -51,7 +51,7 @@ logs y del respaldo anónimo; nada se prueba contra Uber en vivo
 | I. Layering | `domain`: `UberCancelReason`, `ParseUberCancelReason`, alergias en `LeerPedidoDePlataforma` (`Alergia`, `Instrucciones`, `NoTransmisible`), `LineAllergy`, motivo `special_instructions`, `ErrPlatformCancelRefused`. `uber`: `CancelOrder`, ruta en lista blanca, traducción de liga 1.0.0. `app`: `PedidosDePlataformaService.CancelPOSOrder` (decide si el pedido cancela en la plataforma y arma el `CancelacionCmd` con el paso final), `OrdersService.CancelarConDevolucion` gana `CancelacionCmd.BeforeCommit`; `registrarPedido` con rechazo automático; copia de alergia e instrucciones al aceptar; `platformCancel`/`allergy`/`notes` en las vistas. `store/db`: columnas en inserts y lecturas (sqlc). `httpapi`: `CancelOrder` pasa los dos campos nuevos y llama al servicio de plataformas; mapeo de `ErrPlatformCancelRefused`. `cmd/api`: el adaptador `uberClient` implementa `CancelOrder`; DiDi y el simulado también |
 | II. Errores | Sentinels de `domain` y mapeo solo en `httpapi.Error`. `ctx` del request hasta Uber, con tope de 10 s |
 | III. Dinero | La cancelación usa la devolución por método de siempre; no hay cifra nueva. El total del pedido entrante no cambia |
-| IV. TDD / integración | Bordes primero (abajo). Migración 0147 con su test; consultas tocadas ya llevan `inTheThreeCases`, se extienden con las columnas nuevas. Tolera la versión anterior: solo agrega columnas nullable |
+| IV. TDD / integración | Bordes primero (abajo). Migración 0148 con su test; consultas tocadas ya llevan `inTheThreeCases`, se extienden con las columnas nuevas. Tolera la versión anterior: solo agrega columnas nullable |
 | V. Seguridad | Una ruta de escritura nueva con forma exacta y su test de que lo demás sigue bloqueado; el permiso de cancelar ya existe; el detalle de alergias nunca va a logs; la liga traducida sigue atada al host de Uber |
 | VI. YAGNI | Sin tabla nueva, sin permiso nuevo, sin intérprete de la forma v1; la alergia se guarda ya escrita para cocina |
 | VII. Comentarios / idioma | Identificadores nuevos en inglés (`CancelOrder`, `allergy`, `platformCancel`); texto en español |
@@ -141,7 +141,7 @@ specs/114-uber-pedidos-completos/
 
 ```text
 server/
-├── migrations/0147_platform_order_allergies.sql
+├── migrations/0148_platform_order_allergies.sql
 ├── queries/pedidos_de_plataforma.sql, orders.sql      # columnas nuevas en insert/lecturas
 ├── internal/domain/
 │   ├── pedido_entrante.go (+_test)                    # alergias, instrucciones, NoTransmisible
@@ -150,7 +150,7 @@ server/
 ├── internal/uber/ solo_lectura.go, pedidos.go, sin_escrituras_test.go, pedidos_test.go
 ├── internal/app/ pedidos_de_plataforma.go, pedidos_de_didi.go, devolucion.go, incoming_orders.go, orders.go
 ├── internal/httpapi/ handlers_orders.go, respond.go
-├── internal/integration/ (cancelar hacia Uber, alergias, orders.failure, migración 0147)
+├── internal/integration/ (cancelar hacia Uber, alergias, orders.failure, migración 0148)
 └── cmd/api/ (adaptadores uber/didi)
 web/src/
 ├── shared/entrantes/TarjetaEntrante.tsx (+test)

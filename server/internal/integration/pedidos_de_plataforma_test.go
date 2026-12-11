@@ -1428,8 +1428,12 @@ func TestStoreNoticeWithRootStoreAndNoEventIDAuthenticatesAndIsIdempotent(t *tes
 		if err != nil || !r.Authenticated || r.Duplicate || r.PedidoNuevo {
 			t.Fatalf("%s: err=%v recibido=%+v; debía autenticar, registrarse y no hacer nada más", tipo, err, r)
 		}
-		if r, err = recibir(b, domain.FirmarParaPrueba(b, llave)); err != nil || !r.Duplicate {
-			t.Fatalf("%s: el mismo aviso otra vez: err=%v duplicado=%v", tipo, err, r.Duplicate)
+		// Solo el cambio de estado manda a las tabletas a volver a preguntar (spec 115).
+		if r.StoreStatusChanged != (tipo == "store.status.changed") {
+			t.Fatalf("%s: StoreStatusChanged = %v", tipo, r.StoreStatusChanged)
+		}
+		if r, err = recibir(b, domain.FirmarParaPrueba(b, llave)); err != nil || !r.Duplicate || r.StoreStatusChanged {
+			t.Fatalf("%s: el mismo aviso otra vez: err=%v duplicado=%v cambio=%v", tipo, err, r.Duplicate, r.StoreStatusChanged)
 		}
 	}
 	var n int
@@ -1450,5 +1454,27 @@ func TestStoreNoticeWithRootStoreAndNoEventIDAuthenticatesAndIsIdempotent(t *tes
 	p, _ := json.Marshal(map[string]any{"store_id": tienda, "event_type": "orders.notification", "meta": map[string]any{"resource_id": "ped-1"}})
 	if _, err := recibir(p, domain.FirmarParaPrueba(p, llave)); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("pedido sin event_id: %v; debía seguir siendo ErrValidation", err)
+	}
+}
+
+// El aviso de cambio de estado como lo documenta Uber (spec 115): con event_id y la tienda en
+// `meta.store_id`. Es «delgado» —meta.status siempre vale "pos"—, así que el POS no lee el estado del
+// aviso: solo sabe que cambió y de qué conexión, para descartar la lectura guardada y avisar.
+func TestTheDocumentedStoreStatusNoticeMarksItsConnection(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	const llave = "llave-estado-115"
+	const tienda = "bd1ed236-ee79-11ed-a05b-0242ac120003"
+	empresa := makeCompany(t, st, "empresa-estado-115")
+	conexion := tiendaConLlave(t, st, empresa, tienda, llave)
+	b, _ := json.Marshal(map[string]any{
+		"event_id": "3a9c57e8-f9b5-5efb-8cbd-8b29b10d5979", "event_type": "store.status.changed", "event_time": 1700000000000,
+		"resource_href": "https://api.uber.com/v1/delivery/store/" + tienda + "/status",
+		"meta":          map[string]any{"user_id": tienda, "store_id": tienda, "status": "pos", "integrator_store_id": "mypos-downtown-42"},
+	})
+	r, err := servicioDePedidos(st).RecibirAviso(context.Background(), "Uber Eats",
+		app.AvisoEntrante{Crudo: b, Firma: domain.FirmarParaPrueba(b, llave), Ambiente: "sandbox"})
+	if err != nil || !r.StoreStatusChanged || r.Conexion != conexion || r.Empresa != empresa || r.Cambio {
+		t.Fatalf("err=%v recibido=%+v; debía marcar el cambio de la conexión %d sin tocar «por aceptar»", err, r, conexion)
 	}
 }

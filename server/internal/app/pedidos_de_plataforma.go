@@ -286,6 +286,9 @@ type AvisoRecibido struct {
 	// el tablero tiene que enterarse y quien opera, verlo.
 	CancelledOrderID int64
 	CancelledOrder   CancelledPlatformOrder
+	// StoreStatusChanged: la plataforma avisó que el estado de la tienda (abierta, pausada) cambió.
+	// El aviso no dice el estado nuevo; las tabletas tienen que volver a preguntar (spec 115).
+	StoreStatusChanged bool
 
 	// Lo que sigue lo usa el registro de avisos (spec 106), y viene lleno TAMBIÉN cuando hay error:
 	// un aviso rechazado por ambiente ya sabe de qué empresa era.
@@ -393,6 +396,7 @@ func (s *PedidosDePlataformaService) RecibirAviso(ctx context.Context, plataform
 		return r, err
 	}
 	r.PedidoNuevo, r.Cambio = efecto.nuevo, efecto.nuevo || efecto.cancelado
+	r.StoreStatusChanged = efecto.storeStatus
 	r.CancelledOrder = efecto.cancelled
 	if !efecto.cancelled.NotApplied {
 		r.CancelledOrderID = efecto.cancelled.ID
@@ -592,6 +596,10 @@ func (s *PedidosDePlataformaService) procesar(ctx context.Context, plataforma st
 		// aceptado seguía en cocina y se cobraba al entregarlo.
 		changed, cancelled, clase, err := s.cancelPlatformOrder(ctx, conexion, plataforma, sobre.Meta.ResourceID, UberCancelledReason)
 		return noticeEffect{cancelado: changed && cancelled.ID == 0, cancelled: cancelled}, clase, err
+	case domain.AvisoEstadoDeTienda:
+		// Aviso «delgado»: no trae el estado nuevo, solo que cambió. Quien lo recibió descarta la
+		// lectura guardada y avisa a las tabletas, que vuelven a preguntar (spec 115).
+		return noticeEffect{storeStatus: true}, "", nil
 	default:
 		// Se confirma y no se procesa. Los demás tipos llegan en fases posteriores; no confirmarlos
 		// haría que la plataforma los reintente para siempre.
@@ -631,6 +639,8 @@ func eventSeconds(raw json.RawMessage) float64 {
 // noticeEffect es lo que un aviso cambió de lo que pinta la tableta.
 type noticeEffect struct {
 	nuevo, cancelado bool
+	// storeStatus: la plataforma avisó que cambió el estado de la tienda.
+	storeStatus bool
 	// cancelled: el pedido del POS que se canceló porque la plataforma canceló un aceptado.
 	cancelled CancelledPlatformOrder
 }

@@ -1,7 +1,7 @@
 # Data model: Pedidos de Uber Eats completos
 
-Migración **0147** (`0147_platform_order_allergies.sql`; si la 115 llega antes a develop con la 0147,
-esta renumera). Solo agrega columnas nullable: la API anterior inserta sin ellas durante la subida
+Migración **0148** (`0148_platform_order_allergies.sql`; renumerada: la 115 llegó antes a develop con la 0147).
+Solo agrega columnas nullable: la API anterior inserta sin ellas durante la subida
 (principio IV) y no lee nada nuevo.
 
 | Tabla | Columna | Tipo | Regla | Quién la escribe |

@@ -69,10 +69,6 @@ func (r UberCancelReason) IsZero() bool { return r.key == "" }
 // por su API. Hoy solo Uber (spec 114); DiDi se cancela solo en el POS.
 func PlatformCancelsOnline(platformName string) bool { return platformName == UberPlatformName }
 
-// UberPlatformName es como se llama Uber en `delivery_platforms`, como DiDiPlatformName: un renombre
-// que no pase por aquí apagaría la cancelación en línea sin que nada falle.
-const UberPlatformName = "Uber Eats"
-
 // UberCancelReasonKeys son las llaves de los motivos, para que el cliente de Uber pruebe su lista.
 func UberCancelReasonKeys() []string {
 	out := make([]string, 0, len(uberCancelReasons))

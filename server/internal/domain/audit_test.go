@@ -53,6 +53,8 @@ func TestAllAuditActionsIsTheWhitelistOfThePlan(t *testing.T) {
 		"report.resent",
 		// Sonido del aviso de pedido entrante (spec 112).
 		"settings.incoming_sound",
+		// Estado de la tienda de plataforma (spec 115).
+		"platform_store.paused", "platform_store.reopened", "platform_store.prep_time_changed",
 	}
 	got := AllAuditActions()
 	if len(got) != len(want) {

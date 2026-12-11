@@ -6,7 +6,7 @@ con Uber.
 
 1. **Pruebas automáticas**: `cd server && go test ./internal/domain/ ./internal/uber/ ./internal/app/`
    y `make test-integration` (cancelar hacia Uber, `orders.failure` en 4 casos, alergias de punta a
-   punta, migración 0147). `cd web && bun run vitest run`.
+   punta, migración 0148). `cd web && bun run vitest run`.
 2. **Alergias**: sembrar un pedido entrante con alergias (`make entrantes-de-prueba n=1` con el
    cuerpo de ejemplo de contracts/uber.md, o el aviso firmado de la prueba de integración). En
    «Por aceptar» la alergia se ve en su platillo; aceptar; la comanda y el tablero la muestran.
