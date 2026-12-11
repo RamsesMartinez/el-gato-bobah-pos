@@ -42,9 +42,9 @@ Rutas relativas a `web/src/`.
 
 **Independent Test**: `bun run vitest run src/features/admin src/shared` en verde; a 1024×600 ninguna tarjeta de Impresión ni de Negocio con frase gris bajo el título.
 
-- [ ] T014 [P] [US2] Impresión en `features/admin/PrintSettingsPage.tsx` (+ test): lo de la tabla del plan; (?) de impresión directa a 44 px; `Switch` → `Interruptor` centrados
-- [ ] T015 [US2] Negocio en `features/admin/BusinessSettingsPage.tsx` (+ test): Identidad con (i) y aviso de una línea al cambiar el código; Zona horaria, Nombres de los pedidos, Entregados, Costo de envío y Contar sin ver con (i); pista de Caja acortada
-- [ ] T016 [P] [US2] Secciones de Negocio (+ sus tests): `shared/pwa/InstallAppSection.tsx`, `shared/CobrarSinAbrirCaja.tsx`, `features/admin/settings/BranchCodesSection.tsx`, `features/admin/CostSettingsSection.tsx`, `features/admin/InventorySettingsSection.tsx`, `features/admin/WarehousesSettings.tsx`, `features/admin/CountLimitsSettings.tsx`
+- [X] T014 [P] [US2] Impresión en `features/admin/PrintSettingsPage.tsx` (+ test): lo de la tabla del plan; (?) de impresión directa a 44 px; `Switch` → `Interruptor` centrados
+- [X] T015 [US2] Negocio en `features/admin/BusinessSettingsPage.tsx` (+ test): Identidad con (i) y aviso de una línea al cambiar el código; Zona horaria, Nombres de los pedidos, Entregados, Costo de envío y Contar sin ver con (i); pista de Caja acortada
+- [X] T016 [P] [US2] Secciones de Negocio (+ sus tests): `shared/pwa/InstallAppSection.tsx`, `shared/CobrarSinAbrirCaja.tsx`, `features/admin/settings/BranchCodesSection.tsx`, `features/admin/CostSettingsSection.tsx`, `features/admin/InventorySettingsSection.tsx`, `features/admin/WarehousesSettings.tsx`, `features/admin/CountLimitsSettings.tsx`
 
 ## Phase 5: Polish
 

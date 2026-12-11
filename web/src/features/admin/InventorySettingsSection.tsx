@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Button, Heading, HStack, Input, Text } from '@chakra-ui/react';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { posApi } from '../../api/pos';
 import { backofficeApi, type CostingMethod } from '../../api/backoffice';
 import { ApiError } from '../../api/client';
@@ -12,9 +13,9 @@ import { useSessionStore } from '../../stores/session';
 import { CountLimitsSettings } from './CountLimitsSettings';
 import { Switch } from '../../components/ui/switch';
 
-const METHODS: { value: CostingMethod; label: string; hint: string }[] = [
-  { value: 'last', label: 'Lo que costó la última compra', hint: 'El costo de cada insumo es el de su compra más reciente.' },
-  { value: 'weighted', label: 'Promedio de lo que tienes', hint: 'Cada compra se promedia con lo que ya tenías guardado.' },
+const METHODS: { value: CostingMethod; label: string }[] = [
+  { value: 'last', label: 'Lo que costó la última compra' },
+  { value: 'weighted', label: 'Promedio de lo que tienes' },
 ];
 
 // InventorySettingsSection es el renglón de almacén de Configuración del negocio (spec 038): cómo
@@ -70,7 +71,7 @@ export function InventorySettingsSection() {
           </Button>
         ))}
       </HStack>
-      <Text fontSize="sm" color="fg.muted" mb={4}>{METHODS.find((m) => m.value === method)!.hint}</Text>
+      <Box mb={4} />
 
       <Text fontWeight="600" mb={2}>¿Cómo le dices a lo que guardas en el almacén?</Text>
       <HStack gap={2} align="center" flexWrap="wrap">
@@ -85,10 +86,9 @@ export function InventorySettingsSection() {
       {error && <Text fontSize="sm" color="fg.error" mt={2}>{error}</Text>}
       <HStack justify="space-between" align="start" mt={5}>
         <Box pr={3}>
-          <Text fontWeight="600" id="descuenta-merma">La merma esperada también descuenta del almacén</Text>
-          <Text fontSize="sm" color="fg.muted">
-            Cada venta resta su receta más la merma al preparar. Las ventas de antes no cambian.
-          </Text>
+          <LabelWithInfo label="Qué hace descontar la merma esperada" info="Cada venta resta su receta más la merma al preparar. Las ventas de antes no cambian.">
+            <Text fontWeight="600" id="descuenta-merma">La merma esperada también descuenta del almacén</Text>
+          </LabelWithInfo>
         </Box>
         <Switch size="lg" py="10px" aria-labelledby="descuenta-merma" disabled={deducts.isPending}
           checked={deducts.isPending ? deducts.variables : !!data.expectedWasteDeducts}

@@ -53,6 +53,9 @@ describe('Almacén en Configuración del negocio (spec 038)', () => {
     expect(sw).not.toBeChecked();
     fireEvent.click(sw);
     await waitFor(() => expect(back.setExpectedWasteDeducts).toHaveBeenCalledWith(true));
+    // Que las ventas de antes no cambian vive detrás del (i) (#466).
+    expect(screen.queryByText(/Las ventas de antes no cambian/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Qué hace descontar la merma esperada' }));
     expect(screen.getByText(/Las ventas de antes no cambian/)).toBeInTheDocument();
   });
 

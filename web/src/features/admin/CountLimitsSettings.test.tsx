@@ -98,8 +98,10 @@ describe('Límites del conteo (spec 044, US6)', () => {
   });
   it('explica la sección sin jerga: sin «referencia»', async () => {
     montar();
-    expect(await screen.findByText('Lo más que se puede registrar de un artículo en un conteo.')).toBeInTheDocument();
-    expect(screen.getByText('Si lo contado pasa de esta cifra, el conteo pide confirmar.')).toBeInTheDocument();
+    // Cada columna con su nombre y nada más (#466): sin descripción ni pista bajo el nombre.
+    expect(await screen.findByText('Máximo por conteo')).toBeInTheDocument();
+    expect(screen.queryByText(/Lo más que se puede registrar/)).toBeNull();
+    expect(screen.queryByText(/el conteo pide confirmar/)).toBeNull();
     expect(screen.queryByText(/referencia/)).toBeNull();
   });
 });

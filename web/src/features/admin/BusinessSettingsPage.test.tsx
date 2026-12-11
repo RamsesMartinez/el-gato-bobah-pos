@@ -181,6 +181,9 @@ describe('el arqueo ciego', () => {
   test('se enciende desde Ajustes, y el texto dice qué cambia para quien cuenta', async () => {
     pinta(<BusinessSettingsPage />, 'caja');
     await screen.findByText('Contar sin ver lo esperado');
+    // Qué cambia para quien cuenta vive detrás del (i) (#466), no bajo el nombre.
+    expect(screen.queryByText(/La diferencia aparece al confirmar/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Qué hace contar sin ver lo esperado' }));
     expect(screen.getByText(/La diferencia aparece al confirmar/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Contar sin ver lo esperado'));
@@ -211,4 +214,32 @@ test('al guardar la empresa, el aviso dice cómo se entra y no dice «slug»', a
   const aviso = vi.mocked(toaster.create).mock.calls.map(([a]) => `${a.title} ${a.description ?? ''}`).join(' ');
   expect(aviso).not.toMatch(/slug/i);
   expect(aviso).toContain('usuario@gato');
+});
+
+// «No parece app, parece una revista» (dueño, #466): cada ajuste lleva su nombre y su control; la
+// explicación va detrás del (i), nunca como frase gris bajo el título.
+test.each([
+  ['negocio', [/Lo que va después de la @/, /Define a qué día pertenece/, /La agrega a la pantalla de inicio/]],
+  ['mostrador', [/Con qué se nombra cada pedido/, /Hasta cuándo se siguen viendo/, /Se agrega automáticamente al cobrar/]],
+  ['caja', [/Quien cuenta el cajón no ve/, /Para negocios que no cuentan su cajón/, /Conceptos de salida/]],
+])('la sección %s no lleva explicaciones a la vista', async (seccion, textos) => {
+  pinta(<BusinessSettingsPage />, seccion);
+  await screen.findAllByRole('button', { name: /^Qué / });
+  for (const t of textos) expect(screen.queryByText(t)).toBeNull();
+});
+
+// Guardar el código de la empresa no pide confirmación, y cambia cómo entra todo el equipo: con la
+// explicación detrás del (i), eso se dice en una línea en cuanto el código cambia (revisión de tableta).
+test('cambiar el código de la empresa avisa en una línea cómo va a entrar el equipo', async () => {
+  pinta(<BusinessSettingsPage />);
+  const campo = await screen.findByPlaceholderText('tu-negocio');
+  await waitFor(() => expect((campo as HTMLInputElement).value).toBe('gatobobah'));
+  expect(screen.queryByText(/todo el equipo entra como/)).toBeNull();
+  fireEvent.change(campo, { target: { value: 'gato' } });
+  expect(screen.getByText('Al guardar, todo el equipo entra como usuario@gato.')).toBeInTheDocument();
+});
+
+test('la pista de Caja dice en una línea qué vive en Caja → Administrar', async () => {
+  pinta(<BusinessSettingsPage />, 'caja');
+  expect(await screen.findByText('Fondo fijo, arqueo, terminales y cierre: en Caja → Administrar.')).toBeInTheDocument();
 });

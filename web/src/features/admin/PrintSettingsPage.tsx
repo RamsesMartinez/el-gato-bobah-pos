@@ -5,7 +5,8 @@ import { LuCircleHelp, LuCopy, LuImageUp, LuPrinter, LuReceipt, LuTrash2 } from 
 
 import { posApi, type BusinessSettings, type TicketSettingsInput } from '../../api/pos';
 import { toaster } from '../../components/ui/toaster';
-import { Switch } from '../../components/ui/switch';
+import { Interruptor } from '../../components/Interruptor';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { Page } from '../../components/Page';
 import { DialogRoot, DialogBackdrop, DialogContent, DialogBody, DialogHeader, DialogTitle, DialogFooter } from '../../components/ui/dialog';
 import { useTicketBusinessInfo } from '../../shared/tickets/ticketBusinessInfo';
@@ -152,15 +153,14 @@ export function PrintSettingsPage() {
 
   return (
     <Page maxW="620px">
-      <Heading size="lg" mb={1}>Impresión</Heading>
-      <Text color="fg.muted" mb={6}>Qué sale en el ticket de venta y cuándo se imprime.</Text>
+      <Heading size="lg" mb={6}>Impresión</Heading>
 
       <Box mb={6} borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Logo del ticket</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          PNG o JPEG, hasta 256 KB. La impresora es en blanco y negro: los logos de trazo grueso se
-          ven bien; los que tienen degradados o mucho detalle salen manchados.
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Qué formato acepta el logo" info="PNG o JPEG, hasta 256 KB. La impresora es en blanco y negro: los logos de trazo grueso se ven bien; los que tienen degradados o mucho detalle salen manchados.">
+            <Text fontWeight="700">Logo del ticket</Text>
+          </LabelWithInfo>
+        </Box>
         <HStack gap={4} align="center">
           <Box borderWidth="1px" borderColor="border" borderRadius="md" p={2} bg="white">
             <Image
@@ -189,10 +189,11 @@ export function PrintSettingsPage() {
       </Box>
 
       <Box mb={6} borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <Text fontWeight="700" mb={1}>Encabezado y pie</Text>
-        <Text fontSize="sm" color="fg.muted" mb={3}>
-          Cada renglón del ticket cabe en unos 32 caracteres. Puedes usar varias líneas.
-        </Text>
+        <Box mb={3}>
+          <LabelWithInfo label="Cuánto cabe en un renglón" info="Cada renglón del ticket cabe en unos 32 caracteres. Puedes usar varias líneas.">
+            <Text fontWeight="700">Encabezado y pie</Text>
+          </LabelWithInfo>
+        </Box>
         <VStack align="stretch" gap={3}>
           <Input placeholder="Nombre del negocio" maxLength={60} value={field('businessName')}
             onChange={(e) => set({ businessName: e.target.value })} />
@@ -221,19 +222,14 @@ export function PrintSettingsPage() {
       </Box>
 
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-        <HStack justify="space-between" align="start" gap={4}>
-          <Box>
-            <HStack gap={1} mb={1}>
-              <LuPrinter />
-              <Text fontWeight="700">Imprimir al cerrar la venta</Text>
-              <IconButton aria-label="Cómo configurar la impresión directa" size="2xs" variant="ghost"
-                onClick={() => setHelp(true)}><LuCircleHelp /></IconButton>
-            </HStack>
-            <Text fontSize="sm" color="fg.muted">
-              El ticket sale solo al cobrar. Requiere la impresora configurada para imprimir directo.
-            </Text>
-          </Box>
-          <Switch
+        <HStack justify="space-between" align="center" gap={4}>
+          <HStack gap={1}>
+            <LuPrinter />
+            <Text fontWeight="700">Imprimir al cerrar la venta</Text>
+            <IconButton aria-label="Cómo configurar la impresión directa" minH="44px" minW="44px" size="sm" variant="ghost"
+              onClick={() => setHelp(true)}><LuCircleHelp /></IconButton>
+          </HStack>
+          <Interruptor
             checked={data?.autoPrintOnClose ?? false}
             disabled={setAutoPrint.isPending}
             onCheckedChange={(e) => setAutoPrint.mutate(e.checked)}
@@ -242,15 +238,11 @@ export function PrintSettingsPage() {
       </Box>
 
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5} mt={4}>
-        <HStack justify="space-between" align="start" gap={4}>
-          <Box>
-            <Text fontWeight="700" mb={1}>Imprimir adicionales sin costo</Text>
-            <Text fontSize="sm" color="fg.muted">
-              Los que sí cuestan siempre salen con su precio. Apágalo para acortar el ticket cuando
-              los pedidos llevan muchos adicionales gratis.
-            </Text>
-          </Box>
-          <Switch
+        <HStack justify="space-between" align="center" gap={4}>
+          <LabelWithInfo label="Qué hace imprimir adicionales sin costo" info="Los que sí cuestan siempre salen con su precio. Apágalo para acortar el ticket cuando los pedidos llevan muchos adicionales gratis.">
+            <Text fontWeight="700">Imprimir adicionales sin costo</Text>
+          </LabelWithInfo>
+          <Interruptor
             checked={data?.printFreeModifiers ?? true}
             disabled={setFreeMods.isPending}
             onCheckedChange={(e) => setFreeMods.mutate(e.checked)}
@@ -259,15 +251,11 @@ export function PrintSettingsPage() {
       </Box>
 
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5} mt={4}>
-        <HStack justify="space-between" align="start" gap={4}>
-          <Box>
-            <Text fontWeight="700" mb={1}>Imprimir comanda para cocina</Text>
-            <Text fontSize="sm" color="fg.muted">
-              Al mandar un pedido sale un papel sin precios, con el número grande y lo que hay que
-              preparar. Enciéndelo si quien cocina no alcanza a ver la pantalla.
-            </Text>
-          </Box>
-          <Switch
+        <HStack justify="space-between" align="center" gap={4}>
+          <LabelWithInfo label="Qué hace la comanda para cocina" info="Al mandar un pedido sale un papel sin precios, con el número grande y lo que hay que preparar. Enciéndelo si quien cocina no alcanza a ver la pantalla.">
+            <Text fontWeight="700">Imprimir comanda para cocina</Text>
+          </LabelWithInfo>
+          <Interruptor
             checked={data?.printKitchenTicket ?? false}
             disabled={setComanda.isPending}
             onCheckedChange={(e) => setComanda.mutate(e.checked)}
@@ -276,31 +264,19 @@ export function PrintSettingsPage() {
       </Box>
 
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5} mt={4}>
-        <HStack justify="space-between" align="start" mb={1} gap={4}>
-          <Box>
-            <Text fontWeight="700" mb={1}>Bloqueo de la pantalla</Text>
-            <Text fontSize="sm" color="fg.muted">
-              La tableta se bloquea sola tras un rato sin usarse y pide identificarse para seguir.
-              Lo capturado no se pierde.
-            </Text>
-          </Box>
+        <HStack justify="space-between" align="center" mb={1} gap={4}>
+          <LabelWithInfo label="Qué hace el bloqueo de la pantalla" info="La tableta se bloquea sola tras un rato sin usarse y pide identificarse para seguir. Lo capturado no se pierde.">
+            <Text fontWeight="700">Bloqueo de la pantalla</Text>
+          </LabelWithInfo>
           {/* Interruptor y no un campo donde haya que escribir cero. Apagado es como nace el
               negocio: en un local donde la tableta vive a la vista del mostrador, bloquearse a
               media venta son dos toques y un PIN a cambio de nada. */}
-          <Switch
+          <Interruptor
             inputProps={{ 'aria-label': 'Bloqueo de la pantalla' }}
             checked={bloqueoEncendido}
             onCheckedChange={(e) => prenderBloqueo(e.checked)}
           />
         </HStack>
-        {/* Se dice qué SIGUE protegiendo con el bloqueo apagado. Sin esto, apagarlo se lee como
-            "quedó sin ninguna barrera", y no es cierto: la sesión caduca igual, y esa la aplica el
-            servidor. */}
-        {!bloqueoEncendido && (
-          <Text fontSize="sm" color="fg.muted" mb={3}>
-            La sesión sigue caducando por su cuenta; abajo se elige cada cuánto.
-          </Text>
-        )}
         {/* Los tiempos van a un BORRADOR y se guardan con un botón, como el resto de esta página.
             Guardando en cada tecla, borrar el campo para reescribirlo mandaba lo que Number('')
             devuelve —cero— y cero es un valor VÁLIDO: el bloqueo quedaba apagado a media captura,
@@ -328,7 +304,6 @@ export function PrintSettingsPage() {
                 onChange={(e) => setTiempos((t) => ({ ...t, sessionHours: e.target.value }))} />
               <Text fontSize="sm" color="fg.muted">horas</Text>
             </HStack>
-            <Text fontSize="xs" color="fg.muted" mt={1}>Después pide usuario y contraseña</Text>
           </Box>
           <Box alignSelf="end">
             <Button minH="44px" loading={setIdentidad.isPending}
@@ -340,18 +315,14 @@ export function PrintSettingsPage() {
       </Box>
 
       <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5} mt={4}>
-        <HStack justify="space-between" align="start" gap={4}>
-          <Box>
-            <Text fontWeight="700" mb={1}>Desbloquear solo con el PIN</Text>
-            <Text fontSize="sm" color="fg.muted">
-              Ahorra tocar el nombre antes de teclear. Al encenderlo, <b>todos vuelven a capturar su
-              PIN</b> y a partir de ahí necesita 6 dígitos y no se puede repetir entre personas.
-            </Text>
-          </Box>
+        <HStack justify="space-between" align="center" gap={4}>
+          <LabelWithInfo label="Qué hace desbloquear solo con el PIN" info={<>Ahorra tocar el nombre antes de teclear. Al encenderlo, <b>todos vuelven a capturar su PIN</b> y a partir de ahí necesita 6 dígitos y no se puede repetir entre personas.</>}>
+            <Text fontWeight="700">Desbloquear solo con el PIN</Text>
+          </LabelWithInfo>
           {/* Sin confirm() del navegador: lo pinta el sistema operativo con botones fuera del
               control del producto, igual que un <select> nativo. La página ya tiene diálogos
               propios (el de ayuda, abajo). */}
-          <Switch
+          <Interruptor
             checked={data?.pinOnlyUnlock ?? false}
             disabled={setIdentidad.isPending}
             onCheckedChange={(e) => {
