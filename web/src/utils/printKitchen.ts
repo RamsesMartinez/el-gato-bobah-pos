@@ -92,10 +92,9 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
   .prod { font-size: 20px; font-weight: 700; }
   .mod { font-size: 16px; padding-left: 14px; }
   .nota { font-size: 16px; font-weight: 700; padding-left: 14px; text-transform: uppercase; }
-  /* La alergia es lo que no puede pasar por alto, y NO depende de que se impriman fondos: Chrome los
-     apaga por omisión y un driver térmico puede ignorar print-color-adjust; un texto blanco sobre
-     negro saldría en blanco. Texto negro, grueso y con borde se lee en cualquier impresora. */
-  .alergia { font-size: 16px; font-weight: 900; border: 3px solid #000; padding: 2px 6px; margin-top: 3px; }
+  /* La alergia sale como un renglón más bajo su platillo, sin resaltar (dueño, 2026-12-11): también
+     se imprime en papel térmico. El énfasis vive en la pantalla. */
+  .alergia { font-size: 16px; font-weight: 700; padding-left: 14px; text-transform: uppercase; }
   .instrucciones { font-size: 16px; font-weight: 700; border: 2px solid #000; padding: 3px 6px; margin-bottom: 8px; }
   /* Lo primero que se lee del papel: sin esto, cocina no distingue un agregado de un pedido nuevo
      con el mismo nombre y prepara dos veces. */
