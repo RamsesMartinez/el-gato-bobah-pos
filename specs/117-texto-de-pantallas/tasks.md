@@ -48,10 +48,10 @@ Rutas relativas a `web/src/`.
 
 ## Phase 5: Polish
 
-- [ ] T017 Lo que queda fuera del PR, listado en #466 con pantalla, texto y propuesta (FR-005, SC-003), marcando lo que cambia disposición
-- [ ] T018 `bun run lint`, `bun run vitest run`, `bun run build` en verde
+- [X] T017 Lo que queda fuera del PR, listado en #466 con pantalla, texto y propuesta (FR-005, SC-003), marcando lo que cambia disposición
+- [X] T018 `bun run lint`, `bun run vitest run`, `bun run build` en verde
 - [X] T019 `/revision-de-codigo` y lo que encuentre, con su test
-- [ ] T020 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree, datos restaurados; capturas en `web/test-results/` (SC-004)
+- [X] T020 Prueba con usuario nuevo a 1024×600 contra el `make start` del worktree, datos restaurados; capturas en `web/test-results/` (SC-004)
 
 ## Dependencies
 

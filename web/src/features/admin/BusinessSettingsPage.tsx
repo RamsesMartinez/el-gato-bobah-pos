@@ -168,7 +168,7 @@ export function BusinessSettingsPage() {
           {/* Guardar no pide confirmación y cambia cómo entra todo el equipo: con la explicación
               detrás del (i), esto se dice en cuanto el código cambia. */}
           {company && slugValue.trim() && slugValue.trim() !== company.slug && (
-            <Text fontSize="sm" color="fg.warning">Al guardar, todo el equipo entra como usuario@{slugValue.trim()}.</Text>
+            <Text fontSize="sm" color="fg.warning">El equipo entrará como usuario@{slugValue.trim()}.</Text>
           )}
           <Button alignSelf="start" loading={saveCompany.isPending}
             disabled={!nameValue.trim() || slugValue.trim().length < 2}

@@ -234,9 +234,9 @@ test('cambiar el código de la empresa avisa en una línea cómo va a entrar el 
   pinta(<BusinessSettingsPage />);
   const campo = await screen.findByPlaceholderText('tu-negocio');
   await waitFor(() => expect((campo as HTMLInputElement).value).toBe('gatobobah'));
-  expect(screen.queryByText(/todo el equipo entra como/)).toBeNull();
+  expect(screen.queryByText(/El equipo entrará como/)).toBeNull();
   fireEvent.change(campo, { target: { value: 'gato' } });
-  expect(screen.getByText('Al guardar, todo el equipo entra como usuario@gato.')).toBeInTheDocument();
+  expect(screen.getByText('El equipo entrará como usuario@gato.')).toBeInTheDocument();
 });
 
 test('la pista de Caja dice en una línea qué vive en Caja → Administrar', async () => {
