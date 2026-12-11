@@ -60,10 +60,12 @@ type Client struct {
 	// Dos clientes con dos guardias distintos, y es la parte que sostiene la garantía: el de menú
 	// no deja pasar nada que no sea GET, y el de token acepta POST pero solo contra el host de
 	// autenticación. Con uno solo, el POST del token sería la puerta trasera del otro.
-	http  *http.Client
-	auth  *http.Client
-	tok   tokenCache
-	ahora func() time.Time
+	http *http.Client
+	auth *http.Client
+	tok  tokenCache
+	// tokWrite: el de las escrituras de tienda, con su propio scope (ver storeWriteScope).
+	tokWrite tokenCache
+	ahora    func() time.Time
 }
 
 // New arma el cliente para el ambiente pedido. `ambiente` ya viene validado por config: solo

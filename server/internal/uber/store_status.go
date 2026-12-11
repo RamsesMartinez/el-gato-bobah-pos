@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,18 +61,44 @@ func (c *Client) StoreStatus(ctx context.Context, storeID string) (domain.Platfo
 		r.OfflineUntil = &t
 	}
 
-	if body, err := c.storeCall(ctx, http.MethodGet, storeID, "", nil, false); err == nil {
-		var d struct {
-			PrepTimes struct {
-				DefaultValue *float64 `json:"default_value"`
-			} `json:"prep_times"`
-		}
-		if json.Unmarshal(body, &d) == nil && d.PrepTimes.DefaultValue != nil {
-			s := int(*d.PrepTimes.DefaultValue)
-			r.PrepSeconds = &s
-		}
+	// Sin el tiempo de preparación el estado sigue sirviendo, pero el fallo se dice: callado, el
+	// control de preparación desaparecía sin rastro (app-dev, 2026-12-11).
+	if s, err := c.prepSeconds(ctx, storeID); err != nil {
+		slog.WarnContext(ctx, "platform_store_prep_time_unavailable", "error", err)
+	} else {
+		r.PrepSeconds = &s
 	}
 	return r, nil
+}
+
+// storeDetails es lo que se lee de Get Store Details. Medido en el sandbox (2026-12-11): el detalle
+// viene dentro de `store`; el ejemplo de la referencia lo pone plano. Se aceptan las dos formas.
+type storeDetails struct {
+	PrepTimes struct {
+		DefaultValue *float64 `json:"default_value"`
+	} `json:"prep_times"`
+}
+
+func (c *Client) prepSeconds(ctx context.Context, storeID string) (int, error) {
+	body, err := c.storeCall(ctx, http.MethodGet, storeID, "", nil, false)
+	if err != nil {
+		return 0, err
+	}
+	var d struct {
+		Store *storeDetails `json:"store"`
+		storeDetails
+	}
+	if err := json.Unmarshal(body, &d); err != nil {
+		return 0, fmt.Errorf("%w: el detalle de la tienda no es JSON", ErrRespuesta)
+	}
+	v := d.PrepTimes.DefaultValue
+	if d.Store != nil && d.Store.PrepTimes.DefaultValue != nil {
+		v = d.Store.PrepTimes.DefaultValue
+	}
+	if v == nil {
+		return 0, fmt.Errorf("%w: el detalle de la tienda no trae prep_times.default_value", ErrRespuesta)
+	}
+	return int(*v), nil
 }
 
 // SetStoreStatus pausa la tienda hasta `until` o, con nil, la reabre (Set Store Status). Uber pide
@@ -110,7 +137,11 @@ func (c *Client) SetPrepTime(ctx context.Context, storeID string, seconds int) e
 // Un 401/403 al escribir es casi siempre un permiso que la app no tiene (la referencia y la guía
 // de autenticación de Uber no coinciden en cuál pide cambiar el estado); al leer, es el acceso.
 func (c *Client) storeCall(ctx context.Context, method, storeID, suffix string, payload any, write bool) ([]byte, error) {
-	tok, err := c.token(ctx)
+	tokenOf := c.token
+	if write {
+		tokenOf = c.storeWriteToken
+	}
+	tok, err := tokenOf(ctx)
 	if err != nil {
 		return nil, err
 	}
