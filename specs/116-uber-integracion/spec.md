@@ -173,15 +173,24 @@ inactiva y la bitácora; intentar con un pedido por aceptar y ver el rechazo.
   nuevo (aceptado: es raro y no pierde datos).
 - **La cuenta de Uber no tiene tiendas**: «Esa cuenta de Uber no tiene tiendas», con opción de
   intentar con otra cuenta.
+- **La tienda elegida ya está conectada y activa en otro negocio de este sistema**: una sola app de
+  Uber sirve a todos los negocios, y con la misma tienda en dos los avisos de Uber se vuelven
+  ambiguos y dejan de entrar en los dos. Se rechaza: «Esa tienda ya está conectada en otro negocio».
+- **Doble toque en «Conectar»**: la segunda vez no crea otra tienda ni falla con error genérico.
 - **Ráfaga de regresos falsos** (alguien barriendo la dirección de regreso): limitado por usuario y
   por IP.
 - **Cambiar la configuración con una lectura vieja**: el cambio se hace sobre lo que Uber tiene en
   ese momento (se lee justo antes de cambiar), no sobre lo que estaba en pantalla.
 - **Uber manda un bloque de avisos con claves que el POS no conoce**: se conservan tal cual al
   cambiar.
-- **Desconectar con un pedido por aceptar que llega justo después de revisar**: Uber ya no lo
-  mandará (la tienda se desconecta); si entra antes, se ve en el tablero y se resuelve en la tableta
-  de Uber.
+- **Desconectar con un pedido por aceptar que llega justo al mismo tiempo**: la tienda se apaga en el
+  POS ANTES de contar los pedidos por aceptar y de avisarle a Uber; a partir de ahí el POS ya no
+  recibe pedidos de esa tienda. Si en ese conteo aparece uno, no se desconecta y la tienda vuelve a
+  quedar activa. Si Uber no confirma la desconexión, la tienda vuelve a quedar activa.
+- **Una tienda de Uber activa no se «Quita» del POS**: quitarla sin desconectarla dejaría a Uber
+  mandando pedidos a nadie. Primero se desconecta; una tienda desconectada sí se puede quitar.
+- **Reconectar una tienda desconectada**: conserva su sucursal, su emparejamiento y sus precios por
+  tienda; su nombre se actualiza con el de Uber.
 
 ## Requirements *(mandatory)*
 
@@ -227,6 +236,10 @@ inactiva y la bitácora; intentar con un pedido por aceptar y ver el rechazo.
   probarse sin hablar con Uber.
 - **FR-018**: La captura del acceso a la app, el alta de una tienda desde la lista de la app y DiDi
   MUST seguir funcionando igual.
+- **FR-019**: El sistema MUST rechazar conectar una tienda que ya está activa en otro negocio de
+  este sistema.
+- **FR-020**: Una tienda de Uber activa MUST NOT poder quitarse del POS sin desconectarla antes; una
+  desconectada sí.
 
 ### Key Entities
 
@@ -257,9 +270,7 @@ inactiva y la bitácora; intentar con un pedido por aceptar y ver el rechazo.
 ## Assumptions
 
 - Una sola app de Uber por ambiente sirve a todas las empresas del sistema (como hoy); por eso la
-  dirección de regreso es una por ambiente. Que la misma tienda se conecte en dos empresas no se
-  impide aquí: exige la sesión de Uber de la persona dueña, así que no es un ataque sino un error de
-  configuración, y la resolución de avisos por firma ya existe para ese caso.
+  dirección de regreso es una por ambiente.
 - La dirección de regreso es una pantalla del POS (el navegador ya tiene la sesión); la registra el
   dueño en el portal de Uber, exacta, una vez por app (prueba y producción).
 - Uber acepta PKCE en su inicio de sesión; si no, lo ignora. Se verifica en la tienda de prueba.

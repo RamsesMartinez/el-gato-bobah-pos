@@ -60,8 +60,8 @@ API Suite*). No se habló con Uber.
 
 ```json
 {
-  "integrator_store_id": "egb-<company_id>-<branch_id>",
-  "integrator_brand_id": "<slug de la empresa>",
+  "integrator_store_id": "egb-<connection_id>",
+  "integrator_brand_id": "egb-c<company_id>",
   "is_order_manager": true,
   "require_manual_acceptance": false,
   "webhooks_config": {
@@ -71,8 +71,9 @@ API Suite*). No se habló con Uber.
 }
 ```
 
-- **Decision**: `integrator_store_id` = `egb-<company_id>-<branch_id>`, `integrator_brand_id` = slug de
-  la empresa. Sin `store_configuration_data` (Uber pide no meter datos personales; no hay nada que
+- **Decision**: `integrator_store_id` = `egb-<id de la conexión>` (único en todo el sistema; la
+  conexión se crea en la misma transacción, antes de llamar a Uber), `integrator_brand_id` =
+  `egb-c<company_id>`. Sin `store_configuration_data` (Uber pide no meter datos personales; no hay nada que
   guardar). Sin `integration_enabled` (en el alta está obsoleto): los pedidos se encienden con el
   interruptor.
 - **Rationale**: es la configuración con la que el POS ya opera la tienda de prueba (114 y 111). Los

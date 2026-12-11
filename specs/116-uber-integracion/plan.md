@@ -22,7 +22,7 @@ Plataformas › Conexión de Uber Eats:
 - **Desconectar** (*Remove*): `DELETE …/pos_data` con el token de la app; se niega con pedidos por
   aceptar; la conexión del POS queda `is_active = false`.
 
-Sin migración (la 0149 queda libre): la conexión, su sucursal y `is_active` ya existen; tres
+Sin migración (la 0149 queda libre): la conexión, su sucursal y `is_active` ya existen; cuatro
 consultas sqlc nuevas. Tres acciones de bitácora nuevas. Sin permiso nuevo.
 
 ## Technical Context
@@ -54,8 +54,8 @@ el token de la persona no se guarda ni se registra.
 
 | Principio | Cómo se cumple |
 | --- | --- |
-| I. Capas | `uber`: OAuth y `pos_data` (HTTP, sin negocio). Adaptador `uberClient` en `cmd/api` traduce errores a sentinels de `domain`. `app.UberConnectService` (inicio, regreso, activar; memoria con TTL) y `app.PlatformIntegrationService` (leer, cambiar, desconectar; bitácora en tx). `domain`: PKCE, `state`, reglas de la configuración visible y de confirmar desconexión. `httpapi`: handlers finos. |
-| II. Errores | Sentinels nuevos en `domain` (`ErrConnectAttemptInvalid`, `ErrPlatformStoreHasPendingOrders`, `ErrPlatformStoreNotConnected`, `ErrUberAuthorizationDenied`); mapeo solo en `httpapi.Error`; ctx propagado; timeouts por llamada. |
+| I. Capas | `uber`: OAuth y `pos_data` (HTTP, sin negocio). Adaptador `uberClient` en `cmd/api` traduce errores a sentinels de `domain`. `app.UberIntegrationService` (inicio, regreso y activar con memoria de 10 min; leer, cambiar y desconectar con bitácora). `domain`: PKCE, `state`, reglas de la configuración visible y de confirmar desconexión. `httpapi`: handlers finos. |
+| II. Errores | Sentinels nuevos en `domain` (`ErrConnectAttemptInvalid`, `ErrPlatformAuthorizationDenied`, `ErrPlatformStoreHasPendingOrders`, `ErrPlatformStoreNotConnected`, `ErrPlatformStoreTaken`, `ErrPlatformStoreStillConnected`); mapeo solo en `httpapi.Error`; ctx propagado; timeouts por llamada. |
 | III. Dinero | No toca dinero. |
 | IV. TDD | Tests primero: `domain` (PKCE contra el vector del RFC 7636, `state` de 32 bytes, vista de la configuración, nombre de confirmación), `uber` con `httptest` (URL de autorización exacta, canje con `code_verifier` y `redirect_uri`, paginación de tiendas, cuerpo de activar, PATCH que conserva claves desconocidas, DELETE, mapeo de 401/403/404/5xx), lista blanca (positivos y negativos por método), servicio (state ajeno, vencido, repetido, error de Uber), integración (permisos, RLS 3 casos, bitácora, desconectar con pedido por aceptar, reactivar). |
 | IV. Migración tolerante | No hay migración. La API anterior ignora las acciones de bitácora nuevas; una conexión inactiva ya la ignoran el aviso y el estado de tienda. |
@@ -69,22 +69,56 @@ Sin violaciones: Complexity Tracking vacío.
 
 ## Pantallas y maquetas
 
-Dos piezas de interfaz, las dos dentro del módulo Plataformas:
+Dos piezas de interfaz, las dos dentro del módulo Plataformas (opciones elegidas por el dueño el
+2026-12-11):
 
-1. **Conexión de Uber Eats** (`/plataformas/conexion`, pestaña Uber): botón «Conectar con Uber Eats»
-   (solo con `platforms.credentials` y el acceso a la app capturado) y, por cada tienda de «Tus
-   tiendas», la **configuración de la integración**: recibe pedidos sí/no, avisos de entrega, avisos
-   si la tienda acepta primero en la tableta de Uber o si el POS no maneja los pedidos; interruptores
-   con permiso; «Desconectar de Uber Eats» apartado y con confirmación que pide escribir el nombre.
-   El alta por lista de la app («Conectar otra tienda») sigue, como segunda opción.
-2. **Regreso de Uber** (`/plataformas/uber/regreso`): «Conectando con Uber Eats…» → lista de tiendas
-   de la cuenta (nombre, dirección, «Ya conectada») → confirmar → «Listo» con ir a emparejar el menú.
-   Errores: permiso negado, inicio vencido o ya usado, cuenta sin tiendas, Uber no confirmó.
+1. **Conexión de Uber Eats** (`/plataformas/conexion`, pestaña Uber) — opción **B**, renglón de
+   siempre + hoja:
+   - Bajo «Tus tiendas», el renglón de cada tienda de Uber **activa** lleva **«En Uber Eats»** (44 px,
+     `variant="outline"`) y «Emparejar», **sin «Quitar»** (revisión de arquitectura: dos destructivas
+     de nombre parecido, y quitar sin desconectar deja a Uber mandando pedidos a nadie). Una tienda
+     de Uber **desconectada** lleva insignia «Desconectada», «Emparejar» y «Quitar». DiDi y Rappi
+     no cambian. El grupo de botones lleva `flexWrap="wrap"` y «Quitar» conserva su `ml`.
+   - Tocarlo abre una **hoja inferior** («{tienda} en Uber Eats», «Consultado a Uber a las 14:52»):
+     dos renglones con `Interruptor` —«Recibir pedidos en el POS» («Apagado, los pedidos llegan solo
+     a la tableta de Uber») y «Avisos de entrega»— y, si aplica, avisos en texto: «La tienda tiene
+     que aceptar primero en la tableta de Uber» / «Los pedidos de esta tienda los recibe otro sistema,
+     no este POS». Sin `platforms.credentials`, los interruptores van deshabilitados con la línea «Solo
+     quien administra las conexiones puede cambiar esto». El interruptor refleja lo que respondió el
+     servidor: mientras hay una petición en vuelo los dos se deshabilitan; si falla, vuelven y sale
+     el error. `DrawerBody` con `flex="1" minH={0} overflowY="auto"`. Pie: «Desconectar de
+     Uber Eats» (ghost rojo, a la izquierda, apartado) y «Listo». Error de Uber: mensaje y
+     «Reintentar» arriba, bajo el título. `maxH` en dvh.
+   - Apagar «Recibir pedidos» pide `ConfirmSheet` destructiva; encender, no. Los avisos de entrega
+     cambian sin confirmar.
+   - «Desconectar» abre `ConfirmSheet` destructiva, **apilada** sobre la hoja de configuración
+     (montada cerrada y abierta después, para no topar con el defecto de Chakra 3.37 de `AGENTS.md`
+     §3; con su test). Descripción de una frase («Los pedidos de Uber dejan de entrar al POS. El menú
+     emparejado se conserva.»), el nombre esperado en negritas encima de un `Input` de 44 px sin
+     `autoFocus`; la comparación ignora mayúsculas y espacios sobrantes; el texto se vacía al
+     cancelar.
+   - Debajo de la lista: **«Conectar una tienda desde Uber Eats»** (sólido, solo con
+     `platforms.credentials` y el acceso a la app) y el «Conectar otra tienda» de hoy al lado.
+   - Una tienda inactiva (desconectada) se ve con su insignia «Desconectada» y sin «En Uber Eats».
+2. **Regreso de Uber** (`/plataformas/uber/regreso`) — opción **B**, botón por tienda + hoja de
+   confirmación:
+   - Mientras canjea: «Conectando con Uber Eats…».
+   - Lista de tiendas de la cuenta: nombre y dirección; cada una con **«Conectar»** (44 px,
+     `variant="outline"` sin paleta roja: el rojo es destructivo en el sistema) o la insignia verde «Ya
+     conectada». La lista vive en `Page fill` con scroll propio (`flex="1" minH={0}
+     overflowY="auto"`) y «Cancelar» queda fijo afuera.
+   - «Conectar» abre `ConfirmSheet`: «¿Conectar {tienda} a este POS?» + «Se liga a la sucursal
+     {sucursal}» (la de la conexión que ya existía si se reconecta; si no, la del negocio). Los pedidos de Uber de esa tienda empiezan a llegar cuando enciendas «Recibir pedidos
+     en el POS».»
+   - Listo: tarjeta «{tienda} quedó conectada» + «Emparejar el menú» y «Volver a Conexión».
+   - Errores (permiso negado, inicio vencido o ya usado, cuenta sin tiendas, tienda conectada en otro
+     negocio, «Uber no respondió. Intenta de nuevo»): texto para quien opera y «Volver a intentar»
+     (inicia de nuevo).
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Conexión de Uber Eats (conectar + configuración por tienda) | [maquetas](https://claude.ai/artifact/4EhRU31d5J9qpeVXBgratN) | pendiente | pendiente |
-| Regreso de Uber (elegir la tienda) | [maquetas](https://claude.ai/artifact/XzVU2yhS119CnM6FWXjAQr) | pendiente | pendiente |
+| Conexión de Uber Eats (conectar + configuración por tienda) | [maquetas](https://claude.ai/artifact/4EhRU31d5J9qpeVXBgratN) | B | «Tus tiendas» se queda compacta; la configuración se cambia rara vez y vive en una hoja, como el control de tienda de la 115 |
+| Regreso de Uber (elegir la tienda) | [maquetas](https://claude.ai/artifact/XzVU2yhS119CnM6FWXjAQr) | B | Cada tienda trae su «Conectar» a la vista y la confirmación dice a qué sucursal se liga |
 
 ## Project Structure
 
@@ -106,8 +140,9 @@ specs/116-uber-integracion/
 
 ```text
 server/
-├── queries/menus_plataforma.sql                 # FindPlatformConnectionByStore, SetPlatformConnectionActive,
-│                                                #  CountPendingIncomingOrdersOfConnection
+├── queries/menus_plataforma.sql                 # UpsertPlatformConnection, SetPlatformConnectionActive,
+│                                                #  CountPendingIncomingOrdersOfConnection,
+│                                                #  StoreActiveInOtherCompany, CurrentBranchName
 ├── internal/domain/
 │   ├── platform_integration.go (+_test)         # PKCE, state, vista de configuración, confirmación
 │   └── audit.go                                 # 3 acciones
@@ -118,8 +153,8 @@ server/
 │   ├── solo_lectura.go (+_test)                 # pos_data: POST/PATCH/DELETE exactos
 │   └── sin_escrituras_test.go                   # métodos nuevos que escriben
 ├── internal/app/
-│   ├── uber_connect.go (+_test)                 # inicio, regreso, activar (memoria + simulación)
-│   └── platform_integration.go (+_test)         # leer, cambiar, desconectar (bitácora en tx)
+│   └── uber_integration.go (+_test)             # inicio, regreso, activar, leer, cambiar,
+│                                                #  desconectar (memoria, simulación, bitácora)
 ├── internal/httpapi/
 │   ├── handlers_platform_integration.go
 │   └── router.go, respond.go, handlers.go       # rutas, permisos, límites, errores
@@ -137,6 +172,19 @@ docs/mecanica/plataformas.md                     # sección «Conectar la tienda
 
 **Structure Decision**: web-service + SPA existentes; lo nuevo cuelga de `internal/uber` y del
 módulo Plataformas, igual que la 115.
+
+## Revisión de arquitectura (2026-12-11) y lo que cambió
+
+| Hallazgo | Decisión |
+|---|---|
+| Desconectar contando y luego apagando deja un pedido por aceptar huérfano | Orden: tx { `SetPlatformConnectionActive(false)`; contar pendientes; si > 0, rollback y 409 }; commit; `DELETE pos_data`. Si Uber falla (no 404), se reactiva (compensación) y no queda bitácora; si confirma (o 404), bitácora `disconnected`. Ventana residual: un aviso que ya resolvió la tienda antes del commit. Los pedidos aceptados con «listo» pendiente fallan y se rinden como cualquier aviso. |
+| La misma tienda activa en dos empresas vuelve ambiguos sus avisos | Antes de dar de alta o reactivar se consulta `candidatas_del_aviso` (sin RLS, ya con `select` para `gatobobah_app`): activa en otra empresa → 409 `PLATFORM_STORE_TAKEN`. Test con dos empresas. |
+| Alta concurrente revienta la llave única | Una sola sentencia: `insert … on conflict on constraint platform_connections_tienda do update set is_active = true, label = excluded.label returning id, branch_id, (xmax <> 0) as reactivated`. |
+| Reactivar conserva sucursal, parejas y precios | Se dice: la confirmación muestra la sucursal de la conexión existente; el nombre se actualiza; parejas y precios por tienda se conservan (data-model). |
+| `is_active` no lo respeta toda consulta | Aceptado: la lista de «Tus tiendas» muestra las inactivas con su insignia; el aviso y el estado de tienda ya las ignoran; leer el menú o emparejar una inactiva no escribe en Uber. |
+| Quitar vs Desconectar | Una tienda de Uber activa no se quita (servidor: 409 `PLATFORM_STORE_STILL_CONNECTED`; pantalla: sin botón). |
+| Interruptores, teclado, hojas apiladas, textos, lista con scroll | En «Pantallas y maquetas» arriba. |
+| Principio VIII | No se cierra ninguna puerta. «Cuándo y quién desconectó» vive solo en la bitácora; una columna `deactivated_at` se agrega después al mismo costo. |
 
 ## URLs para el portal de Uber
 
