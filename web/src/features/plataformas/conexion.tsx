@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { credentialsKey, signingKeyKey, useCredentials, useSigningKey } from './accesoDePlataforma';
 import { Box, Button, HStack, IconButton, Input, Text, VStack } from '@chakra-ui/react';
-import { LuCircleHelp, LuExternalLink, LuKeyRound, LuLink2, LuPlug, LuPlus, LuRefreshCw } from 'react-icons/lu';
+import { LuCircleHelp, LuExternalLink, LuInfo, LuLink2, LuPlus, LuRefreshCw } from 'react-icons/lu';
 import { Picker } from '../../components/Picker';
 import { LabelWithInfo } from '../../components/LabelWithInfo';
 import {
@@ -8,15 +10,11 @@ import {
   createAuthorizationLink,
   isDiDi,
   getAuthorizationState,
-  getCredentialsState,
-  estadoDeLlave,
   saveCredentials,
   guardarLlave,
   retirarLlaveAnterior,
   tiendasDisponibles,
-  type CredentialsState,
   type AuthorizationState,
-  type EstadoDeLlave,
   type TiendaDePlataforma,
 } from '../../api/plataformas';
 import { DialogRoot, DialogBackdrop, DialogContent, DialogBody, DialogHeader, DialogTitle, DialogFooter } from '../../components/ui/dialog';
@@ -199,7 +197,8 @@ export function Alta({ platformId, platformName, label: brandLabel, onListo }: {
 export function PlatformConnection({ platformId, platformName: rawName, label, onSaved }: { platformId: number; platformName: string; label?: string; onSaved?: () => void }) {
   // Lo visible con el nombre de la marca; DiDi se reconoce por el nombre guardado.
   const platformName = label ?? rawName;
-  const [estado, setEstado] = useState<CredentialsState | null>(null);
+  const qc = useQueryClient();
+  const estado = useCredentials(platformId);
   const [editando, setEditando] = useState(false);
   const [clientId, setClientId] = useState('');
   const [secreto, setSecreto] = useState('');
@@ -208,11 +207,6 @@ export function PlatformConnection({ platformId, platformName: rawName, label, o
   const [ayuda, setAyuda] = useState(false);
   // El servidor solo deja escribir a quien tiene el acceso a las apps; el botón no se le ofrece a quien lo vería fallar.
   const canEdit = can('platforms.credentials', useSessionStore((s) => s.user));
-
-  const cargar = useCallback(() => {
-    getCredentialsState(platformId).then(setEstado).catch(() => setEstado(null));
-  }, [platformId]);
-  useEffect(cargar, [cargar]);
 
   // Cada plataforma nombra sus credenciales a su manera; se muestran como las escribe su portal.
   const didi = isDiDi(rawName);
@@ -250,7 +244,7 @@ export function PlatformConnection({ platformId, platformName: rawName, label, o
     try {
       await saveCredentials(platformId, { clientId, clientSecret: secreto });
       cerrar();
-      cargar();
+      await qc.invalidateQueries({ queryKey: credentialsKey(platformId) });
       // Las tiendas dependen de la conexión: la de DiDi esconde sus pasos mientras falte.
       onSaved?.();
     } catch (e) {
@@ -265,32 +259,24 @@ export function PlatformConnection({ platformId, platformName: rawName, label, o
 
   const missing = !estado.configured || estado.needsRecapture;
   const summary = !estado.configured
-    ? 'Falta conectar'
+    ? 'Faltan'
     : estado.needsRecapture
-      ? 'Las credenciales guardadas no sirven en este sistema · vuelve a capturarlas'
-      : `Conectada · ${idLabel} termina en ${(estado.clientId ?? '').slice(-4)}`;
-  const action = !estado.configured ? `Conectar con ${platformName}` : estado.needsRecapture ? 'Volver a capturar' : 'Cambiar credenciales';
+      ? 'No sirven aquí · vuelve a capturarlas'
+      : `Guardadas · ${idLabel} termina en ${(estado.clientId ?? '').slice(-4)}`;
 
   return (
-    <Box borderBottomWidth="1px" py={3}>
-      <HStack justify="space-between" wrap="wrap" gap={2}>
-        <HStack gap={1}>
-          <Text fontWeight="semibold">{platformName}</Text>
-          <Text color={missing ? 'fg.warning' : 'fg.muted'}>· {summary}</Text>
-          <IconButton aria-label={`Dónde encontrar las credenciales de ${platformName}`} size="sm" minH="44px" minW="44px" variant="ghost"
-            onClick={() => setAyuda(true)}>
-            <LuCircleHelp />
-          </IconButton>
-        </HStack>
-        {!editando && canEdit && (
-          <Button minH="44px" variant={missing ? 'solid' : 'outline'} onClick={() => setEditando(true)}>
-            <LuPlug /> {action}
+    <AccessRow name="Credenciales de la app" state={summary} missing={missing}
+      help={`Dónde encontrar las credenciales de ${platformName}`} onHelp={() => setAyuda(true)}
+      action={!editando && canEdit && (
+        !estado.configured ? (
+          <Button minH="44px" onClick={() => setEditando(true)}>Conectar con {platformName}</Button>
+        ) : (
+          <Button minH="44px" variant={missing ? 'solid' : 'outline'} aria-label={missing ? undefined : 'Cambiar credenciales de la app'}
+            onClick={() => setEditando(true)}>
+            {missing ? 'Volver a capturar' : 'Cambiar'}
           </Button>
-        )}
-        {missing && !canEdit && (
-          <Text fontSize="sm" color="fg.muted">Pídele a quien tenga el acceso a las apps que lo conecte.</Text>
-        )}
-      </HStack>
+        )
+      )}>
 
       {editando && (
         <VStack align="stretch" gap={2} mt={2}>
@@ -357,6 +343,39 @@ export function PlatformConnection({ platformId, platformName: rawName, label, o
           </DialogFooter>
         </DialogContent>
       </DialogRoot>
+    </AccessRow>
+  );
+}
+
+/**
+ * AccessRow es un renglón del panel «Acceso a …» (spec 119, maqueta A): el nombre del dato, su
+ * estado, el (i) que abre dónde se consigue, y su control. Lo que el renglón despliega al cambiarlo
+ * (el formulario, la rotación) va como hijos, debajo.
+ */
+export function AccessRow({ name, state, missing, help, onHelp, action, children }: {
+  name: string;
+  state: string;
+  missing: boolean;
+  help?: string;
+  onHelp?: () => void;
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Box borderTopWidth="1px" _first={{ borderTopWidth: 0 }} py={1}>
+      <HStack justify="space-between" minH="56px" wrap="wrap" gap={2}>
+        <HStack gap={1} minW={0} wrap="wrap">
+          <Text>{name}</Text>
+          <Text color={missing ? 'fg.warning' : 'fg.muted'}>· {state}</Text>
+          {help && (
+            <IconButton aria-label={help} size="sm" minH="44px" minW="44px" variant="ghost" colorPalette="gray" onClick={onHelp}>
+              <LuInfo />
+            </IconButton>
+          )}
+        </HStack>
+        {action}
+      </HStack>
+      {children}
     </Box>
   );
 }
@@ -393,7 +412,8 @@ function rejectionMessage(e: unknown, platform: string, appHint: string, idLabel
  * tableta se filtra por una foto.
  */
 export function LlaveDePedidos({ platformId, platformName, rotationOnly = false }: { platformId: number; platformName: string; rotationOnly?: boolean }) {
-  const [estado, setEstado] = useState<EstadoDeLlave | null>(null);
+  const qc = useQueryClient();
+  const estado = useSigningKey(platformId);
   const [editando, setEditando] = useState(false);
   const [llave, setLlave] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -402,10 +422,7 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
   // Cambiarla y retirar la anterior es solo del administrador; el servidor responde 403 al resto.
   const canEdit = can('platforms.credentials', useSessionStore((s) => s.user));
 
-  const cargar = useCallback(() => {
-    estadoDeLlave(platformId).then(setEstado).catch(() => setEstado(null));
-  }, [platformId]);
-  useEffect(cargar, [cargar]);
+  const cargar = () => qc.invalidateQueries({ queryKey: signingKeyKey(platformId) });
 
   const cerrar = () => {
     setLlave('');
@@ -419,7 +436,7 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
     try {
       await guardarLlave(platformId, llave);
       cerrar();
-      cargar();
+      await cargar();
     } catch {
       setError('No se pudo guardar. Vuelve a copiar la llave completa del tablero de la app.');
     } finally {
@@ -429,10 +446,10 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
 
   const retirar = async () => {
     await retirarLlaveAnterior(platformId).catch(() => undefined);
-    cargar();
+    await cargar();
   };
 
-  if (estado === null) return null;
+  if (!estado) return null;
   // En DiDi la llave ES el secreto de la app y se guarda con él: esta fila solo aparece a media
   // rotación, para retirar el secreto anterior.
   if (rotationOnly && !estado.rotating) return null;
@@ -450,39 +467,21 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
     />
   );
 
+  const missing = !estado.configured || estado.needsRecapture;
   return (
-    <Box borderBottomWidth="1px" py={3}>
-      <HStack justify="space-between" wrap="wrap" gap={2}>
-        <HStack gap={1}>
-          <Text fontWeight="semibold">{rotationOnly ? `App Secret anterior de ${platformName}` : `Pedidos de ${platformName}`}</Text>
-          <Text color={estado.configured && !estado.needsRecapture ? 'fg.muted' : 'fg.warning'}>
-            ·{' '}
-            {rotationOnly
-              ? 'sigue activo'
-              : !estado.configured
-                ? 'Falta la llave para recibir pedidos'
-                : estado.needsRecapture
-                  ? 'Hay que volver a poner la llave'
-                  : 'Recibe pedidos'}
-          </Text>
-          {!rotationOnly && (
-            <IconButton aria-label="Dónde encontrar la llave" size="sm" minH="44px" minW="44px" variant="ghost"
-              onClick={() => setAyuda(true)}>
-              <LuCircleHelp />
-            </IconButton>
-          )}
-        </HStack>
-        {!editando && canEdit && !rotationOnly && (
-          <Button minH="44px" variant="outline" onClick={() => setEditando(true)}>
-            <LuKeyRound /> {estado.configured ? 'Cambiar la llave' : 'Poner la llave'}
-          </Button>
-        )}
-      </HStack>
-
-      {!canEdit && !rotationOnly && (!estado.configured || estado.needsRecapture) && (
-        <Text fontSize="sm" color="fg.muted" mt={1}>Pídele a quien tenga el acceso a las apps que la ponga.</Text>
-      )}
-
+    <AccessRow
+      name={rotationOnly ? 'App Secret anterior' : 'Llave de pedidos'}
+      state={rotationOnly ? 'sigue activo' : !estado.configured ? 'Falta' : estado.needsRecapture ? 'Hay que volver a ponerla' : 'Guardada'}
+      missing={!rotationOnly && !!missing}
+      help={rotationOnly ? undefined : 'Dónde encontrar la llave'}
+      onHelp={() => setAyuda(true)}
+      action={!editando && canEdit && !rotationOnly && (
+        <Button minH="44px" variant={missing ? 'solid' : 'outline'}
+          aria-label={estado.configured ? 'Cambiar la llave de pedidos' : 'Poner la llave de pedidos'}
+          onClick={() => setEditando(true)}>
+          {estado.configured ? 'Cambiar' : 'Poner'}
+        </Button>
+      )}>
       {estado.rotating && !editando && canEdit && (
         <HStack justify="space-between" wrap="wrap" gap={2} mt={2}>
           <Text fontSize="sm" color="fg.muted">
@@ -535,7 +534,7 @@ export function LlaveDePedidos({ platformId, platformName, rotationOnly = false 
           </DialogFooter>
         </DialogContent>
       </DialogRoot>
-    </Box>
+    </AccessRow>
   );
 }
 
@@ -611,7 +610,7 @@ export function DiDiAuthorization({ connectionId, conectada, onMatch }: { connec
           Ligada{estado.expiresAt ? ` · el acceso vence el ${formatExpiryDay(estado.expiresAt)}` : ''}
         </Text>
         <Button minH="44px" variant="outline" onClick={onMatch}>
-          <LuLink2 /> Emparejar
+          <LuLink2 /> Emparejar platillos
         </Button>
       </HStack>
     );

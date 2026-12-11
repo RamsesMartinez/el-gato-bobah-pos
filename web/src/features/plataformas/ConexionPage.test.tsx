@@ -28,6 +28,9 @@ const montar = (url = '/plataformas/conexion?p=6') =>
     </QueryClientProvider>,
   );
 
+// El alta va plegada detrás de la única entrada «Agregar tienda» (spec 119).
+const abrirAlta = async () => userEvent.click(await screen.findByRole('button', { name: 'Agregar tienda' }));
+
 beforeEach(() => {
   vi.mocked(api.listarConexiones).mockResolvedValue([]);
   vi.mocked(api.diferencias).mockRejectedValue(new Error('sin lectura'));
@@ -70,6 +73,7 @@ describe('ConexionPage', () => {
     expect(within(pestanas).queryByRole('button', { name: /Propio/ })).not.toBeInTheDocument();
     // El alta ya no pregunta la plataforma: es la de la pestaña.
     expect(screen.queryByRole('button', { name: /De qué plataforma/ })).not.toBeInTheDocument();
+    await abrirAlta();
     await vi.waitFor(() => expect(api.tiendasDisponibles).toHaveBeenCalledWith(6));
   });
 
@@ -107,14 +111,17 @@ describe('ConexionPage', () => {
     montar('/plataformas/conexion?p=5');
     expect(await screen.findByText('DiDi Food todavía no se puede conectar desde aquí. Pídeselo a quien te instaló el sistema.')).toBeInTheDocument();
     expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Conectar otra tienda/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agregar tienda' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Primero conecta/)).not.toBeInTheDocument();
+    // Ni un panel de acceso vacío.
+    expect(screen.queryByText(/Acceso a/)).not.toBeInTheDocument();
   });
 
   it('Rappi se lleva a mano y manda a Menú y precios', async () => {
     montar('/plataformas/conexion?p=7');
     expect(await screen.findByText('Rappi se lleva a mano')).toBeInTheDocument();
     expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Acceso a/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Menú y precios/ }));
     expect(api.tiendasDisponibles).not.toHaveBeenCalled();
   });
@@ -168,6 +175,7 @@ describe('ConexionPage', () => {
   // el alta volvió a ser un campo de texto.
   it('ofrece las tiendas por nombre y ciudad, no un campo para escribir el id', async () => {
     montar();
+    await abrirAlta();
     await userEvent.click(await screen.findByRole('button', { name: /Elige tu tienda/ }));
     expect(await screen.findByText('El Gato Bobah — Monterrey')).toBeInTheDocument();
     expect(api.tiendasDisponibles).toHaveBeenCalledWith(6);
@@ -176,6 +184,7 @@ describe('ConexionPage', () => {
   // Marcada y NO escondida: quien la busca y no la encuentra cree que se equivocó de tienda.
   it('una tienda ya conectada se marca y no deja volver a conectarla', async () => {
     montar();
+    await abrirAlta();
     await userEvent.click(await screen.findByRole('button', { name: /Elige tu tienda/ }));
     await userEvent.click(await screen.findByText('El Gato Bobah Sur — Monterrey'));
     expect(await screen.findByText(/ya está conectada/)).toBeInTheDocument();
@@ -200,9 +209,11 @@ describe('ConexionPage', () => {
           ]),
     );
     montar();
+    await abrirAlta();
     await vi.waitFor(() => expect(api.tiendasDisponibles).toHaveBeenCalledWith(6));
     // DiDi no tiene lista (su tienda se autoriza con enlace): la otra app con lista es Rappi.
     await userEvent.click(screen.getByRole('button', { name: /Rappi/ }));
+    await abrirAlta();
     await screen.findByRole('button', { name: /Elige tu tienda/ });
     responderUber([
       { externalStoreId: 'uber-1', name: 'Bobah en Uber', city: 'Monterrey', posConnected: false, alreadyAdded: false },
@@ -217,6 +228,7 @@ describe('ConexionPage', () => {
   it('si no se pueden traer las tiendas, deja escribir el id a mano', async () => {
     vi.mocked(api.tiendasDisponibles).mockRejectedValue(new Error('sin credenciales'));
     montar();
+    await abrirAlta();
     expect(await screen.findByText(/No se pudo traer la lista/)).toBeInTheDocument();
   });
 
@@ -249,7 +261,7 @@ describe('ConexionPage', () => {
     montar();
     await screen.findByText(/Sucursal Centro/);
     expect(screen.queryByText(/Conectar una tienda/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Conectar otra tienda/ }));
+    await abrirAlta();
     expect(await screen.findByText('Conectar una tienda de Uber Eats')).toBeInTheDocument();
   });
 
@@ -265,7 +277,7 @@ describe('ConexionPage', () => {
     montar();
     await screen.findByText('Sucursal Centro');
     expect(screen.queryByTestId('segmented-count-6')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Conectar otra tienda/ }));
+    await abrirAlta();
     await userEvent.click(await screen.findByRole('button', { name: /Elige tu tienda/ }));
     await userEvent.click(await screen.findByText('El Gato Bobah — Monterrey'));
     await userEvent.type(screen.getByPlaceholderText('Sucursal Centro'), 'Sucursal Sur');
@@ -274,7 +286,8 @@ describe('ConexionPage', () => {
     expect(await screen.findByText('Sucursal Sur')).toBeInTheDocument();
     expect(await screen.findByTestId('segmented-count-6')).toHaveTextContent('2');
     // El alta se cierra al terminar.
-    expect(screen.getByRole('button', { name: /Conectar otra tienda/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Agregar tienda' })).toBeInTheDocument();
+    expect(screen.queryByText('Conectar una tienda de Uber Eats')).not.toBeInTheDocument();
   });
 
   // La sucursal de cada tienda y si recibe pedidos, en el renglón.
@@ -306,7 +319,8 @@ describe('ConexionPage', () => {
     it('dice que falta, y se captura pegándola', async () => {
       vi.mocked(api.listarConexiones).mockResolvedValue([uber]);
       montar();
-      expect(await screen.findByText(/Falta la llave para recibir pedidos/)).toBeInTheDocument();
+      expect(await screen.findByText('Llave de pedidos')).toBeInTheDocument();
+      expect(screen.getByText('· Falta')).toBeInTheDocument();
       // Se pide por el id de la plataforma DE ESTA EMPRESA, no por el de la tienda.
       expect(api.estadoDeLlave).toHaveBeenCalledWith(6);
 
@@ -316,7 +330,7 @@ describe('ConexionPage', () => {
       await userEvent.click(screen.getByRole('button', { name: /^Guardar la llave/ }));
 
       expect(api.guardarLlave).toHaveBeenCalledWith(6, LLAVE);
-      expect(await screen.findByText('· Recibe pedidos')).toBeInTheDocument();
+      expect(await screen.findByText('· Guardada')).toBeInTheDocument();
     });
 
     // UNA VEZ GUARDADA NO SE VUELVE A VER. Ni en el campo ni en texto: lo que se puede releer desde
@@ -331,7 +345,7 @@ describe('ConexionPage', () => {
       await userEvent.type(campo, LLAVE);
       vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
       await userEvent.click(screen.getByRole('button', { name: /^Guardar la llave/ }));
-      await screen.findByText('· Recibe pedidos');
+      await screen.findByText('· Guardada');
 
       expect(screen.queryByDisplayValue(LLAVE)).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain(LLAVE);
@@ -362,7 +376,7 @@ describe('ConexionPage', () => {
       await userEvent.type(screen.getByLabelText(/Llave de firma de Uber Eats/), 'corta');
       await userEvent.click(screen.getByRole('button', { name: /^Guardar la llave/ }));
       expect(await screen.findByText(/No se pudo guardar/)).toBeInTheDocument();
-      expect(screen.getByText(/Falta la llave para recibir pedidos/)).toBeInTheDocument();
+      expect(screen.getByText('· Falta')).toBeInTheDocument();
     });
 
     // Cambiar la llave deja la anterior sirviendo; si nadie la retira sirve para siempre. La
@@ -380,7 +394,7 @@ describe('ConexionPage', () => {
     it('dos tiendas de la misma app piden una sola llave', async () => {
       vi.mocked(api.listarConexiones).mockResolvedValue([uber, { ...uber, id: 2, label: 'Sucursal Sur', externalStoreId: 'def' }]);
       montar();
-      expect(await screen.findAllByText(/Falta la llave para recibir pedidos/)).toHaveLength(1);
+      expect(await screen.findAllByText('Llave de pedidos')).toHaveLength(1);
     });
   });
 });
@@ -398,11 +412,11 @@ describe('Acceso a la app de la plataforma', () => {
 
   it('sin credenciales lo dice antes que nada, y solo para las apps que este sistema sabe usar', async () => {
     const { unmount } = montar();
-    expect(await screen.findByText(/· Falta conectar$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^· Faltan$/)).toBeInTheDocument();
     unmount();
     // Didi no está disponible: pedirle credenciales que nadie va a usar solo confunde.
     montar('/plataformas/conexion?p=5');
-    await screen.findByText('Tus tiendas');
+    await screen.findByText('Tiendas');
     await vi.waitFor(() => expect(api.getCredentialsState).toHaveBeenCalledWith(5));
     expect(screen.queryByRole('button', { name: /Conectar con DiDi Food/ })).not.toBeInTheDocument();
   });
@@ -437,7 +451,7 @@ describe('Acceso a la app de la plataforma', () => {
     montar();
     await capture();
     expect(api.saveCredentials).toHaveBeenCalledWith(6, { clientId: 'client-id-de-la-app', clientSecret: 'el-secreto-de-la-app-01' });
-    expect(await screen.findByText(/Conectada/)).toBeInTheDocument();
+    expect(await screen.findByText(/Guardadas/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Client Secret de Uber Eats/)).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue('el-secreto-de-la-app-01')).not.toBeInTheDocument();
   });
@@ -484,24 +498,25 @@ describe('Acceso a la app de la plataforma', () => {
     expect(await screen.findByText(/vuelve a capturarlas/)).toBeInTheDocument();
     // El botón dice lo que el estado pide, no «cambiar».
     expect(screen.getByRole('button', { name: /Volver a capturar/ })).toBeInTheDocument();
-    expect(screen.queryByText(/· Falta conectar$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^· Faltan$/)).not.toBeInTheDocument();
   });
 
   // El servidor solo deja escribir al administrador; el botón no se ofrece a quien lo verá fallar.
   it('un gerente ve el estado pero no puede cambiar el acceso', async () => {
     useSessionStore.setState({ user: { id: 2, name: 'Gerente', role: 'gerente', permissions: ['platforms.configure'] } as never });
     montar();
-    expect(await screen.findByText(/· Falta conectar$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^· Faltan$/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Conectar con Uber Eats/ })).not.toBeInTheDocument();
-    // Sin botón, tiene que decir a quién pedírselo: si no, parece un error del sistema.
-    expect(screen.getByText(/Pídele a quien tenga el acceso a las apps/)).toBeInTheDocument();
+    // Sin botón, tiene que decir a quién pedírselo: si no, parece un error del sistema. Una vez, no
+    // una por renglón (#466).
+    expect(screen.getAllByText(/Pídele a quien tenga el acceso a las apps/)).toHaveLength(1);
   });
 
   // Roles por empresa (spec 068): lo decide el permiso, no el nombre del rol.
   it('un admin cuyo rol perdió platforms.credentials no puede cambiar el acceso', async () => {
     useSessionStore.setState({ user: { id: 1, name: 'Admin', role: 'admin', permissions: ['platforms.configure'] } as never });
     montar();
-    expect(await screen.findByText(/· Falta conectar$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^· Faltan$/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Conectar con Uber Eats/ })).not.toBeInTheDocument();
   });
 
@@ -516,6 +531,7 @@ describe('Acceso a la app de la plataforma', () => {
   it('al dar de alta una tienda sin acceso a la app, manda a conectarla primero', async () => {
     vi.mocked(api.tiendasDisponibles).mockRejectedValue(new ApiError(412, 'PLATFORM_NOT_CONFIGURED', 'x', 'req'));
     montar();
+    await abrirAlta();
     expect(await screen.findByText(/Primero conecta con Uber Eats/)).toBeInTheDocument();
     // Y no se ofrece terminar un alta que no puede terminar: el nombre y el botón esperan.
     expect(screen.queryByPlaceholderText('Sucursal Centro')).not.toBeInTheDocument();
@@ -550,11 +566,11 @@ describe('Acceso a la app de la plataforma', () => {
       },
     ]);
     montar();
-    const conexion = await screen.findByText(/· Falta conectar$/);
-    const tiendas = screen.getByText('Tus tiendas');
+    const conexion = await screen.findByText(/^· Faltan$/);
+    const tiendas = screen.getByText('Tiendas');
     expect(conexion.compareDocumentPosition(tiendas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // La llave de pedidos es su propio renglón, no un «Uber Eats» repetido.
-    expect(await screen.findByText('Pedidos de Uber Eats')).toBeInTheDocument();
+    // La llave de pedidos es su propio renglón del mismo panel, con su nombre.
+    expect(await screen.findByText('Llave de pedidos')).toBeInTheDocument();
   });
 
   // La llave de pedidos también es solo del administrador (el servidor responde 403 al gerente).
@@ -568,7 +584,7 @@ describe('Acceso a la app de la plataforma', () => {
     ]);
     vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
     montar();
-    expect(await screen.findByText('Pedidos de Uber Eats')).toBeInTheDocument();
+    expect(await screen.findByText('Llave de pedidos')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Cambiar la llave|Poner la llave/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retirar la anterior/ })).not.toBeInTheDocument();
   });
@@ -608,6 +624,7 @@ describe('DiDi (spec 105)', () => {
   it('da de alta la tienda sin pedir cuál: el sistema le pone su identificador', async () => {
     vi.mocked(api.crearConexion).mockResolvedValue({ id: 9 });
     montar('/plataformas/conexion?p=5');
+    await abrirAlta();
     expect(await screen.findByText(/Conectar una tienda de/)).toBeInTheDocument();
     // La fila de la tienda ya dice «Falta autorizar en DiDi»: el formulario no lo repite (#466).
     expect(screen.queryByText(/autoriza la tienda en DiDi/)).not.toBeInTheDocument();
@@ -634,7 +651,7 @@ describe('DiDi (spec 105)', () => {
     vi.mocked(api.getAuthorizationState).mockResolvedValue({ linked: true, expiresAt: '2099-01-07T18:00:00Z' });
     await userEvent.click(screen.getByRole('button', { name: /Ya autoricé/ }));
     expect(await screen.findByText(/Ligada · el acceso vence el 7 ene 2099/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Emparejar/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Emparejar platillos/ })).toBeInTheDocument();
   });
 
   // El enlace cuenta contra un límite por hora: se pide una vez por tienda, no en cada consulta.
@@ -709,16 +726,67 @@ describe('DiDi (spec 105)', () => {
     await screen.findByText('DiDi Centro', { exact: false });
     await vi.waitFor(() => expect(api.estadoDeLlave).toHaveBeenCalledWith(5));
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(/Pedidos de DiDi Food|App Secret anterior/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Llave de pedidos|App Secret anterior/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Poner la llave|Cambiar la llave/ })).not.toBeInTheDocument();
     unmount();
 
     vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: true });
     montar('/plataformas/conexion?p=5');
     expect(await screen.findByRole('button', { name: /Retirar el anterior/ })).toBeInTheDocument();
-    expect(screen.getByText('App Secret anterior de DiDi Food')).toBeInTheDocument();
+    expect(screen.getByText('App Secret anterior')).toBeInTheDocument();
     // Su ayuda es la de la llave de webhooks de Uber: con DiDi no aplica.
     expect(screen.queryByRole('button', { name: /Dónde encontrar la llave/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Poner la llave|Cambiar la llave/ })).not.toBeInTheDocument();
+  });
+});
+
+// #473: dos renglones sueltos («Uber Eats · Conectada» y «Pedidos de Uber Eats») no decían qué eran
+// ni por qué eran dos. Ahora son dos datos del mismo panel, con su nombre y un estado de conjunto.
+describe('el panel «Acceso a …» (spec 119)', () => {
+  const lista = { available: true, environment: 'production' as const, configured: true, needsRecapture: false, clientId: 'xxxx4f2a' };
+
+  it('agrupa las credenciales y la llave, y dice «Listo» solo con las dos', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(lista);
+    vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: true, rotating: false });
+    const { unmount } = montar();
+    expect(await screen.findByText('Acceso a Uber Eats')).toBeInTheDocument();
+    expect(screen.getByText('Credenciales de la app')).toBeInTheDocument();
+    expect(await screen.findByText('Listo')).toBeInTheDocument();
+    // Dos «Cambiar» a la vista; cada uno dice qué cambia a quien no ve la pantalla.
+    expect(screen.getByRole('button', { name: 'Cambiar credenciales de la app' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar la llave de pedidos' })).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.estadoDeLlave).mockResolvedValue({ configured: false, rotating: false });
+    montar();
+    expect(await screen.findByText('Falta')).toBeInTheDocument();
+    expect(screen.queryByText('Listo')).not.toBeInTheDocument();
+  });
+
+  // Sin la llave no entra ningún pedido: va desde antes de la primera tienda, y el panel no pasa de
+  // «Listo» a «Falta» al agregarla (revisión de tableta).
+  it('la llave se pide aunque todavía no haya tiendas', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(lista);
+    montar();
+    expect(await screen.findByText('Llave de pedidos')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Poner la llave de pedidos' })).toBeInTheDocument();
+  });
+
+  // «Quitar» en su propia columna: el dedo que repite «Emparejar platillos» de la fila de arriba no
+  // cae en él.
+  it('«Quitar» no ocupa el lugar de «Emparejar platillos»', async () => {
+    vi.mocked(api.getCredentialsState).mockResolvedValue(lista);
+    vi.mocked(api.listarConexiones).mockResolvedValue([
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'a', label: 'Centro', active: true, credentialsConfigured: true, lastRead: null },
+      { id: 2, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'b', label: 'Plaza', active: false, credentialsConfigured: true, lastRead: null },
+    ]);
+    montar();
+    const [centro, plaza] = await screen.findAllByTestId('tienda');
+    const ultimoDe = (fila: HTMLElement) => [...fila.querySelectorAll('button')].at(-1)?.textContent;
+    expect(ultimoDe(centro)).toMatch(/Emparejar platillos/);
+    expect(ultimoDe(plaza)).toMatch(/Quitar/);
+    // La columna existe también vacía, para que las dos filas alineen.
+    expect(centro.querySelectorAll('[data-columna="quitar"]')).toHaveLength(1);
+    expect(plaza.querySelectorAll('[data-columna="quitar"]')).toHaveLength(1);
   });
 });
