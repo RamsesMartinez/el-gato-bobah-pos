@@ -245,7 +245,7 @@ func TestUpdateIntegrationKeepsTheRestOfTheWebhooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(got)
-	want := `{"integration_enabled":true,"is_order_manager":true,"require_manual_acceptance":false,"webhooks_config":{"delivery_status_webhooks":{"extra":7,"is_enabled":true},"new_thing":{"x":[1,2]},"order_release_webhooks":{"is_enabled":true},"schedule_order_webhooks":{"is_enabled":false},"webhooks_version":"1.0.0"}}`
+	want := `{"integration_enabled":true,"webhooks_config":{"delivery_status_webhooks":{"extra":7,"is_enabled":true},"new_thing":{"x":[1,2]},"order_release_webhooks":{"is_enabled":true},"webhooks_version":"1.0.0"}}`
 	if string(b) != want {
 		t.Fatalf("cuerpo\n%s\nquiere\n%s", b, want)
 	}
@@ -285,6 +285,30 @@ func TestUpdateIntegrationTurningOnWithoutAnyWebhooksConfig(t *testing.T) {
 		if !strings.Contains(last, w) {
 			t.Fatalf("falta %s en %s", w, last)
 		}
+	}
+}
+
+// Con la tienda operando, cambiar solo los avisos no pisa la aceptación manual que puso quien administra.
+func TestUpdateIntegrationOnARunningStoreKeepsWhatUberHas(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"require_manual_acceptance":true,"webhooks_config":{"webhooks_version":"1.0.0","delivery_status_webhooks":{"is_enabled":false}}}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", nil, &on); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.got[len(f.got)-1]; strings.Contains(last, "is_order_manager") || strings.Contains(last, "require_manual_acceptance") {
+		t.Fatalf("pisó lo que Uber tenía: %s", last)
+	}
+}
+
+// Apagar no manda el objeto de encendido.
+func TestUpdateIntegrationTurningOffDoesNotSendTheOnObject(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":true,"webhooks_config":{"webhooks_version":"1.0.0","delivery_status_webhooks":{"is_enabled":true}}}`}
+	off := false
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &off, nil); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.got[len(f.got)-1]; strings.Contains(last, "is_order_manager") || !strings.Contains(last, `"integration_enabled":false`) {
+		t.Fatalf("%s", last)
 	}
 }
 
