@@ -93,6 +93,11 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
 - **Desconectar cuenta igual que la lista: el vencido no cuenta** (issue #468). Uber cancela solo el
   pedido que nadie aceptó y no manda aviso; la fila queda `pendiente` días. `CountPendingIncomingOrdersOfConnection`
   filtra por `decide_before` con la hora del servicio, como `ListPendingIncomingOrders`.
+- **Encender la integración manda el objeto completo** (issue #467, medido en el sandbox el 2026-12-11):
+  tras apagar, Uber devuelve la tienda sin `is_order_manager` ni `webhooks_version`, y un PATCH con
+  solo `integration_enabled` responde 204 sin cambiar nada. `UpdateIntegration` manda con `integration_enabled=true`
+  también `is_order_manager:true`, `require_manual_acceptance:false` y `webhooks_config` con
+  `webhooks_version:"1.0.0"` y los tres bloques; el GET no trae `is_order_manager`, así que no se puede depender de él.
 - **La hoja «En Uber Eats» muestra lo que Uber guardó, no lo pedido** (issue #467): Uber puede responder
   200/204 a un cambio de `pos_data` y dejarlo igual. Si lo releído no coincide con lo pedido, el interruptor
   vuelve al valor de Uber y la hoja lo dice.
