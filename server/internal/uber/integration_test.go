@@ -245,9 +245,46 @@ func TestUpdateIntegrationKeepsTheRestOfTheWebhooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(got)
-	want := `{"integration_enabled":true,"webhooks_config":{"delivery_status_webhooks":{"extra":7,"is_enabled":true},"new_thing":{"x":[1,2]},"order_release_webhooks":{"is_enabled":true},"webhooks_version":"1.0.0"}}`
+	want := `{"integration_enabled":true,"is_order_manager":true,"require_manual_acceptance":false,"webhooks_config":{"delivery_status_webhooks":{"extra":7,"is_enabled":true},"new_thing":{"x":[1,2]},"order_release_webhooks":{"is_enabled":true},"schedule_order_webhooks":{"is_enabled":false},"webhooks_version":"1.0.0"}}`
 	if string(b) != want {
 		t.Fatalf("cuerpo\n%s\nquiere\n%s", b, want)
+	}
+}
+
+// Medido en el sandbox (issue #467): tras apagar, Uber devuelve la tienda sin is_order_manager ni
+// webhooks_version, y un PATCH con solo integration_enabled responde 204 sin cambiar nada. Al
+// encender se manda el objeto completo, sin depender de lo que devuelva el GET.
+func TestUpdateIntegrationTurningOnSendsTheWholeObject(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":false,"pos_integration_enabled":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":false}}}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, &on); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	body := strings.SplitN(strings.SplitN(last, " ", 3)[2], " [", 2)[0]
+	want := `{"integration_enabled":true,"is_order_manager":true,"require_manual_acceptance":false,"webhooks_config":{"delivery_status_webhooks":{"is_enabled":true},"order_release_webhooks":{"is_enabled":false},"schedule_order_webhooks":{"is_enabled":false},"webhooks_version":"1.0.0"}}`
+	var got map[string]any
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(got)
+	if string(b) != want {
+		t.Fatalf("cuerpo\n%s\nquiere\n%s", b, want)
+	}
+}
+
+// Sin webhooks_config en la lectura (Uber lo borró) también se manda completo al encender.
+func TestUpdateIntegrationTurningOnWithoutAnyWebhooksConfig(t *testing.T) {
+	f := &uberDePrueba{posData: `{"integration_enabled":false}`}
+	on := true
+	if err := clienteContra(t, f.server(t)).UpdateIntegration(context.Background(), "s", &on, nil); err != nil {
+		t.Fatal(err)
+	}
+	last := f.got[len(f.got)-1]
+	for _, w := range []string{`"is_order_manager":true`, `"webhooks_version":"1.0.0"`, `"schedule_order_webhooks"`, `"order_release_webhooks"`, `"delivery_status_webhooks"`} {
+		if !strings.Contains(last, w) {
+			t.Fatalf("falta %s en %s", w, last)
+		}
 	}
 }
 
