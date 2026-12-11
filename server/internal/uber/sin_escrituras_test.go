@@ -179,6 +179,8 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"POST", "https://test-api.uber.com/v1/delivery/store/a/b/update-store-status"},
 		{"POST", "https://test-api.uber.com/v1/delivery/store//update-store-status"},
 		{"POST", "https://test-api.uber.com/v1/delivery/store/a%2Fb/update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/%2e%2e/update-store-status"},
+		{"POST", "https://test-api.uber.com/v1/delivery/store/%2E/update-store-prep-time"},
 		{"POST", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status/../../../../v2/eats/stores/abc/menus"},
 		{"POST", "https://test-api.uber.com/v1/delivery/stores/abc/update-store-status"},
 		{"PUT", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status"},

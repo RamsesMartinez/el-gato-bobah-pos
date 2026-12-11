@@ -30,12 +30,16 @@ type tiendaUberFalsa struct {
 	readErr  error
 	writeErr error
 	reads    int
+	gate     chan struct{} // si no es nil, cada lectura espera a que se cierre
 	pauses   []*time.Time
 	stores   []string
 	prep     []int
 }
 
 func (f *tiendaUberFalsa) StoreStatus(_ context.Context, store string) (domain.PlatformStoreReading, error) {
+	if f.gate != nil {
+		<-f.gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
@@ -228,6 +232,37 @@ func TestStoreStatusCachesFifteenSeconds(t *testing.T) {
 	list()
 	if r, _ := k.fake.count(); r != 5 {
 		t.Fatalf("un fallo quedó en caché: %d lecturas", r)
+	}
+}
+
+// El aviso de cambio llega a todas las tabletas a la vez: preguntan juntas y Uber recibe una sola
+// lectura por tienda (revisión de código de la 115).
+func TestSimultaneousReadsOfAStoreReachUberOnce(t *testing.T) {
+	t.Parallel()
+	k := newStoreStatusKit(t)
+	tiendaSinLlave(t, k.st, defaultCompanyID, "uber-juntas")
+	k.fake.gate = make(chan struct{})
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, release, err := k.app.AcquireTenant(context.Background(), defaultCompanyID)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer release()
+			if _, err := k.svc.List(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(k.fake.gate)
+	wg.Wait()
+	if r, _ := k.fake.count(); r != 1 {
+		t.Fatalf("cinco tabletas a la vez leyeron %d veces de Uber", r)
 	}
 }
 

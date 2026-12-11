@@ -80,13 +80,13 @@ func (c *Client) SetStoreStatus(ctx context.Context, storeID string, until *time
 	if !validOrderID(storeID) {
 		return fmt.Errorf("%w: sin id de tienda", ErrRespuesta)
 	}
-	cuerpo := map[string]any{"status": "ONLINE"}
+	payload := map[string]any{"status": "ONLINE"}
 	if until != nil {
-		cuerpo = map[string]any{"status": "OFFLINE", "is_offline_until": until.UTC().Format(time.RFC3339), "reason": pauseReason}
+		payload = map[string]any{"status": "OFFLINE", "is_offline_until": until.UTC().Format(time.RFC3339), "reason": pauseReason}
 	}
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
-	_, err := c.storeCall(ctx, http.MethodPost, storeID, "/update-store-status", cuerpo, true)
+	_, err := c.storeCall(ctx, http.MethodPost, storeID, "/update-store-status", payload, true)
 	return err
 }
 
@@ -104,19 +104,19 @@ func (c *Client) SetPrepTime(ctx context.Context, storeID string, seconds int) e
 	return err
 }
 
-// storeCall hace una llamada a la Store API y traduce la respuesta. El cuerpo de un error se lee
+// storeCall hace una llamada a la Store API y traduce la respuesta. El payload de un error se lee
 // acotado y NUNCA se devuelve: es texto de un tercero.
 //
 // Un 401/403 al escribir es casi siempre un permiso que la app no tiene (la referencia y la guía
 // de autenticación de Uber no coinciden en cuál pide cambiar el estado); al leer, es el acceso.
-func (c *Client) storeCall(ctx context.Context, method, storeID, suffix string, cuerpo any, write bool) ([]byte, error) {
+func (c *Client) storeCall(ctx context.Context, method, storeID, suffix string, payload any, write bool) ([]byte, error) {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var rd io.Reader
-	if cuerpo != nil {
-		b, err := json.Marshal(cuerpo)
+	if payload != nil {
+		b, err := json.Marshal(payload)
 		if err != nil {
 			return nil, fmt.Errorf("armar la petición de tienda: %w", err)
 		}
@@ -127,7 +127,7 @@ func (c *Client) storeCall(ctx context.Context, method, storeID, suffix string, 
 		return nil, fmt.Errorf("armar la petición de tienda: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
-	if cuerpo != nil {
+	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)

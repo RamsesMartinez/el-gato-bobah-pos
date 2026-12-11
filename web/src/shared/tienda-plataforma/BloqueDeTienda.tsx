@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 
 import { tiendasApi, type DuracionDePausa, type EstadoDeTienda } from '../../api/tiendasDePlataforma';
 import { can } from '../../app/permissions';
@@ -28,10 +29,14 @@ export function BloqueDeTienda({ tienda }: { tienda: EstadoDeTienda }) {
   const qc = useQueryClient();
   const puedePausar = can('platforms.store_pause', user);
   const puedeConfigurar = can('platforms.configure', user);
-  const pausar = useCambioDeTienda((d: DuracionDePausa) => tiendasApi.pausar(tienda.connectionId, d));
-  const reabrir = useCambioDeTienda(() => tiendasApi.reabrir(tienda.connectionId));
-  const tiempo = useCambioDeTienda((m: number) => tiendasApi.tiempo(tienda.connectionId, m));
-  const fallo = [pausar, reabrir, tiempo].find((m) => m.isError)?.error;
+  const consultando = useIsFetching({ queryKey: CLAVE_TIENDAS }) > 0;
+  // Un solo fallo a la vista: el de la última acción. Con uno por mutación, el rojo de una pausa
+  // fallida seguía ahí después de un cambio que sí salió.
+  const [fallo, setFallo] = useState<unknown>(null);
+  const alResponder = { onMutate: () => setFallo(null), onError: (e: unknown) => setFallo(e) };
+  const pausar = useCambioDeTienda((d: DuracionDePausa) => tiendasApi.pausar(tienda.connectionId, d), alResponder);
+  const reabrir = useCambioDeTienda(() => tiendasApi.reabrir(tienda.connectionId), alResponder);
+  const tiempo = useCambioDeTienda((m: number) => tiendasApi.tiempo(tienda.connectionId, m), alResponder);
   const ocupado = pausar.isPending || reabrir.isPending || tiempo.isPending;
 
   if (tienda.problem) {
@@ -40,7 +45,7 @@ export function BloqueDeTienda({ tienda }: { tienda: EstadoDeTienda }) {
         <Text color="fg.warning" fontWeight="600">{problema(tienda.problem)}</Text>
         <HStack justify="space-between">
           <Text fontSize="sm" color="fg.muted">Intento de las {hora.soloHora(tienda.checkedAt)}</Text>
-          <Button minH="44px" variant="outline" onClick={() => void qc.invalidateQueries({ queryKey: CLAVE_TIENDAS })}>
+          <Button minH="44px" variant="outline" loading={consultando} onClick={() => void qc.invalidateQueries({ queryKey: CLAVE_TIENDAS })}>
             Reintentar
           </Button>
         </HStack>
@@ -60,7 +65,7 @@ export function BloqueDeTienda({ tienda }: { tienda: EstadoDeTienda }) {
         {!abierta && m.ayuda && <Text fontSize="sm">{m.ayuda}</Text>}
         <Text fontSize="sm" color="fg.muted">Actualizado {hora.soloHora(tienda.checkedAt)}</Text>
       </Box>
-      {fallo && <Text role="alert" color="fg.error" fontWeight="600">{errorDeAccion(fallo)}</Text>}
+      {fallo != null && <Text role="alert" color="fg.error" fontWeight="600">{errorDeAccion(fallo)}</Text>}
       {puedePausar && abierta && (
         <Box>
           <Text fontSize="sm" fontWeight="600" color="fg.muted" mb={1}>Pausar por</Text>
@@ -85,7 +90,7 @@ export function BloqueDeTienda({ tienda }: { tienda: EstadoDeTienda }) {
         <HStack justify="space-between" borderTopWidth="1px" pt={2} gap={3}>
           <Text fontWeight="600">Tiempo de preparación</Text>
           <Box w="150px" flexShrink={0}>
-            <Picker title="Tiempo de preparación" value={String(tienda.prepTimeMinutes)} options={MINUTOS}
+            <Picker title="Tiempo de preparación" value={String(tienda.prepTimeMinutes)} options={opcionesCon(tienda.prepTimeMinutes)}
               searchThreshold={100} disabled={ocupado} onChange={(v) => tiempo.mutate(Number(v))} />
           </Box>
         </HStack>
@@ -94,4 +99,12 @@ export function BloqueDeTienda({ tienda }: { tienda: EstadoDeTienda }) {
       ))}
     </VStack>
   );
+}
+
+// opcionesCon agrega el valor actual si no es múltiplo de 5: Uber lo acepta en segundos y alguien
+// pudo ponerlo desde su app; sin él, el selector salía vacío y parecía que no había dato.
+function opcionesCon(actual: number) {
+  return MINUTOS.some((o) => o.value === String(actual))
+    ? MINUTOS
+    : [...MINUTOS, { value: String(actual), label: `${actual} min` }].sort((a, b) => Number(a.value) - Number(b.value));
 }

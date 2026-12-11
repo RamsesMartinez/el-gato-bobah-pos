@@ -42,6 +42,8 @@ export function errorDeAccion(e: unknown): string {
       return PROBLEMAS.needs_recapture;
     case 'PLATFORM_NOT_CONFIGURED':
       return PROBLEMAS.not_connected;
+    case 'FORBIDDEN':
+      return 'Tu usuario no puede hacer esto.';
     case 'NOT_FOUND':
       return 'Esa tienda ya no está conectada.';
     default:

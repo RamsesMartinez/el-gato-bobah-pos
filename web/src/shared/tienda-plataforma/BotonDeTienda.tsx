@@ -3,7 +3,6 @@ import { Box, Button, Text } from '@chakra-ui/react';
 
 import type { EstadoDeTienda } from '../../api/tiendasDePlataforma';
 import { can } from '../../app/permissions';
-import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import { useSessionStore } from '../../stores/session';
 import { HojaDeTienda } from './HojaDeTienda';
 import { estaPausada } from './textos';
@@ -17,11 +16,10 @@ import { useEstadoDeTiendas } from './useEstadoDeTiendas';
 export function BotonDeTienda() {
   const user = useSessionStore((s) => s.user);
   const tiendas = useEstadoDeTiendas();
-  const hora = useHoraDelNegocio();
   const [abierta, setAbierta] = useState(false);
   if (!(can('platforms.store_pause', user) || can('platforms.configure', user)) || tiendas.length === 0) return null;
 
-  const { texto, tono } = resumen(tiendas, hora.soloHora);
+  const { texto, tono } = resumen(tiendas);
   return (
     <>
       <Button ml="auto" minH="44px" variant="outline" colorPalette="gray" onClick={() => setAbierta(true)}>
@@ -33,12 +31,13 @@ export function BotonDeTienda() {
   );
 }
 
-function resumen(tiendas: EstadoDeTienda[], soloHora: (v: string) => string): { texto: string; tono: string } {
+function resumen(tiendas: EstadoDeTienda[]): { texto: string; tono: string } {
   if (tiendas.length === 1) {
     const t = tiendas[0];
     if (t.problem) return { texto: 'Sin respuesta', tono: 'gray.solid' };
     if (t.state === 'open') return { texto: 'Abierta', tono: 'green.solid' };
-    if (estaPausada(t)) return { texto: t.pausedUntil ? `Pausada hasta ${soloHora(t.pausedUntil)}` : 'Pausada', tono: 'orange.solid' };
+    // Sin la hora: la dice la franja, y con ella el botón no cabía en el renglón del título.
+    if (estaPausada(t)) return { texto: 'Pausada', tono: 'orange.solid' };
     return { texto: t.reason === 'out_of_hours' ? 'Fuera de horario' : 'Cerrada', tono: 'orange.solid' };
   }
   const pausadas = tiendas.filter(estaPausada).length;

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/domain"
 	"github.com/ramthedev/el-gato-bobah-pos/server/internal/store"
@@ -26,7 +28,8 @@ type StoreStatusManager interface {
 	SetPrepTime(ctx context.Context, store string, seconds int) error
 }
 
-// StoreStatusManagers entrega el de la empresa del contexto.
+// StoreStatusManagers entrega el de la empresa del contexto. Interfaz y no el servicio de
+// credenciales concreto: las pruebas ponen una tienda falsa sin armar credenciales cifradas.
 type StoreStatusManagers interface {
 	StoreStatusManagerFor(ctx context.Context, platform string) (StoreStatusManager, error)
 }
@@ -50,7 +53,8 @@ func (s *PlatformCredentialsService) StoreStatusManagerFor(ctx context.Context, 
 // minuto (SC-002).
 //
 // ponytail: caché en memoria del proceso. Con varias réplicas cada una pregunta por su lado; el
-// camino, si algún día hay varias, es Redis, que ya es caché compartida.
+// camino, si algún día hay varias, es Redis, que ya es caché compartida. Al vencer, las tabletas
+// que pregunten en el mismo instante se juntan en una sola lectura (singleflight).
 const storeStatusTTL = 15 * time.Second
 
 type cachedStore struct {
@@ -67,6 +71,7 @@ type PlatformStoreStatusService struct {
 
 	mu        sync.Mutex
 	cache     map[int64]cachedStore // por conexión: su id es global, y solo se llega a él por RLS
+	inflight  singleflight.Group
 	simulated map[int64]domain.PlatformStoreReading
 }
 
@@ -120,8 +125,12 @@ func (s *PlatformStoreStatusService) Pause(ctx context.Context, connection int64
 		return domain.PlatformStoreStatus{}, err
 	}
 	tz, err := s.store.QC(ctx).GetBusinessTimezone(ctx)
-	if err != nil {
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
 		tz = domain.DefaultTimezone
+	case err != nil:
+		// Con la zona por omisión, «resto del día» mandaría a Uber una hora de regreso equivocada.
+		return domain.PlatformStoreStatus{}, fmt.Errorf("leer la zona del negocio: %w", err)
 	}
 	until := domain.PauseUntil(s.now(), domain.LoadBusinessLocation(tz), d)
 	after := map[string]any{"store": c.Label, "duration": string(d), "until": until}
@@ -186,6 +195,9 @@ func (s *PlatformStoreStatusService) connection(ctx context.Context, id int64) (
 // write registra la bitácora y le pide el cambio a Uber DENTRO de la misma transacción: si Uber no
 // confirma, el renglón se deshace y la bitácora no dice que se pausó una tienda que sigue abierta.
 // Después vuelve a leer el estado, que es la única forma de interpretarlo.
+//
+// ponytail: si Uber confirma y el commit falla, la tienda queda cambiada sin renglón. Es la ventana
+// de un commit, y el estado se sigue viendo bien porque se le pregunta a Uber.
 func (s *PlatformStoreStatusService) write(ctx context.Context, c db.GetPlatformConnectionRow, action domain.AuditAction,
 	actor int64, before, after any, call func(StoreStatusManager) error, simulate func(*domain.PlatformStoreReading)) (domain.PlatformStoreStatus, error) {
 	var m StoreStatusManager
@@ -260,18 +272,22 @@ func (s *PlatformStoreStatusService) read(ctx context.Context, connection int64,
 	}
 	s.mu.Unlock()
 
-	m, err := s.managers.StoreStatusManagerFor(ctx, domain.UberPlatformName)
-	if err != nil {
-		return domain.PlatformStoreReading{}, err
-	}
-	r, err := m.StoreStatus(ctx, storeID)
-	if err != nil {
-		return r, err
-	}
-	s.mu.Lock()
-	s.cache[connection] = cachedStore{reading: r, at: now}
-	s.mu.Unlock()
-	return r, nil
+	// El evento de cambio llega a todas las tabletas juntas: una sola lectura por tienda a la vez.
+	v, err, _ := s.inflight.Do(strconv.FormatInt(connection, 10), func() (any, error) {
+		m, err := s.managers.StoreStatusManagerFor(ctx, domain.UberPlatformName)
+		if err != nil {
+			return domain.PlatformStoreReading{}, err
+		}
+		r, err := m.StoreStatus(ctx, storeID)
+		if err != nil {
+			return r, err
+		}
+		s.mu.Lock()
+		s.cache[connection] = cachedStore{reading: r, at: now}
+		s.mu.Unlock()
+		return r, nil
+	})
+	return v.(domain.PlatformStoreReading), err
 }
 
 // storeProblemOf traduce un fallo a lo que la pantalla sabe decir. Lo que no se reconoce es «Uber

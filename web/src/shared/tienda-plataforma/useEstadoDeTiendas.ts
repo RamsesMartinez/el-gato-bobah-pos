@@ -23,10 +23,19 @@ export function useEstadoDeTiendas(): EstadoDeTienda[] {
 }
 
 /** Lo que vuelve de una escritura es el estado releído: reemplaza esa tienda en la lista. */
-export function useCambioDeTienda<A>(fn: (a: A) => Promise<EstadoDeTienda>) {
+export function useCambioDeTienda<A>(
+  fn: (a: A) => Promise<EstadoDeTienda>,
+  avisos: { onMutate?: () => void; onError?: (e: unknown) => void } = {},
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
+    // Un sondeo en vuelo traería el estado de ANTES y pisaría lo que la escritura devuelve.
+    onMutate: async () => {
+      avisos.onMutate?.();
+      await qc.cancelQueries({ queryKey: CLAVE_TIENDAS });
+    },
+    onError: (e) => avisos.onError?.(e),
     onSuccess: (nuevo) => {
       qc.setQueryData<EstadoDeTienda[]>(CLAVE_TIENDAS, (l) => l?.map((t) => (t.connectionId === nuevo.connectionId ? nuevo : t)));
     },
