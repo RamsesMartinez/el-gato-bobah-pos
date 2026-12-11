@@ -36,7 +36,7 @@ func (s *IncomingOrdersService) Pending(ctx context.Context) ([]domain.IncomingO
 			Source: domain.IncomingSourcePlatform, ID: p.ID, SourceName: p.PlatformName,
 			DisplayID: p.DisplayID, CustomerName: p.CustomerName, ServiceType: p.ServiceType,
 			Total: p.Total, PlacedAt: p.PlacedAt, DecideBefore: p.DecideBefore, Sound: p.Sound,
-			Lines: renglonesEntrantes(p.Lines),
+			Instructions: p.Instructions, Lines: renglonesEntrantes(p.Lines),
 		})
 	}
 	domain.SortByUrgency(out)
@@ -49,7 +49,7 @@ func renglonesEntrantes(rs []RenglonPendiente) []domain.IncomingLine {
 	for _, r := range rs {
 		out = append(out, domain.IncomingLine{
 			Name: r.ExternalName, Quantity: r.Quantity, UnitPrice: r.UnitPrice, Matched: r.Matched,
-			Instruction: r.Instruction, Options: renglonesEntrantes(r.Options),
+			Instruction: r.Instruction, Allergy: r.Allergy, Options: renglonesEntrantes(r.Options),
 		})
 	}
 	return out

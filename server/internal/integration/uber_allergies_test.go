@@ -77,8 +77,19 @@ func TestAllergiesReachTheCardTheBoardAndTheKitchen(t *testing.T) {
 	if p.Lines[0].Allergy != alergiaDelTaro || p.Lines[0].Options[0].Allergy != "Sin: gluten" {
 		t.Errorf("la tarjeta trae %q / %q", p.Lines[0].Allergy, p.Lines[0].Options[0].Allergy)
 	}
+	// Lo que pinta la tableta sale de la forma común de pedidos entrantes (GET /orders/incoming), no de
+	// Pendientes: la prueba con usuario nuevo encontró la alergia en la base y ausente en la tarjeta
+	// porque esa traducción no copiaba los campos nuevos.
+	comunes, err := app.NewIncomingOrdersService(e.svc).Pending(ctx)
+	if err != nil || len(comunes) != 1 {
+		t.Fatalf("pedidos entrantes = %d, %v", len(comunes), err)
+	}
+	if comunes[0].Instructions != "Sin cubiertos, tocar el timbre" || comunes[0].Lines[0].Allergy != alergiaDelTaro ||
+		comunes[0].Lines[0].Options[0].Allergy != "Sin: gluten" {
+		t.Fatalf("GET /orders/incoming no lleva la alergia o las instrucciones: %+v", comunes[0])
+	}
 	// JSON crudo: sin alergia, el campo no viaja; los arreglos siguen siendo arreglos.
-	crudo, _ := json.Marshal(pendientes)
+	crudo, _ := json.Marshal(comunes)
 	if strings.Contains(string(crudo), `"allergy":""`) || strings.Contains(string(crudo), `"options":null`) {
 		t.Errorf("el JSON de la tarjeta lleva campos vacíos o null: %s", crudo)
 	}
