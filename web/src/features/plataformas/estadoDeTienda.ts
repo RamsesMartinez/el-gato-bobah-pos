@@ -4,6 +4,10 @@ import type { ConexionDePlataforma } from '../../api/plataformas';
 // pantallas no se contradigan. La autorización de DiDi no viene en la lista de tiendas (se consulta
 // aparte, tienda por tienda), así que aquí no cuenta; la fila de Conexión la muestra al lado.
 export function storeStatus(c: Pick<ConexionDePlataforma, 'active' | 'credentialsConfigured'>): { label: string; ok: boolean } {
-  const ok = c.active && c.credentialsConfigured;
-  return { label: ok ? 'Recibe pedidos' : 'Sin conexión', ok };
+  // Inactiva = desconectada de la plataforma (spec 116): para volver, se conecta otra vez.
+  if (!c.active) return { label: 'Desconectada', ok: false };
+  const ok = c.credentialsConfigured;
+  // «Conectada» y no «Recibe pedidos»: con Uber, una tienda conectada puede tener los pedidos apagados
+  // (spec 116), y eso se ve en su hoja «En Uber Eats».
+  return { label: ok ? 'Conectada' : 'Sin conexión', ok };
 }

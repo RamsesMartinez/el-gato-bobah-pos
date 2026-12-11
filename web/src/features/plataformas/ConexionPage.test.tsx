@@ -78,13 +78,13 @@ describe('ConexionPage', () => {
     expect(await screen.findByText('Todavía no hay ninguna tienda de Uber Eats.')).toBeInTheDocument();
   });
 
-  // Desconectar se lleva las lecturas Y el emparejamiento: hasta una sesión completa de trabajo
-  // manual. La cuenta va en el diálogo, antes de confirmar.
+  // Quitar se lleva las lecturas Y el emparejamiento: hasta una sesión completa de trabajo manual. La
+  // cuenta va en el diálogo, antes de confirmar. Una tienda de Uber se quita ya desconectada (spec 116).
   it('al quitar dice cuántos platillos emparejados se pierden, y quita la tienda al confirmar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
       {
         id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc',
-        label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null,
+        label: 'Sucursal Centro', active: false, credentialsConfigured: true, lastRead: null,
       },
     ]);
     vi.mocked(api.parejasDeLaConexion).mockResolvedValue(41);
@@ -122,7 +122,7 @@ describe('ConexionPage', () => {
   // Si no se pudo contar, decir «no hay nada que perder» es afirmar algo que no se sabe.
   it('si no se pudo contar las parejas lo dice y ofrece reintentar, sin ofrecer quitar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
-      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: false, credentialsConfigured: true, lastRead: null },
     ]);
     vi.mocked(api.parejasDeLaConexion).mockRejectedValueOnce(new Error('red')).mockResolvedValueOnce(7);
     montar();
@@ -139,7 +139,7 @@ describe('ConexionPage', () => {
   // Un borrado que falló no se ve como hecho: la hoja sigue abierta y lo dice.
   it('si no se pudo quitar, la hoja sigue abierta con el error', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
-      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: false, credentialsConfigured: true, lastRead: null },
     ]);
     vi.mocked(api.parejasDeLaConexion).mockResolvedValue(3);
     vi.mocked(api.borrarConexion).mockRejectedValue(new Error('500'));
@@ -153,7 +153,7 @@ describe('ConexionPage', () => {
 
   it('quitar una tienda pide confirmación antes de borrar', async () => {
     vi.mocked(api.listarConexiones).mockResolvedValue([
-      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: true, credentialsConfigured: true, lastRead: null },
+      { id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro', active: false, credentialsConfigured: true, lastRead: null },
     ]);
     vi.mocked(api.parejasDeLaConexion).mockResolvedValue(0);
     montar();
@@ -286,7 +286,7 @@ describe('ConexionPage', () => {
     ]);
     montar();
     const centro = (await screen.findByText('Matriz')).closest('[data-testid="tienda"]') as HTMLElement;
-    expect(within(centro).getByText('Recibe pedidos')).toBeInTheDocument();
+    expect(within(centro).getByText('Conectada')).toBeInTheDocument();
     const sur = screen.getByText('Sur').closest('[data-testid="tienda"]') as HTMLElement;
     // El mismo estado, con las mismas palabras, que la tarjeta de Resumen.
     expect(within(sur).getByText('Sin conexión')).toBeInTheDocument();

@@ -245,6 +245,11 @@ func main() {
 	if cfg.PlatformOrdersSimulated {
 		storeStatus.Simulate()
 	}
+	// Conectar, consultar, cambiar y desconectar la tienda de Uber (spec 116).
+	uberIntegration := app.NewUberIntegrationService(st, credentials, cfg.AppBaseURL, nil)
+	if cfg.PlatformOrdersSimulated {
+		uberIntegration.Simulate()
+	}
 	logMenuConfig(cfg)
 	media, err := catalogMedia(cfg, st)
 	if err != nil {
@@ -283,6 +288,7 @@ func main() {
 		Notifications:       app.NewNotificationsService(st, nil).WithMail(avisosMail),
 		ReportResend:        app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
 		PlatformStoreStatus: storeStatus,
+		UberIntegration:     uberIntegration,
 		Broker:              broker,
 		// nil cuando no hay ANTHROPIC_API_KEY: la extracción de tickets es opcional y el POS
 		// funciona capturando las líneas del gasto a mano (el handler responde 501).
@@ -957,6 +963,11 @@ func platformClientFactories(cfg config.Config) map[string]app.PlatformClientFac
 	factories := map[string]app.PlatformClientFactory{}
 	if cfg.UberEatsEnabled() {
 		factories[nombreDeUberEnElCatalogo] = func(c domain.AppCredentials) (app.PlatformClient, error) {
+			if cfg.PlatformOrdersSimulated {
+				// Solo desarrollo: en local no se habla con Uber, ni para verificar las credenciales
+				// que se capturan para probar (spec 116).
+				return simulatedUber{}, nil
+			}
 			cl, err := uber.New(c.ClientID, c.ClientSecret, cfg.UberEatsEnv)
 			if err != nil {
 				return nil, err
@@ -1107,6 +1118,18 @@ func (simulatedDiDi) StoreAccess(_ context.Context, shopID string) (bool, time.T
 	return true, time.Now().Add(30 * 24 * time.Hour), nil
 }
 
+// simulatedUber: SOLO DESARROLLO con PLATFORM_ORDERS_SIMULATED (spec 116). Acepta cualquier
+// credencial y lista dos tiendas de mentira; decidir, el estado de la tienda y la integración ya los
+// simulan sus servicios. Así nada de lo que se prueba en local llega a Uber.
+type simulatedUber struct{ simulatedDiDi }
+
+func (simulatedUber) ListarTiendas(context.Context) ([]domain.TiendaDePlataforma, error) {
+	return []domain.TiendaDePlataforma{{ID: "simulated-centro", Nombre: "Tienda de prueba Centro", Ciudad: "Centro"}}, nil
+}
+func (simulatedUber) TraerDetalleDePedido(context.Context, string) ([]byte, error) {
+	return nil, errors.New("uber simulado: sin detalle")
+}
+
 // credentialsCipher elige KMS o la llave local según la configuración, que ya exigió
 // exactamente una (y solo KMS en producción). La memoria va encima: un aviso de la plataforma no
 // puede ser un viaje a Google, y Google caído no debe tumbar lo que ya funcionaba.
@@ -1183,7 +1206,57 @@ func (u uberClient) CancelOrder(ctx context.Context, _, orderID, code, details s
 
 // La aserción en compilación: el servicio pide el gestor de tienda con una aserción en tiempo de
 // ejecución, y un método renombrado dejaría a Uber sin estado de tienda sin que nada truene.
-var _ app.StoreStatusManager = uberClient{}
+var (
+	_ app.StoreStatusManager = uberClient{}
+	_ app.IntegrationManager = uberClient{}
+)
+
+func (u uberClient) AuthorizeURL(redirectURI, state, challenge string) string {
+	return u.c.AuthorizeURL(redirectURI, state, challenge)
+}
+
+func (u uberClient) ExchangeCode(ctx context.Context, code, redirectURI, verifier string) (string, error) {
+	t, err := u.c.ExchangeCode(ctx, code, redirectURI, verifier)
+	return t, integrationError(err)
+}
+
+func (u uberClient) MerchantStores(ctx context.Context, userToken string) ([]domain.MerchantStore, error) {
+	s, err := u.c.MerchantStores(ctx, userToken)
+	return s, integrationError(err)
+}
+
+func (u uberClient) ActivateIntegration(ctx context.Context, userToken, storeID, integratorStoreID, brandID string) error {
+	return integrationError(u.c.ActivateIntegration(ctx, userToken, storeID, integratorStoreID, brandID))
+}
+
+func (u uberClient) IntegrationConfig(ctx context.Context, storeID string) (domain.PlatformIntegration, error) {
+	r, err := u.c.IntegrationConfig(ctx, storeID)
+	return r, integrationError(err)
+}
+
+func (u uberClient) UpdateIntegration(ctx context.Context, storeID string, ordersEnabled, deliveryNotices *bool) error {
+	return integrationError(u.c.UpdateIntegration(ctx, storeID, ordersEnabled, deliveryNotices))
+}
+
+func (u uberClient) RemoveIntegration(ctx context.Context, storeID string) error {
+	return integrationError(u.c.RemoveIntegration(ctx, storeID))
+}
+
+// integrationError traduce los fallos de la configuración de integración (spec 116). Un código que
+// Uber no acepta (vencido, ya usado) es «empieza de nuevo»; un 404 de pos_data, «esta tienda ya no
+// está conectada»; lo demás, como el resto de la tienda.
+func integrationError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, uber.ErrGrantRejected):
+		return fmt.Errorf("%w: %w", domain.ErrConnectAttemptInvalid, err)
+	case errors.Is(err, uber.ErrStoreNotConnected):
+		return fmt.Errorf("%w: %w", domain.ErrPlatformStoreNotConnected, err)
+	default:
+		return storeError(err)
+	}
+}
 
 func (u uberClient) StoreStatus(ctx context.Context, storeID string) (domain.PlatformStoreReading, error) {
 	r, err := u.c.StoreStatus(ctx, storeID)

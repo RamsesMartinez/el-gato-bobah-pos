@@ -177,6 +177,10 @@ var auditActions = []struct {
 	{AuditPlatformStorePaused, AuditGroupMoney},
 	{AuditPlatformStoreReopened, AuditGroupMoney},
 	{AuditPlatformStorePrepTimeChanged, AuditGroupMoney},
+	// La integración de la tienda con la plataforma (spec 116): configuración, con los precios.
+	{AuditPlatformStoreConnected, AuditGroupPrice},
+	{AuditPlatformStoreIntegrationChanged, AuditGroupPrice},
+	{AuditPlatformStoreDisconnected, AuditGroupPrice},
 }
 
 const (
@@ -486,4 +490,12 @@ const (
 	AuditPlatformStorePaused          AuditAction = "platform_store.paused"
 	AuditPlatformStoreReopened        AuditAction = "platform_store.reopened"
 	AuditPlatformStorePrepTimeChanged AuditAction = "platform_store.prep_time_changed"
+)
+
+// La integración de la tienda con la plataforma (spec 116). Sobre la conexión; nunca guardan el
+// acceso de la persona que autorizó.
+const (
+	AuditPlatformStoreConnected          AuditAction = "platform_store.connected"
+	AuditPlatformStoreIntegrationChanged AuditAction = "platform_store.integration_changed"
+	AuditPlatformStoreDisconnected       AuditAction = "platform_store.disconnected"
 )

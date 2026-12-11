@@ -69,6 +69,27 @@ func (q *Queries) ConfirmItemLinkProposal(ctx context.Context, arg ConfirmItemLi
 	return result.RowsAffected(), nil
 }
 
+const connectionBranchName = `-- name: ConnectionBranchName :one
+select b.name
+  from platform_connections c
+  join delivery_platforms p on p.id = c.delivery_platform_id
+  join branches b on b.id = c.branch_id
+ where p.name = $1 and c.external_store_id = $2
+`
+
+type ConnectionBranchNameParams struct {
+	PlatformName    string `json:"platform_name"`
+	ExternalStoreID string `json:"external_store_id"`
+}
+
+// La sucursal de una tienda que ya existe en el POS, para decir a cuál se liga al reconectarla.
+func (q *Queries) ConnectionBranchName(ctx context.Context, arg ConnectionBranchNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, connectionBranchName, arg.PlatformName, arg.ExternalStoreID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const countExclusionsOfConnection = `-- name: CountExclusionsOfConnection :one
 select (select count(*) from platform_item_exclusions e where e.connection_id = $1)
      + (select count(*) from local_item_exclusions l where l.connection_id = $1)
@@ -95,6 +116,19 @@ func (q *Queries) CountLinksOfConnection(ctx context.Context, connectionID int64
 	return count, err
 }
 
+const countPendingIncomingOrdersOfConnection = `-- name: CountPendingIncomingOrdersOfConnection :one
+select count(*) from platform_incoming_orders where connection_id = $1 and state = 'pendiente'
+`
+
+// Pedidos por aceptar de una tienda: con alguno, no se desconecta (spec 116). Desconectada, ese
+// pedido ya no se podría aceptar ni rechazar desde aquí y el cliente se queda esperando.
+func (q *Queries) CountPendingIncomingOrdersOfConnection(ctx context.Context, connectionID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingIncomingOrdersOfConnection, connectionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPlatformConnection = `-- name: CreatePlatformConnection :one
 insert into platform_connections (delivery_platform_id, external_store_id, label)
 values ($1, $2, $3)
@@ -112,6 +146,18 @@ func (q *Queries) CreatePlatformConnection(ctx context.Context, arg CreatePlatfo
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const currentBranchName = `-- name: CurrentBranchName :one
+select name from branches where id = current_branch_id()
+`
+
+// La sucursal a la que se liga una tienda nueva: la misma que resuelve el alta (0076).
+func (q *Queries) CurrentBranchName(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, currentBranchName)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const deleteItemExclusion = `-- name: DeleteItemExclusion :execrows
@@ -246,6 +292,17 @@ type FinishMenuReadOKParams struct {
 func (q *Queries) FinishMenuReadOK(ctx context.Context, arg FinishMenuReadOKParams) error {
 	_, err := q.db.Exec(ctx, finishMenuReadOK, arg.ID, arg.ItemCount)
 	return err
+}
+
+const getDeliveryPlatformIDByName = `-- name: GetDeliveryPlatformIDByName :one
+select id from delivery_platforms where name = $1
+`
+
+func (q *Queries) GetDeliveryPlatformIDByName(ctx context.Context, name string) (int16, error) {
+	row := q.db.QueryRow(ctx, getDeliveryPlatformIDByName, name)
+	var id int16
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getItemLink = `-- name: GetItemLink :one
@@ -1011,6 +1068,23 @@ func (q *Queries) SetCapturePrice(ctx context.Context, arg SetCapturePriceParams
 	return err
 }
 
+const setPlatformConnectionActive = `-- name: SetPlatformConnectionActive :execrows
+update platform_connections set is_active = $2 where id = $1
+`
+
+type SetPlatformConnectionActiveParams struct {
+	ID       int64 `json:"id"`
+	IsActive bool  `json:"is_active"`
+}
+
+func (q *Queries) SetPlatformConnectionActive(ctx context.Context, arg SetPlatformConnectionActiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPlatformConnectionActive, arg.ID, arg.IsActive)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const startMenuRead = `-- name: StartMenuRead :one
 
 insert into platform_menu_reads (connection_id) values ($1) returning id, started_at
@@ -1031,6 +1105,30 @@ func (q *Queries) StartMenuRead(ctx context.Context, connectionID int64) (StartM
 	var i StartMenuReadRow
 	err := row.Scan(&i.ID, &i.StartedAt)
 	return i, err
+}
+
+const storeActiveInOtherCompany = `-- name: StoreActiveInOtherCompany :one
+select exists (
+  select 1 from candidatas_del_aviso
+   where platform_name = $1 and external_store_id = $2
+     and is_active and company_id <> $3
+)::boolean
+`
+
+type StoreActiveInOtherCompanyParams struct {
+	PlatformName    string `json:"platform_name"`
+	ExternalStoreID string `json:"external_store_id"`
+	CompanyID       int64  `json:"company_id"`
+}
+
+// ¿Otra empresa tiene activa esta tienda? Va contra la VISTA `candidatas_del_aviso`, que no pasa
+// por RLS (es de `gatobobah_webhook`): bajo RLS, la conexión de otra empresa no se ve y no habría
+// cómo saberlo. Solo devuelve sí o no: nada de la otra empresa sale de aquí.
+func (q *Queries) StoreActiveInOtherCompany(ctx context.Context, arg StoreActiveInOtherCompanyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, storeActiveInOtherCompany, arg.PlatformName, arg.ExternalStoreID, arg.CompanyID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const upsertItemLink = `-- name: UpsertItemLink :exec
@@ -1072,4 +1170,35 @@ func (q *Queries) UpsertItemLink(ctx context.Context, arg UpsertItemLinkParams) 
 		arg.IsCapturePrice,
 	)
 	return err
+}
+
+const upsertPlatformConnection = `-- name: UpsertPlatformConnection :one
+insert into platform_connections (delivery_platform_id, external_store_id, label)
+values ($1, $2, $3)
+on conflict on constraint platform_connections_tienda
+do update set is_active = true, label = excluded.label
+returning id, branch_id, (xmax <> 0)::boolean as reactivated
+`
+
+type UpsertPlatformConnectionParams struct {
+	DeliveryPlatformID int16  `json:"delivery_platform_id"`
+	ExternalStoreID    string `json:"external_store_id"`
+	Label              string `json:"label"`
+}
+
+type UpsertPlatformConnectionRow struct {
+	ID          int64 `json:"id"`
+	BranchID    int64 `json:"branch_id"`
+	Reactivated bool  `json:"reactivated"`
+}
+
+// Conectar una tienda desde la plataforma (spec 116). UNA sola sentencia y no buscar-y-luego-insertar:
+// con un doble toque, las dos peticiones no veían la fila y la segunda reventaba la llave única.
+// Reconectar una desconectada la reactiva con su sucursal, sus parejas y sus precios, y le pone el
+// nombre que tiene hoy en la plataforma. `xmax <> 0` es la forma de Postgres de decir «fue update».
+func (q *Queries) UpsertPlatformConnection(ctx context.Context, arg UpsertPlatformConnectionParams) (UpsertPlatformConnectionRow, error) {
+	row := q.db.QueryRow(ctx, upsertPlatformConnection, arg.DeliveryPlatformID, arg.ExternalStoreID, arg.Label)
+	var i UpsertPlatformConnectionRow
+	err := row.Scan(&i.ID, &i.BranchID, &i.Reactivated)
+	return i, err
 }

@@ -30,6 +30,10 @@ var archivosDondeSePermiteNombrarUnVerboDeEscritura = map[string]bool{
 	// las autoriza su forma exacta en el transporte, no estar aquí.
 	"store_status.go":      true,
 	"store_status_test.go": true,
+	// Conectar, cambiar y desconectar la integración (spec 116): POST, PATCH y DELETE de pos_data,
+	// y el canje del código de la persona contra el host de autenticación.
+	"integration.go":      true,
+	"integration_test.go": true,
 }
 
 // LA ALARMA TEMPRANA de que nadie agregó una escritura (FR-007).
@@ -142,6 +146,10 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 		storePrepTimeRoute.String() != `^/v1/delivery/store/[^/]+/update-store-prep-time$` {
 		t.Fatalf("las rutas de la tienda cambiaron de forma: %s %s", storeStatusRoute, storePrepTimeRoute)
 	}
+	// La configuración de la integración (spec 116): UNA forma exacta, y solo POST, PATCH y DELETE.
+	if posDataRoute.String() != `^/v1/eats/stores/[^/]+/pos_data$` {
+		t.Fatalf("la ruta de pos_data cambió de forma: %s", posDataRoute)
+	}
 }
 
 // Y que el guardia siga rechazando lo que no está en la lista, en tiempo de ejecución y no solo en
@@ -153,7 +161,28 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 
 	casos := []struct{ metodo, url string }{
 		{"PUT", "https://test-api.uber.com/v2/eats/stores/abc/menus"},
-		{"DELETE", "https://test-api.uber.com/v1/eats/stores/abc/pos_data"},
+		// pos_data (spec 116): solo POST, PATCH y DELETE con su forma exacta. Un PUT no es nada que
+		// Uber documente y los datos de la tienda siguen cerrados.
+		{"PUT", "https://test-api.uber.com/v1/eats/stores/abc/pos_data"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/stores/abc"},
+		{"PATCH", "https://test-api.uber.com/v1/eats/stores/abc"},
+		{"PATCH", "https://test-api.uber.com/v1/eats/stores/abc/pos_data/x"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/stores/abc/pos_data/"},
+		{"POST", "https://test-api.uber.com/x/v1/eats/stores/abc/pos_data"},
+		{"PATCH", "https://test-api.uber.com/v1/eats/stores/../pos_data"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/stores/./pos_data"},
+		{"PATCH", "https://test-api.uber.com/v1/eats/stores/a%2Fb/pos_data"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/stores/%2e%2e/pos_data"},
+		{"PATCH", "https://test-api.uber.com/v1/eats/stores/abc/POS_DATA"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/stores//pos_data"},
+		{"PATCH", "https://test-api.uber.com/v1/eats/stores/a/b/pos_data"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/stores/abc/pos_data/../menus"},
+		{"PATCH", "https://test-api.uber.com/v2/eats/stores/abc/menus"},
+		// Los verbos nuevos no abren las rutas de antes: siguen siendo solo POST.
+		{"PATCH", "https://test-api.uber.com/v1/eats/orders/abc/accept_pos_order"},
+		{"DELETE", "https://test-api.uber.com/v1/delivery/order/abc/ready"},
+		{"PATCH", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status"},
+		{"DELETE", "https://test-api.uber.com/v1/eats/orders/abc/deny_pos_order"},
 		{"POST", "https://test-api.uber.com/v1/eats/store/abc/status"},
 		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz"},
 		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/accept_pos_order/../../menus"},
@@ -238,6 +267,20 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 			t.Errorf("%s no llegó al socket", url)
 		} else if !strings.Contains(err.Error(), "no debió llegar al socket") {
 			t.Errorf("%s lo bloqueó el guardia: %v", url, err)
+		}
+	}
+	// Y la configuración de la integración (spec 116), con sus tres verbos.
+	for _, m := range []string{"POST", "PATCH", "DELETE"} {
+		req, err := http.NewRequest(m, "https://test-api.uber.com/v1/eats/stores/3806dacf-965d/pos_data", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := rt.RoundTrip(req)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "no debió llegar al socket") {
+			t.Errorf("%s pos_data lo bloqueó el guardia: %v", m, err)
 		}
 	}
 }

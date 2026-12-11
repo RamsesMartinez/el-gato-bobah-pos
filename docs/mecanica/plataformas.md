@@ -490,3 +490,49 @@ Lo que exige Uber para verificar la integración («Quality & Performance Standa
   los pedidos quedan pausados; reabrir; cambiar el tiempo de preparación; que llegue
   `store.status.changed` (pide `eats.store.status.notification`) y refresque la tableta; y qué
   responde Uber si falta el scope de escritura.
+
+## Conectar la tienda de Uber desde el POS (spec 116)
+
+Las cuatro operaciones de *Integration Configuration* que Uber exige para producción: conectar
+(*Activate*), consultar (*Retrieve*), cambiar (*Update*) y desconectar (*Remove*).
+
+- **Conectar es OAuth `authorization_code` con `eats.pos_provisioning` y PKCE S256.** «Conectar una
+  tienda desde Uber Eats» (Plataformas › Conexión, con `platforms.credentials` y el acceso a la app
+  capturado) manda a la persona dueña a iniciar sesión en Uber. Uber regresa a
+  `APP_BASE_URL + /plataformas/uber/regreso`, una **pantalla** del POS (no una ruta de la API: la
+  cookie de sesión es `SameSite=Strict` y en la navegación desde uber.com no viaja). La pantalla manda
+  solo `code`, `state` y `error` a `POST /admin/platform-menus/uber/connect/return`.
+- **La liga de regreso se registra EXACTA en el portal de Uber**, una por app:
+  `https://app-dev.elgatobobah.com/plataformas/uber/regreso` en la de prueba y
+  `https://app.elgatobobah.com/plataformas/uber/regreso` en la de producción. Si cambia `APP_BASE_URL`,
+  cambia la liga. La URL de política de privacidad no existe en el producto: la publica el dueño
+  fuera de este repositorio.
+- **El `state` y el verificador PKCE viven en memoria del proceso**, 10 min, ligados a empresa y
+  usuario; el `state` se consume antes de canjear. Un regreso ajeno no consume el state del dueño. El
+  token de la persona también vive solo en memoria (10 min) y nunca va a la base, a un log ni al
+  navegador. Una subida a media conexión pide empezar de nuevo.
+- **Al conectar** se manda `is_order_manager: true`, `require_manual_acceptance: false`,
+  `integrator_store_id = egb-<id de conexión>`, `integrator_brand_id = egb-c<empresa>` y
+  `webhooks_config` con `webhooks_version` 1.0.0 y avisos de entrega encendidos. **Recibir pedidos no
+  se enciende solo**: el interruptor «Recibir pedidos en el POS» (`integration_enabled`) lo prende,
+  como pide la guía de lanzamiento de Uber. La conexión del POS se da de alta (o se reactiva, con su
+  sucursal, parejas y precios) con un `insert … on conflict` en la misma transacción que la llamada:
+  si Uber no confirma, no queda tienda ni bitácora. Una tienda activa en **otro negocio** se rechaza
+  (`candidatas_del_aviso`): con la misma tienda en dos, sus avisos quedan ambiguos y no entran en
+  ninguno.
+- **Cambiar lee antes**: el `PATCH` reemplaza `webhooks_config` completo, así que se manda tal cual se
+  leyó, cambiando solo `delivery_status_webhooks.is_enabled`. Leer, cambiar y desconectar van con el
+  token de lectura de la app (`eats.store`).
+- **Desconectar**: se apaga la conexión y se cuentan los pedidos por aceptar en la misma
+  transacción (con alguno, 409 y no se habla con Uber); luego `DELETE pos_data`; si Uber falla se
+  vuelve a encender. Un 404 de Uber (ya no estaba) se toma como desconectada. La tienda queda
+  inactiva con su emparejamiento; los pedidos ya aceptados siguen en el POS y su «listo» a Uber
+  puede fallar y rendirse. Una tienda de Uber activa ya **no se «quita»**: primero se desconecta.
+- **Lista blanca**: `POST|PATCH|DELETE ^/v1/eats/stores/[^/]+/pos_data$` sin `.` ni `..`; nada más.
+- **Bitácora**: `platform_store.connected|integration_changed|disconnected` sobre `platform_connection`.
+- **Probar en local**: `UBER_EATS_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true`. Uber queda
+  simulado entero (acepta cualquier credencial, la liga de autorización regresa directo a la
+  pantalla con dos tiendas de prueba): nada de lo local habla con Uber.
+- **No verificado contra Uber**: que acepte PKCE, que permita `DELETE pos_data` con el token de la
+  app (la guía lo pone en la lista del token de la persona), y la llegada real desde uber.com con la
+  cookie `Strict`.
