@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -342,6 +343,9 @@ func (c *Client) call(ctx context.Context, method, target, tok string, payload a
 	if err != nil {
 		return nil, fmt.Errorf("%w: respuesta cortada", ErrUnavailable)
 	}
+	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotFound {
+		logCallFailure(ctx, method, req.URL.Path, resp.StatusCode, body)
+	}
 	switch code := resp.StatusCode; {
 	case code < 300:
 		return body, nil
@@ -354,4 +358,24 @@ func (c *Client) call(ctx context.Context, method, target, tok string, payload a
 	default:
 		return nil, fmt.Errorf("%w: %s respondió HTTP %d", ErrRespuesta, NombreDeLaPlataforma, code)
 	}
+}
+
+// logCallFailure deja en el journal lo que Uber contestó, que de otro modo se descarta y deja un
+// 422 sin causa. Solo code y message, acotados: el cuerpo entero es texto de un tercero. El 404 se
+// excluye porque es un resultado normal («la tienda no está conectada»).
+func logCallFailure(ctx context.Context, method, path string, status int, body []byte) {
+	var e struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &e) // cuerpo que no es JSON: se registra solo el status
+	slog.WarnContext(ctx, "platform_call_failed", "platform", "uber", "method", method, "path", path,
+		"status", status, "code", clip(e.Code, 200), "message", clip(e.Message, 200))
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
