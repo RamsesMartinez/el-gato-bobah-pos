@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -140,6 +141,9 @@ func tokenError(resp *http.Response) error {
 		Error string `json:"error"`
 	}
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&body)
+	// Solo el código `error` (un valor del catálogo de OAuth), nunca el error_description.
+	slog.WarnContext(resp.Request.Context(), "platform_call_failed", "platform", "uber", "method", resp.Request.Method,
+		"path", resp.Request.URL.Path, "status", resp.StatusCode, "code", clip(body.Error, 200))
 	switch {
 	case body.Error == "invalid_scope":
 		return fmt.Errorf("%w: %w (HTTP %d)", ErrAuth, ErrMissingScopes, resp.StatusCode)
