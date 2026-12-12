@@ -1253,6 +1253,8 @@ func integrationError(err error) error {
 		return fmt.Errorf("%w: %w", domain.ErrConnectAttemptInvalid, err)
 	case errors.Is(err, uber.ErrStoreNotConnected):
 		return fmt.Errorf("%w: %w", domain.ErrPlatformStoreNotConnected, err)
+	case errors.Is(err, uber.ErrStoreRoleRequired):
+		return fmt.Errorf("%w: %w", domain.ErrPlatformStoreRoleRequired, err)
 	default:
 		return storeError(err)
 	}

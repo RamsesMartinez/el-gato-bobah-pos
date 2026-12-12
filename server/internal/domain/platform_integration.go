@@ -21,6 +21,9 @@ var (
 	ErrPlatformAuthorizationDenied = errors.New("no se dio permiso en la plataforma")
 	// ErrPlatformStoreNotConnected: la plataforma dice que la tienda ya no está conectada a la app.
 	ErrPlatformStoreNotConnected = errors.New("esta tienda ya no está conectada en la plataforma")
+	// ErrPlatformStoreRoleRequired: quien conecta no es administrador ni gerente de la tienda en la
+	// plataforma; las credenciales de la app están bien.
+	ErrPlatformStoreRoleRequired = errors.New("hace falta un usuario administrador o gerente de esa tienda")
 	// ErrPlatformStoreTaken: la tienda está activa en otro negocio de este sistema. Con la misma
 	// tienda en dos, sus avisos se vuelven ambiguos y dejan de entrar en los dos.
 	ErrPlatformStoreTaken = errors.New("esa tienda ya está conectada en otro negocio")

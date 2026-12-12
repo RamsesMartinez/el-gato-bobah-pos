@@ -351,6 +351,8 @@ func (c *Client) call(ctx context.Context, method, target, tok string, payload a
 		return body, nil
 	case code == http.StatusNotFound:
 		return nil, errNotFound
+	case code == http.StatusForbidden && errorCode(body) == "user_not_allowed":
+		return nil, fmt.Errorf("%w: %w (HTTP 403)", ErrAuth, ErrStoreRoleRequired)
 	case code == http.StatusUnauthorized, code == http.StatusForbidden:
 		return nil, fmt.Errorf("%w: %s rechazó el acceso (HTTP %d)", ErrAuth, NombreDeLaPlataforma, code)
 	case code >= 500, code == http.StatusTooManyRequests:
@@ -371,6 +373,15 @@ func logCallFailure(ctx context.Context, method, path string, status int, body [
 	_ = json.Unmarshal(body, &e) // cuerpo que no es JSON: se registra solo el status
 	slog.WarnContext(ctx, "platform_call_failed", "platform", "uber", "method", method, "path", path,
 		"status", status, "code", clip(e.Code, 200), "message", clip(e.Message, 200))
+}
+
+// errorCode lee solo el `code` del cuerpo de error de Uber; el message nunca sale de aquí.
+func errorCode(body []byte) string {
+	var e struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(body, &e)
+	return e.Code
 }
 
 func clip(s string, n int) string {

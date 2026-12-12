@@ -98,6 +98,20 @@ it('una tienda tomada por otro negocio lo dice al conectar', async () => {
   expect(await screen.findByText(/ya está conectada en otro negocio/)).toBeInTheDocument();
 });
 
+// Uber 403 user_not_allowed: la app está bien, la persona no administra esa tienda. El texto antiguo
+// («no aceptó el acceso de la app») mandaba a revisar lo que no era.
+it('sin rol de administrador dice qué hacer y vuelve a pedir el inicio de sesión de Uber', async () => {
+  vi.mocked(integracionUber.activar).mockRejectedValue(new ApiError(422, 'PLATFORM_STORE_ROLE_REQUIRED', 'x', 'r'));
+  vi.mocked(integracionUber.empezar).mockResolvedValue({ authorizeUrl: 'https://auth.uber.com/x' });
+  montar();
+  await userEvent.click(await screen.findByRole('button', { name: 'Conectar Bobah Norte' }));
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Conectar' }));
+  expect(await screen.findByText('Entra a Uber con un usuario administrador o gerente de esa tienda.')).toBeInTheDocument();
+  expect(screen.queryByText(/no aceptó el acceso/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Conectar desde Uber Eats' }));
+  expect(salir.a).toHaveBeenCalledWith('https://auth.uber.com/x');
+});
+
 // Uber puede regresar sin state cuando la persona niega el permiso: decir «ya se usó» sería mentir.
 it('sin state pero con error de Uber dice que no se dio permiso', async () => {
   montar('?error=access_denied');

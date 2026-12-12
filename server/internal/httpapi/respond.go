@@ -418,6 +418,9 @@ func Error(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrPlatformStoreNotConnected):
 		status, code = http.StatusConflict, "PLATFORM_STORE_NOT_CONNECTED"
 		msg = domain.ErrPlatformStoreNotConnected.Error()
+	case errors.Is(err, domain.ErrPlatformStoreRoleRequired):
+		status, code = http.StatusUnprocessableEntity, "PLATFORM_STORE_ROLE_REQUIRED"
+		msg = domain.ErrPlatformStoreRoleRequired.Error()
 	case errors.Is(err, domain.ErrPlatformStoreTaken):
 		status, code = http.StatusConflict, "PLATFORM_STORE_TAKEN"
 		msg = domain.ErrPlatformStoreTaken.Error()
