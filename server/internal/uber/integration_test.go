@@ -427,3 +427,32 @@ func TestUpdateIntegrationOnARunningStoreDoesNotTurnNoticesOn(t *testing.T) {
 		t.Fatalf("se encendieron los avisos de una tienda que ya operaba: %s", last)
 	}
 }
+
+// Uber contesta 403 user_not_allowed cuando quien conecta no administra la tienda; eso no es un
+// rechazo de las credenciales de la app y se distingue de cualquier otro 403.
+func TestActivateIntegrationDistinguishesStoreRoleRequired(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		code       int
+		roleErr    bool
+	}{
+		{"user_not_allowed", `{"code":"user_not_allowed","message":"User must be a store admin or manager"}`, 403, true},
+		{"otro 403", `{"code":"forbidden","message":"x"}`, 403, false},
+		{"403 sin JSON", `nope`, 403, false},
+		{"401 con el mismo code", `{"code":"user_not_allowed"}`, 401, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := &uberDePrueba{posCode: c.code, errBody: c.body}
+			err := clienteContra(t, f.server(t)).ActivateIntegration(context.Background(), "T", "store-1", "egb-1", "egb-c1")
+			if got := errors.Is(err, ErrStoreRoleRequired); got != c.roleErr {
+				t.Fatalf("ErrStoreRoleRequired=%v quiere %v (%v)", got, c.roleErr, err)
+			}
+			if !errors.Is(err, ErrAuth) {
+				t.Fatalf("debe seguir siendo ErrAuth: %v", err)
+			}
+			if err != nil && strings.Contains(err.Error(), "administrator") {
+				t.Fatalf("el texto de Uber no sale del paquete: %v", err)
+			}
+		})
+	}
+}

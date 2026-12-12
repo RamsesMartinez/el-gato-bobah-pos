@@ -692,3 +692,11 @@ func TestALateDecisionSaysWhyItCannotBeDecided(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreRoleRequiredIs422WithItsOwnCode(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Error(rec, fmt.Errorf("x: %w", domain.ErrPlatformStoreRoleRequired))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"PLATFORM_STORE_ROLE_REQUIRED"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
