@@ -74,6 +74,22 @@ select (select count(*) from t)::int as shifts,
        term.diferencia::numeric(12,2) as terminal_difference
   from pagos, mov, cajon, term;
 
+-- name: DaySummaryByMethod :many
+-- De qué se compone «Cobrado» (`sales` de DaySummaryMoney): el MISMO conjunto de cobros, los de los
+-- turnos cerrados del día, agrupado por forma de pago. Un pago dividido son varias filas de
+-- order_payments, así que cada parte cae en su método por su monto. Solo `amount`: la propina no es
+-- venta y el fondo no es un cobro. Las plataformas son métodos con su propio nombre; la terminal es
+-- la que quedó guardada en el cobro, no la de hoy. Se edita junto con `pagos` de DaySummaryMoney.
+select pm.name as method, coalesce(op.card_terminal_name, '') as terminal,
+       sum(op.amount)::numeric(12,2) as total
+  from order_payments op
+  join payment_methods pm on pm.id = op.payment_method_id
+ where op.register_session_id in (
+         select rs.id from register_sessions rs
+          where rs.business_date = sqlc.arg(day)::date and rs.status = 'cerrada')
+ group by pm.id, pm.name, pm.sort_key, coalesce(op.card_terminal_name, '')
+ order by pm.sort_key, 2;
+
 -- name: DaySummaryCashOuts :many
 -- Salidas a mano por concepto (sin gastos, traspasos, devoluciones ni propinas), netas de reversos.
 select coalesce(c.name, 'Sin concepto') as concept,

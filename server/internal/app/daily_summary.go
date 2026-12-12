@@ -142,6 +142,10 @@ func dailyCloseMessage(ctx context.Context, q *db.Queries, day pgtype.Date, base
 	if err != nil {
 		return mailtpl.Message{}, err
 	}
+	byMethod, err := q.DaySummaryByMethod(ctx, day)
+	if err != nil {
+		return mailtpl.Message{}, err
+	}
 	d := day.Time.Format("2006-01-02")
 	in := mailtpl.DailyClose{
 		Brand: MailBrand(ctx, q), Day: day.Time, Shifts: int(money.Shifts),
@@ -152,6 +156,13 @@ func dailyCloseMessage(ctx context.Context, q *db.Queries, day pgtype.Date, base
 	}
 	for _, o := range outs {
 		in.CashOuts = append(in.CashOuts, mailtpl.CashOut{Concept: o.Concept, Total: o.Total.StringFixed(2)})
+	}
+	for _, m := range byMethod {
+		label := m.Method
+		if m.Terminal != "" {
+			label += " · " + m.Terminal
+		}
+		in.ByMethod = append(in.ByMethod, mailtpl.CashOut{Concept: label, Total: m.Total.StringFixed(2)})
 	}
 	return mailtpl.RenderDailyClose(in)
 }

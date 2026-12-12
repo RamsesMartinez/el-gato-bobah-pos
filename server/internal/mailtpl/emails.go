@@ -20,6 +20,7 @@ type DailyClose struct {
 	TerminalDifference       string
 	CashOutsWithoutConcept   int
 	CashOuts                 []CashOut
+	ByMethod                 []CashOut // cobrado por forma de pago: Concept = forma, Total = monto
 	URL                      string
 }
 
@@ -33,6 +34,10 @@ func RenderDailyClose(d DailyClose) (Message, error) {
 	var outs []Row
 	for _, c := range d.CashOuts {
 		outs = append(outs, Row{Label: c.Concept, Value: Money(c.Total)})
+	}
+	var byMethod []Row
+	for _, m := range d.ByMethod {
+		byMethod = append(byMethod, Row{Label: m.Concept, Value: Money(m.Total)})
 	}
 	lead := ""
 	if d.CashOutsWithoutConcept > 0 {
@@ -50,6 +55,8 @@ func RenderDailyClose(d DailyClose) (Message, error) {
 		},
 		ButtonText: "Ver el día en la caja", ButtonURL: d.URL,
 		Sections: []Section{
+			{Title: "Cobrado por forma de pago", Head: "Forma de pago", ValueHead: "Monto", Rows: byMethod,
+				Empty: "Sin cobros.", Note: "Suma el cobrado. Las propinas y el fondo de caja no son ventas y no suman aquí."},
 			{Title: "Propinas", Head: "Concepto", ValueHead: "Monto", Rows: []Row{
 				{Label: "Cobradas", Value: Money(d.Tips)},
 				{Label: "Entregadas", Value: Money(d.TipsPaidOut)},
