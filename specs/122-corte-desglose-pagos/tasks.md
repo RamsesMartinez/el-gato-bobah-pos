@@ -17,6 +17,6 @@
 
 ## Phase 3: Cierre
 
-- [ ] T008 `cd server && go build ./... && go test ./...` y `make test-integration`; `/revision-de-codigo`.
-- [ ] T009 Prueba local con base restaurada y mailpit: la suma cuadra con un corte real (sin montos en el repo).
-- [ ] T010 `make ci-local`, PR a `develop`, merge con develop al día y CI en verde; `make cerrar-worktree datos=1`.
+- [x] T008 `cd server && go build ./... && go test ./...` y `make test-integration`; `/revision-de-codigo`.
+- [x] T009 Prueba local con base restaurada y mailpit: la suma cuadra con un corte real (sin montos en el repo).
+- [x] T010 `make ci-local`, PR a `develop`, merge con develop al día y CI en verde; `make cerrar-worktree datos=1`.
