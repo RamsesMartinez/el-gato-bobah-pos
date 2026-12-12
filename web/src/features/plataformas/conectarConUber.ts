@@ -25,6 +25,8 @@ export function textoDeFalla(e: unknown): string {
       return 'No se dio permiso en Uber Eats, así que no se conectó nada.';
     case 'PLATFORM_STORE_TAKEN':
       return 'Esa tienda ya está conectada en otro negocio.';
+    case 'PLATFORM_STORE_ROLE_REQUIRED':
+      return 'Entra a Uber con un usuario administrador o gerente de esa tienda.';
     case 'PLATFORM_CREDENTIALS_REJECTED':
     case 'PLATFORM_CREDENTIALS_MISSING_SCOPES':
     case 'PLATFORM_NOT_CONFIGURED':

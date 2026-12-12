@@ -26,6 +26,8 @@ export function RegresoDeUberPage() {
   // Un fallo al conectar UNA tienda: la autorización sigue vigente y se elige otra sin volver a Uber.
   const [fallaAlConectar, setFallaAlConectar] = useState<string | null>(null);
   const [elegida, setElegida] = useState<TiendaDeLaCuenta | null>(null);
+  // Falta de rol: la sesión de Uber no sirve para esa tienda, y la salida es iniciar otra.
+  const [sinRol, setSinRol] = useState(false);
   const [conectando, setConectando] = useState(false);
   const [listo, setListo] = useState<TiendaConectada | null>(null);
   // El regreso se canjea UNA vez: el state es de un solo uso, y StrictMode monta dos veces.
@@ -55,7 +57,10 @@ export function RegresoDeUberPage() {
       setElegida(null);
     } catch (e) {
       setElegida(null);
-      if (e instanceof ApiError && e.code === 'CONNECT_ATTEMPT_INVALID') setFalla(textoDeFalla(e));
+      if (e instanceof ApiError && e.code === 'PLATFORM_STORE_ROLE_REQUIRED') {
+        setSinRol(true);
+        setFalla(textoDeFalla(e));
+      } else if (e instanceof ApiError && e.code === 'CONNECT_ATTEMPT_INVALID') setFalla(textoDeFalla(e));
       else setFallaAlConectar(textoDeFalla(e));
     } finally {
       setConectando(false);
@@ -89,7 +94,7 @@ export function RegresoDeUberPage() {
           {falla && (
             <VStack align="start" gap={3} mb={4}>
               <Text color="fg.error">{falla}</Text>
-              <Button minH="44px" onClick={otraVez}><LuPlug /> Volver a intentar</Button>
+              <Button minH="44px" onClick={otraVez}><LuPlug /> {sinRol ? 'Conectar desde Uber Eats' : 'Volver a intentar'}</Button>
             </VStack>
           )}
           {!falla && !cuenta && <Text color="fg.muted">Conectando con Uber Eats…</Text>}
