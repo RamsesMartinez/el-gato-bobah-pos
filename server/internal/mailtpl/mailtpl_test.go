@@ -28,6 +28,8 @@ func dailyClose() DailyClose {
 		CashOuts: []CashOut{{Concept: "Gas", Total: "450.00"},
 			{Concept: "Pago a proveedor de verduras, frutas y abarrotes del mercado de abastos zona oriente, factura FACT-2026-000123-ABASTOS-ORIENTE", Total: "1234567.89"},
 			{Concept: "Hielo <script>alert(1)</script>", Total: "180.00"}},
+		ByMethod: []CashOut{{Concept: "Efectivo", Total: "5000.00"}, {Concept: "Tarjeta débito · Terminal barra", Total: "4345.67"},
+			{Concept: "Uber Eats", Total: "3000.00"}},
 		URL: "https://pos.ejemplo.mx/caja/historico?desde=2026-12-03&hasta=2026-12-03",
 	}
 }
