@@ -1,6 +1,7 @@
 DELETE /api/v1/admin/categories/{id}/image admin,gerente
 DELETE /api/v1/admin/platform-menus/connections/{id}/ admin,gerente
 DELETE /api/v1/admin/platform-menus/connections/{id}/exclusions/{externalId} admin,gerente
+DELETE /api/v1/admin/platform-menus/connections/{id}/integration admin
 DELETE /api/v1/admin/platform-menus/connections/{id}/links/{externalId} admin,gerente
 DELETE /api/v1/admin/platform-menus/connections/{id}/local-exclusions admin,gerente
 DELETE /api/v1/admin/products/{id}/groups/{groupId} admin,gerente
@@ -26,6 +27,7 @@ GET /api/v1/admin/platform-menus/connections admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/board admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/candidates admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/differences admin,gerente
+GET /api/v1/admin/platform-menus/connections/{id}/integration admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/links/count admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/pairing admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/prices admin,gerente
@@ -78,6 +80,7 @@ GET /api/v1/payment-methods/all admin,gerente
 GET /api/v1/permissions admin
 GET /api/v1/platform-settlements admin,gerente
 GET /api/v1/platform-settlements/summary admin,gerente
+GET /api/v1/platform-stores/status admin,gerente,cajero,mesero
 GET /api/v1/pos/folio-names admin,gerente,cajero,mesero
 GET /api/v1/pos/menu admin,gerente,cajero,mesero
 GET /api/v1/pos/menu/sold-out admin,gerente,cajero,mesero
@@ -148,6 +151,7 @@ GET /api/v1/waste/today admin,gerente,cajero,mesero
 PATCH /api/v1/admin/categories/{id} admin,gerente
 PATCH /api/v1/admin/groups/{id} admin,gerente
 PATCH /api/v1/admin/modifier-options/{id} admin,gerente
+PATCH /api/v1/admin/platform-menus/connections/{id}/integration admin
 PATCH /api/v1/admin/products/{id} admin,gerente
 PATCH /api/v1/admin/public-menu admin,gerente
 PATCH /api/v1/branches/{id}/code admin,gerente
@@ -173,6 +177,9 @@ POST /api/v1/admin/modifier-options/{id}/composition/confirm admin,gerente
 POST /api/v1/admin/platform-menus/connections admin,gerente
 POST /api/v1/admin/platform-menus/connections/{id}/links/batch admin,gerente
 POST /api/v1/admin/platform-menus/connections/{id}/read admin,gerente
+POST /api/v1/admin/platform-menus/uber/connect/activate admin
+POST /api/v1/admin/platform-menus/uber/connect/return admin
+POST /api/v1/admin/platform-menus/uber/connect/start admin
 POST /api/v1/admin/products/ admin,gerente
 POST /api/v1/admin/products/{id}/composition/confirm admin,gerente
 POST /api/v1/admin/products/{id}/duplicate admin,gerente
@@ -232,6 +239,8 @@ POST /api/v1/orders/{id}/quote admin,gerente,cajero,mesero
 POST /api/v1/orders/{id}/refund admin,gerente
 POST /api/v1/orders/{id}/status admin,gerente,cajero,mesero
 POST /api/v1/orders/{id}/write-off admin,gerente
+POST /api/v1/platform-stores/{id}/pause admin,gerente,cajero
+POST /api/v1/platform-stores/{id}/reopen admin,gerente,cajero
 POST /api/v1/reports/resend admin,gerente
 POST /api/v1/roles admin
 POST /api/v1/roles/{id}/deactivate admin
@@ -296,6 +305,7 @@ PUT /api/v1/orders/{id}/lines/{lineId}/modifiers admin,gerente,cajero,mesero
 PUT /api/v1/orders/{id}/settlement admin,gerente
 PUT /api/v1/platform-prices/modifier-option admin,gerente,cajero
 PUT /api/v1/platform-prices/product admin,gerente,cajero
+PUT /api/v1/platform-stores/{id}/prep-time admin,gerente
 PUT /api/v1/settings/cash-close admin,gerente
 PUT /api/v1/settings/cash-close/opener-clock-out admin,gerente
 PUT /api/v1/settings/charge-without-register admin,gerente

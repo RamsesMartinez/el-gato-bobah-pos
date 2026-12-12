@@ -90,6 +90,23 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   confirmaba y no se hacía nada, y con una alarma que suena hasta que alguien decide eso es una
   tableta sonando para siempre. La hora del filtro la pone el servicio (`@now`), no `now()`: es la
   misma con la que decide al aceptar, y se prueba con reloj fijo.
+- **Desconectar cuenta igual que la lista: el vencido no cuenta** (issue #468). Uber cancela solo el
+  pedido que nadie aceptó y no manda aviso; la fila queda `pendiente` días. `CountPendingIncomingOrdersOfConnection`
+  filtra por `decide_before` con la hora del servicio, como `ListPendingIncomingOrders`.
+- **Encender la integración manda el objeto completo** (issue #467, medido en el sandbox el 2026-12-11):
+  tras apagar, Uber devuelve la tienda sin `is_order_manager` ni `webhooks_version`, y un PATCH con
+  solo `integration_enabled` responde 204 sin cambiar nada. `UpdateIntegration` manda con `integration_enabled=true`
+  también `is_order_manager:true`, `require_manual_acceptance:false` y `webhooks_config` con
+  `webhooks_version:"1.0.0"` y los tres bloques; el GET no trae `is_order_manager`, así que no se puede depender de él.
+- **Encender desde apagado pide los avisos de entrega encendidos** (issue #471, medido en el sandbox el
+  2026-12-11): al apagar, Uber deja `delivery_status_webhooks` en false y el GET ya no recuerda el valor
+  de antes. Si el cambio no dice nada de los avisos, `UpdateIntegration` los manda en true; si los
+  pide apagados, gana lo pedido. A una tienda que ya recibe pedidos no se le tocan.
+- **No hay aviso de «otro sistema recibe los pedidos»** (issue #471): salía siempre porque el GET no
+  trae `is_order_manager`. El interruptor «Recibir pedidos en el POS» ya dice si este POS los recibe.
+- **La hoja «Pedidos y avisos» muestra lo que Uber guardó, no lo pedido** (issue #467): Uber puede responder
+  200/204 a un cambio de `pos_data` y dejarlo igual. Si lo releído no coincide con lo pedido, el interruptor
+  vuelve al valor de Uber y la hoja lo dice.
 - **Primero la plataforma, después la base, también al rechazar.** Si la plataforma no confirma el
   rechazo, el pedido sigue pendiente y sonando: allá también sigue esperando.
 - **La tableta que pierde una carrera recibe 409 `ALREADY_DECIDED`**, también cuando choca con el
@@ -396,6 +413,143 @@ Notas de mecánica de esta área: lo que no se ve en el código ni en la pantall
   para que la consulta de cada minuto no se cuele). Un `event_time` en el futuro vale la hora de
   recepción, igual que uno ausente o que no sea número. Un estado desconocido se confirma sin tocar nada. El aviso no trae repartidor ni hora
   estimada: eso lo sigue llenando la consulta, que no se apaga.
-- **Pendiente**: `store.provisioned` también llegó rechazado como 400 «sin tienda» tras el PATCH. No
-  se revisó su cuerpo (vive en la base de app-dev); hoy el POS no hace nada con ese tipo aunque
-  autentique, así que solo cambiaría el 400 por un 200.
+- **Avisos de tienda** (`store.provisioned`, `store.deprovisioned`, `store.status.changed`; medido el
+  2026-12-10): la tienda viene en la RAÍZ (`store_id`), no en `meta`, y **no trae `event_id`**. Se
+  resuelven con esa tienda y la misma firma; la llave de idempotencia es `sha256:` + el SHA-256 del
+  cuerpo crudo (el mismo aviso reintentado es uno solo). Solo estos tipos: un pedido sin `event_id`
+  sigue rechazado. El POS no hace nada más con ellos: autentican, quedan registrados y se confirman 200.
+
+## Pedidos de Uber completos: cancelar, alergias y pedido fallido (spec 114)
+
+Lo que exige Uber para verificar la integración («Quality & Performance Standards»).
+
+- **Cancelar hacia Uber un pedido aceptado.** `POST /orders/{id}/cancel` de un pedido que entró
+  por la API de Uber exige `platformReason` (seis llaves propias que se traducen a los códigos de
+  Cancel Order v1; `other` con detalle de 3 a 180 caracteres). La cancelación de siempre
+  (`CancelarConDevolucion`) corre en su transacción y **al final**, todavía dentro de ella, se le
+  avisa a Uber (`CancelacionCmd.BeforeCommit`). Si Uber no confirma, se deshace y el pedido queda
+  como estaba: 409 `PLATFORM_DID_NOT_CONFIRM`, o `PLATFORM_CANCEL_REFUSED` si Uber responde 404 (allá
+  ya terminó). Lo que el POS no cancela (entregado, con entregas) falla antes de llamar a Uber.
+  - El aviso `orders.cancel`/`orders.failure` que Uber manda después encuentra el pedido ya
+    cancelado y no hace nada: sin segunda devolución ni aviso a la tableta.
+  - Hueco aceptado (`ponytail:` en `CancelPOSOrder`): si Uber confirma y el commit falla, el pedido
+    sigue vivo aquí hasta que llega ese aviso de Uber.
+  - La ruta va en la lista blanca como forma exacta (`^/v1/eats/orders/[^/]+/cancel$`).
+  - DiDi por API se sigue cancelando solo en el POS.
+  - Cancelar un pedido de Uber desde la pantalla de venta o la de turno responde «cancélalo desde
+    Pedidos para elegir el motivo»: solo la hoja del tablero ofrece los motivos.
+- **Alergias e instrucciones de la orden** (migración 0148). Se leen de `special_requests.allergy`
+  por renglón (platillo u opción; objeto o arreglo) y de `cart.special_instructions`. Se guardan ya
+  escritas para cocina («Sin: lácteos, cacahuate · «…»») en `platform_incoming_order_lines.allergy`
+  y `platform_incoming_orders.special_instructions`, y al aceptar se copian a `order_lines.allergy`
+  (platillo y opciones juntos) y `orders.notes`. Partir la cuenta copia la alergia.
+  - **Lo que no se puede pasar completo se rechaza solo** con `SPECIAL_INSTRUCTIONS`: forma
+    desconocida, «otro» sin texto, alérgeno sin tipo, alergia de más de 1000 caracteres (4000 con
+    las opciones) o instrucciones de más de 1000. **Una alergia nunca se recorta.** El rechazo se
+    guarda (`rechazado`, `deny_reason = special_instructions`, responde quien capturó el acceso de
+    Uber) en la misma transacción que el pedido y se le avisa a Uber al final: si Uber no confirma,
+    no queda fila y el aviso responde error. Nunca suena en la tableta. Log
+    `platform_order_auto_rejected`, sin detalle.
+  - La alergia es dato de salud: no va a logs y el respaldo anónimo la borra.
+  - **Un campo nuevo del pedido entrante pasa por DOS traducciones**: `Pendientes`
+    (`PedidoPendiente`) y la forma común `domain.IncomingOrder` (`IncomingOrdersService.Pending`),
+    que es la que sirve `GET /orders/incoming`. La prueba con usuario nuevo encontró la alergia en la
+    base y ausente en la tarjeta porque solo se movió la primera; lo cubre
+    `TestAllergiesReachTheCardTheBoardAndTheKitchen`.
+  - En el traslape de una subida, un aviso que atiende la API anterior guarda el pedido sin
+    alergia. Mientras Uber no encienda las alergias en la tienda no llegan.
+- **`orders.failure` y webhooks_version 1.0.0.** Con 1.0.0 Uber manda `orders.failure` en vez de
+  `orders.cancel` (se tratan igual), agrega `orders.scheduled.notification` (entra como pedido
+  nuevo) y cambia la liga del detalle a `/v1/delivery/order/{id}`, cuya forma el POS no interpreta:
+  el cliente la lee como `/v2/eats/order/{id}` en el mismo host (mismo id; `ponytail:` en
+  `v2OrderLink`). `delivery.state_changed` no cambia.
+- **Qué se enciende en Uber, y lo hace una persona en la tienda de prueba**: `webhooks_version`
+  1.0.0 (`PATCH /pos_data`) y pedirle a Uber que encienda las alergias. Después: un pedido con
+  alergia y una cancelación desde el POS.
+
+## Estado de la tienda de Uber Eats (spec 115)
+
+- **Las tres capacidades que Uber revisa para verificar la integración**: leer el estado
+  (`GET /v1/delivery/store/{id}/status`), pausar o reabrir (`POST …/update-store-status`) y el tiempo
+  de preparación (`POST …/update-store-prep-time`, que se lee de `GET /v1/delivery/store/{id}` en
+  `prep_times.default_value`). Las dos escrituras son formas exactas en
+  [solo_lectura.go](../../server/internal/uber/solo_lectura.go) (`exactWriteRoute`, que rechaza `.` y
+  `..`); los datos de la tienda, su reparto propio y sus días festivos siguen cerrados.
+- **Las escrituras de tienda van con su PROPIO token** (`storeWriteScope`:
+  `eats.store eats.store.status.write`, cacheado aparte del de lectura). Medido en app-dev el
+  2026-12-11: pausar con el token de lectura (`eats.store eats.order eats.report`) da 401/403, aunque la
+  referencia de *Set Store Status* diga `eats.store`. No va en el token de lectura porque Uber niega el
+  token ENTERO si se pide un scope que la app no tiene: una app sin `eats.store.status.write` se
+  quedaría sin pedidos ni menú. Así, solo fallan pausar, reabrir y preparación, con «La app de Uber
+  Eats no tiene permiso…». La app de producción necesita ese scope aprobado por Uber.
+- **El detalle de la tienda viene dentro de `store`** (`{"store":{"prep_times":{"default_value":900}}}`,
+  medido en el sandbox), no plano como el ejemplo de la referencia; se leen las dos formas. Si esa
+  lectura falla, el estado se muestra igual y queda el log `platform_store_prep_time_unavailable`.
+- **El estado no se guarda**: vive en Uber. El servidor reusa la última lectura de cada tienda 15 s
+  (en memoria del proceso; con varias réplicas cada una pregunta) y la descarta al escribir y con el
+  aviso `store.status.changed`, que es «delgado» (no trae el estado). Las tabletas preguntan cada
+  45 s y al oír `platform.store.status_changed` por /events: peor caso sin aviso, un minuto.
+- **Pausar siempre lleva hora de regreso** (Uber lo exige): 15 min, 30 min, 1 h, 2 h o «resto del
+  día» (23:59 del negocio, con piso de 15 min). Se manda en UTC con el motivo fijo «Paused from POS».
+- **Solo se reabre una pausa** de la tienda o del POS. Fuera de horario, pausada por Uber u oculta por
+  soporte no ofrece botón; con `offline_reason_metadata = INCIDENT_DETECTED_ON_ORDER_MANAGEMENT_APPLICATION`
+  tampoco, y si se intenta Uber responde 400 «…outage…» → 409 `STORE_REOPEN_BLOCKED`.
+- **Bitácora en la misma transacción que la llamada a Uber**: si Uber no confirma, no queda renglón.
+  Acciones `platform_store.paused|reopened|prep_time_changed` sobre `platform_connection`.
+- **Permisos**: ver el estado, cualquiera con sesión (la franja de pausa es para todos); pausar y
+  reabrir, `platforms.store_pause` (0147: admin, gerente y cajero por herencia); el tiempo de
+  preparación, `platforms.configure`.
+- **Dónde**: botón en el encabezado de Pedidos y franja arriba de «En curso» mientras haya pausa
+  (maqueta C), y el mismo bloque en Plataformas › Resumen.
+- **Probar en local**: con `PLATFORM_ORDERS_SIMULATED=true` el estado vive en memoria (abierta,
+  15 min) y las acciones lo cambian sin hablar con Uber.
+- **Lo que falta probar en la tienda de prueba de Uber**: pausar 15 min y ver en Uber Eats Orders que
+  los pedidos quedan pausados; reabrir; cambiar el tiempo de preparación; que llegue
+  `store.status.changed` (pide `eats.store.status.notification`) y refresque la tableta; y qué
+  responde Uber si falta el scope de escritura.
+
+## Conectar la tienda de Uber desde el POS (spec 116)
+
+Las cuatro operaciones de *Integration Configuration* que Uber exige para producción: conectar
+(*Activate*), consultar (*Retrieve*), cambiar (*Update*) y desconectar (*Remove*).
+
+- **Conectar es OAuth `authorization_code` con `eats.pos_provisioning` y PKCE S256.** «Conectar una
+  tienda desde Uber Eats» (Plataformas › Conexión, con `platforms.credentials` y el acceso a la app
+  capturado) manda a la persona dueña a iniciar sesión en Uber. Uber regresa a
+  `APP_BASE_URL + /plataformas/uber/regreso`, una **pantalla** del POS (no una ruta de la API: la
+  cookie de sesión es `SameSite=Strict` y en la navegación desde uber.com no viaja). La pantalla manda
+  solo `code`, `state` y `error` a `POST /admin/platform-menus/uber/connect/return`.
+- **La liga de regreso se registra EXACTA en el portal de Uber**, una por app:
+  `https://app-dev.elgatobobah.com/plataformas/uber/regreso` en la de prueba y
+  `https://app.elgatobobah.com/plataformas/uber/regreso` en la de producción. Si cambia `APP_BASE_URL`,
+  cambia la liga. La URL de política de privacidad no existe en el producto: la publica el dueño
+  fuera de este repositorio.
+- **El `state` y el verificador PKCE viven en memoria del proceso**, 10 min, ligados a empresa y
+  usuario; el `state` se consume antes de canjear. Un regreso ajeno no consume el state del dueño. El
+  token de la persona también vive solo en memoria (10 min) y nunca va a la base, a un log ni al
+  navegador. Una subida a media conexión pide empezar de nuevo.
+- **Al conectar** se manda `is_order_manager: true`, `require_manual_acceptance: false`,
+  `integrator_store_id = egb-<id de conexión>`, `integrator_brand_id = egb-c<empresa>` y
+  `webhooks_config` con `webhooks_version` 1.0.0 y avisos de entrega encendidos. **Recibir pedidos no
+  se enciende solo**: el interruptor «Recibir pedidos en el POS» (`integration_enabled`) lo prende,
+  como pide la guía de lanzamiento de Uber. La conexión del POS se da de alta (o se reactiva, con su
+  sucursal, parejas y precios) con un `insert … on conflict` en la misma transacción que la llamada:
+  si Uber no confirma, no queda tienda ni bitácora. Una tienda activa en **otro negocio** se rechaza
+  (`candidatas_del_aviso`): con la misma tienda en dos, sus avisos quedan ambiguos y no entran en
+  ninguno.
+- **Cambiar lee antes**: el `PATCH` reemplaza `webhooks_config` completo, así que se manda tal cual se
+  leyó, cambiando solo `delivery_status_webhooks.is_enabled`. Leer, cambiar y desconectar van con el
+  token de lectura de la app (`eats.store`).
+- **Desconectar**: se apaga la conexión y se cuentan los pedidos por aceptar en la misma
+  transacción (con alguno, 409 y no se habla con Uber); luego `DELETE pos_data`; si Uber falla se
+  vuelve a encender. Un 404 de Uber (ya no estaba) se toma como desconectada. La tienda queda
+  inactiva con su emparejamiento; los pedidos ya aceptados siguen en el POS y su «listo» a Uber
+  puede fallar y rendirse. Una tienda de Uber activa ya **no se «quita»**: primero se desconecta.
+- **Lista blanca**: `POST|PATCH|DELETE ^/v1/eats/stores/[^/]+/pos_data$` sin `.` ni `..`; nada más.
+- **Bitácora**: `platform_store.connected|integration_changed|disconnected` sobre `platform_connection`.
+- **Probar en local**: `UBER_EATS_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true`. Uber queda
+  simulado entero (acepta cualquier credencial, la liga de autorización regresa directo a la
+  pantalla con dos tiendas de prueba): nada de lo local habla con Uber.
+- **No verificado contra Uber**: que acepte PKCE, que permita `DELETE pos_data` con el token de la
+  app (la guía lo pone en la lista del token de la persona), y la llegada real desde uber.com con la
+  cookie `Strict`.

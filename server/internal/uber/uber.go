@@ -38,9 +38,12 @@ var (
 	// van envueltos en ErrAuth para que la clase de fallo de siempre no cambie.
 	ErrCredentialsRejected = errors.New("uber: la plataforma no reconoce esas credenciales")
 	ErrMissingScopes       = errors.New("uber: la app no tiene los permisos que el sistema pide")
-	ErrUnavailable         = errors.New("uber: la plataforma no respondió")
-	ErrRespuesta           = errors.New("uber: respuesta inválida")
-	ErrVacio               = errors.New("uber: el menú volvió sin productos")
+	// ErrStoreRoleRequired: 403 user_not_allowed, quien conecta no administra la tienda. Va envuelto
+	// en ErrAuth como los otros rechazos.
+	ErrStoreRoleRequired = errors.New("uber: la persona no es administradora ni gerente de la tienda")
+	ErrUnavailable       = errors.New("uber: la plataforma no respondió")
+	ErrRespuesta         = errors.New("uber: respuesta inválida")
+	ErrVacio             = errors.New("uber: el menú volvió sin productos")
 	// ErrTruncado: la respuesta pasó el techo. Comparar un menú a medias reporta como «falta
 	// arriba» lo que sí está publicado — el edge case que el spec nombra.
 	ErrTruncado = errors.New("uber: el menú no cabe en una lectura")
@@ -60,10 +63,12 @@ type Client struct {
 	// Dos clientes con dos guardias distintos, y es la parte que sostiene la garantía: el de menú
 	// no deja pasar nada que no sea GET, y el de token acepta POST pero solo contra el host de
 	// autenticación. Con uno solo, el POST del token sería la puerta trasera del otro.
-	http  *http.Client
-	auth  *http.Client
-	tok   tokenCache
-	ahora func() time.Time
+	http *http.Client
+	auth *http.Client
+	tok  tokenCache
+	// tokWrite: el de las escrituras de tienda, con su propio scope (ver storeWriteScope).
+	tokWrite tokenCache
+	ahora    func() time.Time
 }
 
 // New arma el cliente para el ambiente pedido. `ambiente` ya viene validado por config: solo

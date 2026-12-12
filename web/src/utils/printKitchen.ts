@@ -67,10 +67,12 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
         .map((m, i) => `<div class="mod">+ ${esc(nombres[i])}${m.quantity > 1 ? ` x${m.quantity}` : ''}</div>`)
         .join('');
       const nota = l.notes ? `<div class="nota">${esc(l.notes)}</div>` : '';
-      return `<div class="linea"><div class="prod">${l.quantity}x ${esc(l.productName)}</div>${mods}${nota}</div>`;
+      const alergia = l.allergy ? `<div class="alergia">ALERGIA: ${esc(l.allergy)}</div>` : '';
+      return `<div class="linea"><div class="prod">${l.quantity}x ${esc(l.productName)}</div>${mods}${nota}${alergia}</div>`;
     })
     .join('');
 
+  const instrucciones = order.notes ? `<div class="instrucciones">INSTRUCCIONES: ${esc(order.notes)}</div>` : '';
   const quien = order.customerName ? `<div class="quien">${esc(order.customerName)}</div>` : '';
 
 // Tipografía grande y de ancho fijo: se lee de lejos, con las manos ocupadas y bajo la luz de una
@@ -90,6 +92,10 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
   .prod { font-size: 20px; font-weight: 700; }
   .mod { font-size: 16px; padding-left: 14px; }
   .nota { font-size: 16px; font-weight: 700; padding-left: 14px; text-transform: uppercase; }
+  /* La alergia sale como un renglón más bajo su platillo, sin resaltar (dueño, 2026-12-11): también
+     se imprime en papel térmico. El énfasis vive en la pantalla. */
+  .alergia { font-size: 16px; font-weight: 700; padding-left: 14px; text-transform: uppercase; }
+  .instrucciones { font-size: 16px; font-weight: 700; border: 2px solid #000; padding: 3px 6px; margin-bottom: 8px; }
   /* Lo primero que se lee del papel: sin esto, cocina no distingue un agregado de un pedido nuevo
      con el mismo nombre y prepara dos veces. */
   .agregado { font-size: 22px; font-weight: 800; letter-spacing: 2px; }
@@ -103,6 +109,6 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
   </div>
   <div class="hora">${horaTxt}</div>
 </div>
-${quien}${lineas}
+${quien}${instrucciones}${lineas}
 </body></html>`;
 }

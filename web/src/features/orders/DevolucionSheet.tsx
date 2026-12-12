@@ -8,6 +8,7 @@ import { parseMonto, round2 } from '../../domain/numeros';
 import { money } from '../../utils/format';
 import type { BoardOrder } from '../../types/pos';
 import { orderRef } from '../../utils/orderRef';
+import { DETALLE_MAX, DETALLE_MIN, MOTIVOS_DE_CANCELACION } from './motivosDeCancelacion';
 
 // 44 px es el mínimo con el que un dedo acierta a la primera.
 const TAP = '44px';
@@ -27,7 +28,9 @@ interface Props {
   cancelando?: boolean;
   enviando: boolean;
   onCerrar: () => void;
-  onConfirmar: (monto: number, motivo: string, folio: string) => void;
+  // `plataforma` solo viaja con un pedido de plataforma: la llave del motivo que ella entiende y,
+  // con «Otro motivo», lo que escribió quien opera.
+  onConfirmar: (monto: number, motivo: string, folio: string, plataforma?: { reason: string; details?: string }) => void;
   // Lo cobrado con tarjeta se devuelve en la terminal y pide su folio (spec 032, punto 10).
   tarjeta?: { terminales: string[]; pideFolio: boolean };
 }
@@ -56,16 +59,27 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
   const [monto, setMonto] = useState(queda > 0 ? String(queda) : '');
   const [motivo, setMotivo] = useState(MOTIVOS[0]);
   const [folio, setFolio] = useState('');
+  // Con la plataforma el motivo arranca VACÍO: uno puesto de antemano se confirma sin leerlo.
+  const dePlataforma = cancelando === true && pedido.platformCancel === true;
+  const [llave, setLlave] = useState('');
+  const [detalle, setDetalle] = useState('');
+  const motivoDePlataforma = MOTIVOS_DE_CANCELACION.find((x) => x.value === llave);
+  const detalleOk = detalle.trim().length >= DETALLE_MIN;
+  const faltaMotivo = dePlataforma && (!motivoDePlataforma || (llave === 'other' && !detalleOk));
 
   const m = parseMonto(monto);
   const valor = m.estado === 'valido' ? m.valor : NaN;
   // Cancelar un pedido SIN cobros no devuelve nada: solo pide el motivo. Exigirle un monto sería
   // pedirle al cajero que devuelva un dinero que nunca entró.
   const soloCancelar = cancelando === true && cobrado <= 0;
-  const impedimento = soloCancelar
-    ? (motivo.trim() === '' ? 'sin-motivo' as const : null)
-    : sePuedeDevolver(valor, cobrado, yaDevuelto, motivo);
-  const faltaFolio = !soloCancelar && tarjeta?.pideFolio === true && folio.trim() === '';
+  // Con la plataforma el monto no se edita: cancelar devuelve todo lo cobrado, y lo hace ella.
+  const impedimento = dePlataforma
+    // El motivo de la plataforma se exige aparte (`faltaMotivo`); aquí solo cuenta el dinero.
+    ? (soloCancelar ? null : sePuedeDevolver(queda, cobrado, yaDevuelto, 'plataforma'))
+    : soloCancelar
+      ? (motivo.trim() === '' ? 'sin-motivo' as const : null)
+      : sePuedeDevolver(valor, cobrado, yaDevuelto, motivo);
+  const faltaFolio = !dePlataforma && !soloCancelar && tarjeta?.pideFolio === true && folio.trim() === '';
 
   return (
     <DrawerRoot open={visible} placement="bottom" size="md"
@@ -73,7 +87,9 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
       <DrawerBackdrop />
       <DrawerContent borderTopRadius="2xl">
         <DrawerCloseTrigger />
-        <VStack align="stretch" gap={3} p={4} pb={5}>
+        {/* Con el campo de detalle y el teclado, la hoja no cabe en 600 px: el cuerpo desplaza. */}
+        <VStack align="stretch" gap={3} p={4} pb={5}
+          {...(dePlataforma ? { maxH: '85dvh', overflowY: 'auto' } : {})}>
           <Box>
             <Text fontWeight="800" fontSize="lg">
               {soloCancelar ? 'Cancelar pedido' : cancelando ? 'Cancelar y devolver' : 'Devolver dinero'}
@@ -83,7 +99,11 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
             </Text>
           </Box>
 
-          {!soloCancelar && (
+          {dePlataforma && !soloCancelar && (
+            <Text fontSize="sm" fontWeight="700">{`Se devuelve ${money(queda, pedido.currency)}`}</Text>
+          )}
+
+          {!dePlataforma && !soloCancelar && (
           <>
           {/* De dónde sale el tope, a la vista. Un monto que se rechaza sin decir contra qué se
               comparó manda al operador a adivinar. */}
@@ -114,7 +134,7 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
           </>
           )}
 
-          {!soloCancelar && tarjeta?.pideFolio && (
+          {!dePlataforma && !soloCancelar && tarjeta?.pideFolio && (
             <Box>
               <Text fontSize="sm" fontWeight="600" mb={1}>
                 {tarjeta.terminales.length > 0
@@ -126,14 +146,38 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
             </Box>
           )}
 
-          <Box>
-            <Text fontSize="sm" color="fg.muted" mb={1}>Por qué</Text>
-            <Picker value={motivo} onChange={setMotivo} title="Motivo"
-              options={MOTIVOS.map((v) => ({ value: v, label: v }))} />
-          </Box>
+          {dePlataforma ? (
+            <>
+              <Box>
+                <Text fontSize="sm" color="fg.muted" mb={1}>Motivo</Text>
+                <Picker value={llave} onChange={setLlave} title="Motivo"
+                  options={MOTIVOS_DE_CANCELACION.map((x) => ({ value: x.value, label: x.label }))} />
+              </Box>
+              {llave === 'other' && (
+                <Input minH={TAP} aria-label="Detalle del motivo" placeholder="Escribe el motivo" maxLength={DETALLE_MAX}
+                  value={detalle} onChange={(e) => setDetalle(e.target.value)}
+                  // El teclado se come media pantalla: sin esto el campo queda tapado.
+                  onFocus={(e) => e.currentTarget.scrollIntoView?.({ block: 'center' })} />
+              )}
+              {!soloCancelar && (
+                <Text fontSize="sm" color="fg.muted">El dinero se devuelve por {pedido.platformName || 'la plataforma'}</Text>
+              )}
+            </>
+          ) : (
+            <Box>
+              <Text fontSize="sm" color="fg.muted" mb={1}>Por qué</Text>
+              <Picker value={motivo} onChange={setMotivo} title="Motivo"
+                options={MOTIVOS.map((v) => ({ value: v, label: v }))} />
+            </Box>
+          )}
 
           {/* Por qué está apagado el botón. Un botón muerto sin razón visible es la peor forma de
               rechazar algo: el operador toca, no pasa nada, y vuelve a tocar. */}
+          {faltaMotivo && (
+            <Text fontSize="sm" color="fg.muted" role="status">
+              {llave === 'other' ? 'Escribe el motivo' : 'Elige el motivo'}
+            </Text>
+          )}
           {impedimento && (
             <Text fontSize="sm" color="fg.error" role="status">
               {porQueNoSeDevuelve(impedimento)}
@@ -141,11 +185,19 @@ export function DevolucionSheet({ pedido, cancelando, enviando, onCerrar, onConf
           )}
 
           <Button size="lg" h="56px" colorPalette="red" fontWeight="800"
-            loading={enviando} disabled={impedimento !== null || faltaFolio}
-            onClick={() => onConfirmar(soloCancelar ? 0 : round2(valor), motivo, folio.trim())}>
+            loading={enviando} disabled={impedimento !== null || faltaFolio || faltaMotivo}
+            onClick={() => {
+              if (dePlataforma && motivoDePlataforma) {
+                const texto = llave === 'other' ? detalle.trim() : motivoDePlataforma.label;
+                onConfirmar(soloCancelar ? 0 : queda, texto, '',
+                  llave === 'other' ? { reason: llave, details: texto } : { reason: llave });
+                return;
+              }
+              onConfirmar(soloCancelar ? 0 : round2(valor), motivo, folio.trim());
+            }}>
             {soloCancelar
               ? 'Cancelar pedido'
-              : `${cancelando ? 'Cancelar y devolver' : 'Devolver'} ${impedimento ? '' : money(round2(valor), pedido.currency)}`}
+              : `${cancelando ? 'Cancelar y devolver' : 'Devolver'} ${impedimento ? '' : money(dePlataforma ? queda : round2(valor), pedido.currency)}`}
           </Button>
         </VStack>
       </DrawerContent>

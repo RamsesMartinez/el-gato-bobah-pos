@@ -678,6 +678,10 @@ func TestALateDecisionSaysWhyItCannotBeDecided(t *testing.T) {
 	if status, body := errorOf(t, fmt.Errorf("%w: Uber Eats", domain.ErrPlatformDidNotConfirm)); status != 409 || body.Code != "PLATFORM_DID_NOT_CONFIRM" {
 		t.Errorf("la plataforma no confirmó = %d %s", status, body.Code)
 	}
+	// «Allá ya no se puede cancelar» (spec 114) no es «no confirmó»: reintentar no sirve.
+	if status, body := errorOf(t, fmt.Errorf("%w: HTTP 404", domain.ErrPlatformCancelRefused)); status != 409 || body.Code != "PLATFORM_CANCEL_REFUSED" {
+		t.Errorf("la plataforma ya no deja cancelar = %d %s", status, body.Code)
+	}
 	for _, c := range cases {
 		if !errors.Is(c.err, domain.ErrPedidoYaDecidido) {
 			t.Errorf("%v dejó de ser «ya decidido»", c.err)
@@ -686,5 +690,13 @@ func TestALateDecisionSaysWhyItCannotBeDecided(t *testing.T) {
 		if status != 409 || body.Code != c.code {
 			t.Errorf("%v = %d %s; quería 409 %s", c.err, status, body.Code, c.code)
 		}
+	}
+}
+
+func TestStoreRoleRequiredIs422WithItsOwnCode(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Error(rec, fmt.Errorf("x: %w", domain.ErrPlatformStoreRoleRequired))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"PLATFORM_STORE_ROLE_REQUIRED"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

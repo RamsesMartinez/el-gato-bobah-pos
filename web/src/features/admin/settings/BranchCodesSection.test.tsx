@@ -33,6 +33,7 @@ describe('Ajustes › Sucursales', () => {
   it('lista cada sucursal con su código', async () => {
     pinta();
     expect(await screen.findByText('Centro')).toBeInTheDocument();
+    expect(screen.queryByText(/Con él empieza la referencia/)).toBeNull();
     expect(screen.getByText('CENTRO')).toBeInTheDocument();
     expect(screen.getByText('PLAZAN')).toBeInTheDocument();
   });

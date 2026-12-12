@@ -51,6 +51,8 @@ type errorDetails struct {
 	Name string `json:"name,omitempty"`
 	// Lines: los renglones de un traspaso que dejarían el origen en negativo (spec 094), con lo que hay.
 	Lines []transferShortDetail `json:"lines,omitempty"`
+	// Count: los pedidos por aceptar que impiden desconectar una tienda (spec 116).
+	Count int64 `json:"count,omitempty"`
 }
 
 type transferShortDetail struct {
@@ -117,6 +119,10 @@ func Error(w http.ResponseWriter, err error) {
 	// «Se acabó» (spec 084): la pantalla decide por el código qué mostrar.
 	case errors.Is(err, domain.ErrReportLimit):
 		status, code = http.StatusTooManyRequests, "REPORT_LIMIT"
+	// Allá el pedido ya terminó y no se puede cancelar (spec 114): reintentar no sirve, a diferencia
+	// de «no confirmó».
+	case errors.Is(err, domain.ErrPlatformCancelRefused):
+		status, code = http.StatusConflict, "PLATFORM_CANCEL_REFUSED"
 	// La plataforma no confirmó la decisión: la tableta no la confunde con un fallo del POS.
 	case errors.Is(err, domain.ErrPlatformDidNotConfirm):
 		status, code = http.StatusConflict, "PLATFORM_DID_NOT_CONFIRM"
@@ -394,6 +400,33 @@ func Error(w http.ResponseWriter, err error) {
 		// 412 como «sin credenciales»: la tienda existe, lo que falta es configurar — pero con su
 		// propio código, porque la pantalla dice «vuelve a capturarlas», no «nunca se capturaron».
 		status, code = http.StatusPreconditionFailed, "PLATFORM_CREDENTIALS_UNREADABLE"
+	case errors.Is(err, domain.ErrPlatformStoreReopenBlocked):
+		// 409: la plataforma no deja reabrir mientras dure una falla que detectó; reintentar en unos
+		// minutos es lo correcto. Mensaje fijo: el de la plataforma viene en inglés.
+		status, code = http.StatusConflict, "STORE_REOPEN_BLOCKED"
+		msg = domain.ErrPlatformStoreReopenBlocked.Error()
+	// La integración de la tienda (spec 116). Un código por caso: la pantalla dice qué hacer en cada
+	// uno, y ninguno lleva texto de la plataforma.
+	case errors.Is(err, domain.ErrConnectAttemptInvalid):
+		status, code = http.StatusBadRequest, "CONNECT_ATTEMPT_INVALID"
+		msg = domain.ErrConnectAttemptInvalid.Error()
+	case errors.Is(err, domain.ErrPlatformAuthorizationDenied):
+		status, code = http.StatusBadRequest, "PLATFORM_AUTHORIZATION_DENIED"
+		msg = domain.ErrPlatformAuthorizationDenied.Error()
+	case errors.Is(err, domain.ErrPlatformStoreHasPendingOrders):
+		status, code = http.StatusConflict, "PLATFORM_STORE_HAS_PENDING_ORDERS"
+	case errors.Is(err, domain.ErrPlatformStoreNotConnected):
+		status, code = http.StatusConflict, "PLATFORM_STORE_NOT_CONNECTED"
+		msg = domain.ErrPlatformStoreNotConnected.Error()
+	case errors.Is(err, domain.ErrPlatformStoreRoleRequired):
+		status, code = http.StatusUnprocessableEntity, "PLATFORM_STORE_ROLE_REQUIRED"
+		msg = domain.ErrPlatformStoreRoleRequired.Error()
+	case errors.Is(err, domain.ErrPlatformStoreTaken):
+		status, code = http.StatusConflict, "PLATFORM_STORE_TAKEN"
+		msg = domain.ErrPlatformStoreTaken.Error()
+	case errors.Is(err, domain.ErrPlatformStoreStillConnected):
+		status, code = http.StatusConflict, "PLATFORM_STORE_STILL_CONNECTED"
+		msg = domain.ErrPlatformStoreStillConnected.Error()
 	case errors.Is(err, domain.ErrSessionNotClosed):
 		status, code = http.StatusConflict, "SESSION_NOT_CLOSED"
 	case errors.Is(err, domain.ErrAdjustmentReversed):
@@ -557,6 +590,10 @@ func Error(w http.ResponseWriter, err error) {
 	var withStock domain.WarehouseHasStock
 	if errors.As(err, &withStock) {
 		details = &errorDetails{Ingredients: int32(min(withStock.Items, math.MaxInt32))}
+	}
+	var pending domain.PendingOrdersError
+	if errors.As(err, &pending) {
+		details = &errorDetails{Count: pending.Count}
 	}
 	var busy domain.CountPlaceHasIngredients
 	if errors.As(err, &busy) {

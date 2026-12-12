@@ -49,11 +49,14 @@ func TestPermissionsForEachRoleOfToday(t *testing.T) {
 		// Almacenes y traspasos (094): quien hoy configura y cuenta el almacén.
 		PermInventoryWarehouseManage, PermInventoryTransfer,
 		// Reenviar reportes por correo (103): quien ya ve el cierre y los avisos.
-		PermReportsResend}
+		PermReportsResend,
+		// Pausar y reabrir la tienda de plataforma (115): acción de operación en hora pico.
+		PermPlatformsStorePause}
 	// El cajero abría caja, corregía el folio de plataforma y capturaba precios por plataforma
 	// (RequireRole admin, gerente, cajero); el mesero, nada de eso.
 	cajero := []Permission{PermOrdersMoveLines, PermOrdersCancelPending, PermInventoryWriteOff, PermOrdersDeliveredView,
-		PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermInventoryReportOut, PermOrdersAcceptIncoming}
+		PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermInventoryReportOut, PermOrdersAcceptIncoming,
+		PermPlatformsStorePause}
 	cases := []struct {
 		role Role
 		want []Permission
@@ -131,6 +134,7 @@ func TestEveryPermissionHasADeniedMessageWithoutRoleNames(t *testing.T) {
 		PermInventoryTransfer:          "Tu usuario no puede traspasar entre almacenes",
 		PermOrdersCorrectCharges:       "Tu usuario no puede corregir lo cobrado en un pedido de plataforma",
 		PermReportsResend:              "Tu usuario no puede reenviar reportes por correo",
+		PermPlatformsStorePause:        "Tu usuario no puede pausar ni reabrir tiendas de plataforma",
 	}
 	for _, p := range AllPermissions() {
 		msg := PermissionDeniedMessage(p)

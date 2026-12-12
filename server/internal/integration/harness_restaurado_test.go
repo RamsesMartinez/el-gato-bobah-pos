@@ -328,6 +328,8 @@ var guardedDownCleanup = map[int64][]string{
 	144: {`delete from order_payment_voids where register_session_id is null`,
 		`update orders set without_register = false where without_register`,
 		`update order_refunds set without_register = false where without_register`},
+	// La 0147 se niega con ajustes de empresa sobre platforms.store_pause, como la 0134.
+	147: {`delete from role_permission_overrides where permission_id = 44`},
 	// La 0134 se niega con cualquier ajuste de empresa sobre el permiso 43 (dado o quitado): en la
 	// copia de prueba se borran.
 	134: {`delete from role_permission_overrides where permission_id = 43`},

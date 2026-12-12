@@ -40,5 +40,10 @@ func MotivoValido(motivo string) (string, error) {
 	if utf8.RuneCountInString(m) > MaxMotivo {
 		return "", fmt.Errorf("%w: el motivo no puede pasar de %d caracteres", ErrValidation, MaxMotivo)
 	}
+	// Un NUL llegaba a Postgres (22021) y salía como 500, repetible y con correo de alerta por cada uno.
+	// Solo el NUL: un salto de línea en un motivo se guardaba bien y se sigue guardando.
+	if strings.ContainsRune(m, 0) {
+		return "", fmt.Errorf("%w: el motivo trae caracteres que no se pueden guardar", ErrValidation)
+	}
 	return m, nil
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -139,6 +140,75 @@ func (c *Client) decidirPedido(ctx context.Context, pedidoID, accion string, cue
 	return nil
 }
 
+// CancelOrder cancela en Uber un pedido ya aceptado (spec 114), con un código de la lista de Cancel
+// Order (v1). `details` solo viaja con OTHER. Un 404 —el pedido ya está en un estado final allá— es
+// ErrPermanentRejection: reintentar no lo arregla y quien opera tiene que saberlo.
+func (c *Client) CancelOrder(ctx context.Context, orderID, code, details string) error {
+	if !validOrderID(orderID) {
+		return fmt.Errorf("%w: sin id de pedido", ErrRespuesta)
+	}
+	if !cancelCodes[code] {
+		return fmt.Errorf("%w: código de cancelación %q", domain.ErrValidation, code)
+	}
+	cuerpo := map[string]string{"reason": code}
+	if code == "OTHER" && details != "" {
+		cuerpo["details"] = details
+	}
+	datos, err := json.Marshal(cuerpo)
+	if err != nil {
+		return fmt.Errorf("armar la cancelación: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	tok, err := c.token(ctx)
+	if err != nil {
+		return err
+	}
+	destino := fmt.Sprintf("%s/v1/eats/orders/%s/cancel", c.apiBase, url.PathEscape(orderID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, destino, bytes.NewReader(datos))
+	if err != nil {
+		return fmt.Errorf("armar la cancelación: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: no se pudo avisar la cancelación a %s", ErrRespuesta, NombreDeLaPlataforma)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: %s rechazó el token al cancelar", ErrAuth, NombreDeLaPlataforma)
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: HTTP 404 al cancelar", ErrPermanentRejection)
+	case resp.StatusCode >= 300:
+		return fmt.Errorf("%w: %s respondió HTTP %d a la cancelación", ErrRespuesta, NombreDeLaPlataforma, resp.StatusCode)
+	}
+	return nil
+}
+
+// cancelCodes son los de Cancel Order (v1). El dominio ya los valida; aquí se repite la lista porque
+// este paquete es la última frontera antes de la red.
+var cancelCodes = map[string]bool{"OUT_OF_ITEMS": true, "KITCHEN_CLOSED": true,
+	"CUSTOMER_CALLED_TO_CANCEL": true, "RESTAURANT_TOO_BUSY": true,
+	"CANNOT_COMPLETE_CUSTOMER_NOTE": true, "OTHER": true}
+
+// v1OrderPath es la liga del pedido con webhooks_version 1.0.0 (Order Suite, research R10).
+var v1OrderPath = regexp.MustCompile(`^/v1/delivery/order/([^/]+)$`)
+
+// v2OrderLink lee por /v2/eats/order/{id} el pedido que la liga de 1.0.0 nombra en
+// /v1/delivery/order/{id}: el id es el mismo y la forma v2 es la que el dominio interpreta (probada
+// con un pedido real del sandbox). Cualquier otra liga sigue tal cual. El host ya se verificó.
+//
+// ponytail: si Uber retira /v2/eats/order, habrá que interpretar la forma v1 (`order.carts[]`); se
+// verá como detalle ilegible en la consola de avisos.
+func v2OrderLink(u *url.URL) string {
+	if m := v1OrderPath.FindStringSubmatch(u.Path); m != nil && validOrderID(m[1]) {
+		u.Path, u.RawPath, u.RawQuery = "/v2/eats/order/"+m[1], "", ""
+	}
+	return u.String()
+}
+
 // ErrPermanentRejection: la plataforma rechazó el aviso de un modo que reintentar no arregla (el
 // pedido no existe o ya no admite el aviso). Quien llama se rinde y nos avisa.
 var ErrPermanentRejection = errors.New("uber: la plataforma rechazó el aviso y reintentar no lo arregla")
@@ -233,10 +303,10 @@ func (c *Client) ligaDeLaPlataforma(liga string) (string, error) {
 	}
 	if c.apiBase == apiSandbox && strings.EqualFold(u.Host, hostDeProduccion) && u.User == nil {
 		u.Host = base.Host
-		return u.String(), nil
+		return v2OrderLink(u), nil
 	}
 	if !strings.EqualFold(u.Host, base.Host) {
 		return "", fmt.Errorf("%w: la liga del pedido apunta a %s y no a %s", ErrRespuesta, u.Host, base.Host)
 	}
-	return u.String(), nil
+	return v2OrderLink(u), nil
 }

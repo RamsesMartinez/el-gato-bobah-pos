@@ -353,6 +353,15 @@ recategorizar un producto reescribe el pasado de cualquier reporte por categorí
   - **Prohibido en la UI**: justificar un tradeoff ("peor que el toque que esto viene a quitar"), nombrar internals (flags del navegador, endpoints, columnas) o advertir de algo que el usuario no puede accionar desde ahí.
   - **El detalle operativo que sí sirve** —cómo dejar la tablet lista, qué formato de imagen se acepta— se guarda detrás de un icono de ayuda y se redacta como instrucción en pasos, no como explicación. Ej.: el interruptor de impresión automática en [`PrintSettingsPage`](../../web/src/features/admin/PrintSettingsPage.tsx) dice qué hace en un renglón y deja el "cómo configurarlo" en un diálogo de ayuda.
   - Vara para revisar una pantalla: **si el renglón solo tiene sentido para alguien que leyó el código, no va.**
+  - **Cada control lleva su nombre y nada más** (decidido el 2026-12-11, issue #466: «no parece
+    app, parece una revista»). Un interruptor, un botón o un campo no lleva subtítulo que explique
+    qué hace ni que repita su estado: si el nombre no dice la acción, se corrige el nombre. Lo que
+    aun así falte va detrás de un ícono de info ([`InfoButton`](../../web/src/components/InfoButton.tsx)),
+    nunca como subtítulo ni como párrafo bajo el título.
+  - **Un aviso aparece solo si cambia lo que la persona puede hacer, y ocupa una línea.** Un aviso
+    que describe cómo funciona algo, o que se queda puesto aunque no haya nada que decidir, es texto
+    de revista: se quita o va al ícono de info. Dos avisos apilados en la misma hoja son un hallazgo
+    de revisión.
 - **Con la API de una plataforma conectada, el precio lo pone la plataforma** (decidido el
   2026-09-28). El precio por plataforma del POS de un producto emparejado se sobrescribe con el de
   la plataforma en cada lectura del menú; nadie lo decide ni lo corrige a mano, y nunca se escribe
@@ -466,4 +475,4 @@ sección, **PATCH** si es redacción o una cita de código. Al enmendar, verific
 citados existan y que los subagentes de `.claude/agents/` y `.codex/agents/` sigan apuntando al
 principio correcto.
 
-**Version**: 1.32.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-06
+**Version**: 1.33.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-11

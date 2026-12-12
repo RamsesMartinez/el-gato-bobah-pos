@@ -137,6 +137,7 @@ describe('ColumnaPorAceptar (M-PorAceptar, B2)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Aceptar' }));
     expect(api.aceptarEntrante).toHaveBeenCalledWith(expect.objectContaining({ source: 'platform', id: 1 }));
     expect(await screen.findByText('Pedido CEN000261205K7M3PX aceptado')).toBeInTheDocument();
+    expect(screen.queryByText('Ya está en cocina.')).not.toBeInTheDocument();
     await waitFor(() => expect(comanda).toHaveBeenLastCalledWith(expect.objectContaining({ id: 900 })));
   });
 

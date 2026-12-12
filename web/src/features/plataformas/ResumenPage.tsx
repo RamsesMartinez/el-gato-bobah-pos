@@ -11,6 +11,8 @@ import type { MenuPlatform } from '../../types/pos';
 import { PlatformSection } from './PestanasDePlataforma';
 import { storeQuery } from './usePlatformTabs';
 import { storeStatus } from './estadoDeTienda';
+import { BloqueDeTienda } from '../../shared/tienda-plataforma/BloqueDeTienda';
+import { useEstadoDeTiendas } from '../../shared/tienda-plataforma/useEstadoDeTiendas';
 
 // «Resumen»: cómo está la tienda elegida y los accesos a lo que hay que hacer con ella.
 export function ResumenPage() {
@@ -75,6 +77,7 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
           </Text>
         )}
       </VStack>
+      {platform.name === 'Uber Eats' && <EnUberEats connectionId={store.id} />}
       <HStack gap={2} mt={4} wrap="wrap">
         {!estado.ok && (
           <Button minH="44px" onClick={() => navegar(`/plataformas/conexion${storeQuery(platform.id)}`)}>
@@ -95,6 +98,17 @@ function StoreCard({ store, platform }: { store: ConexionDePlataforma; platform:
   );
 }
 
+// EnUberEats es el mismo control de la hoja de Pedidos (spec 115), dentro de la tarjeta de la tienda.
+function EnUberEats({ connectionId }: { connectionId: number }) {
+  const tienda = useEstadoDeTiendas().find((t) => t.connectionId === connectionId);
+  if (!tienda) return null;
+  return (
+    <Box bg="bg.muted" borderRadius="md" p={3} mt={3}>
+      <BloqueDeTienda tienda={tienda} />
+    </Box>
+  );
+}
+
 // Una plataforma sin tiendas: o falta conectarla, o es de las que se llevan a mano (sin API).
 function WithoutStores({ platform, label }: { platform: MenuPlatform; label: string }) {
   const navegar = useNavigate();
@@ -108,7 +122,7 @@ function WithoutStores({ platform, label }: { platform: MenuPlatform; label: str
   return (
     <Box borderWidth="1px" borderRadius="lg" p={4} bg="bg.panel" maxW="720px">
       <Text fontWeight="700">
-        {conectable ? `${label} no está conectado` : `${label} se lleva a mano. Sus precios se capturan en Menú y precios.`}
+        {conectable ? `${label} no está conectado` : `${label} se lleva a mano`}
       </Text>
       <HStack mt={3}>
         {conectable ? (

@@ -8,6 +8,7 @@ import { mensajeDeError } from '../api/mensajes';
 import { toaster } from '../components/ui/toaster';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { Interruptor } from '../components/Interruptor';
+import { LabelWithInfo } from '../components/LabelWithInfo';
 import { can } from '../app/permissions';
 import { useSessionStore } from '../stores/session';
 
@@ -48,13 +49,10 @@ export function CobrarSinAbrirCaja() {
 
   return (
     <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-      <HStack justify="space-between" align="start" gap={4}>
-        <Box>
+      <HStack justify="space-between" align="center" gap={4}>
+        <LabelWithInfo label="Qué hace cobrar sin abrir caja" info="Para negocios que no cuentan su cajón: se cobra sin abrir caja y no hay cortes.">
           <Text fontWeight="700">Cobrar sin abrir caja</Text>
-          <Text fontSize="sm" color="fg.muted">
-            Para negocios que no cuentan su cajón: se cobra sin abrir caja y no hay cortes.
-          </Text>
-        </Box>
+        </LabelWithInfo>
         <Interruptor checked={encendido} aria-label="Cobrar sin abrir caja" disabled={cambiar.isPending || !data}
           onCheckedChange={(e) => (e.checked ? setConfirmando(true) : cambiar.mutate(false))} />
       </HStack>

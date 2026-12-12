@@ -123,6 +123,9 @@ export interface TicketLine {
 // --- Órdenes (respuesta del backend) ---
 
 export interface OrderView {
+  // Instrucciones del cliente para el pedido completo (la comanda las imprime). Opcional: un
+  // servidor anterior no lo manda.
+  notes?: string;
   // Spec 100: lo que dijo el portal y quién pagó la promoción. Null = no se registró.
   platformPortalTotal?: string | null;
   discountAbsorbedBy?: DiscountAbsorbedBy | null;
@@ -288,6 +291,9 @@ export interface ReceiptLine {
   unitPrice: string;
   lineTotal: string;
   notes?: string;
+  // Lo que cocina no debe servir, ya escrito para ella («Sin: lácteos · «soy alérgico»»). Opcional:
+  // un servidor anterior no lo manda.
+  allergy?: string;
   // group: el grupo de la opción; distingue la incluida de la extra con el mismo nombre (spec 100).
   modifiers?: Array<{ name: string; quantity: number; priceDelta: string; group?: string }>;
   // Un renglón cancelado viaja en el pedido para que la pantalla lo tache; al papel no va
@@ -336,6 +342,10 @@ export interface BoardOrder {
   // Lo último que se supo de la entrega de la plataforma (spec 109). Falta en un pedido que no vino
   // por la API o del que no se sabe nada; opcional para que el compilador obligue a la guarda.
   platformTracking?: PlatformTracking;
+  // Cancelarlo exige decirle a la plataforma el motivo: la hoja de cancelar ofrece los suyos.
+  platformCancel?: boolean;
+  // Instrucciones del cliente para el pedido completo.
+  notes?: string;
   total: string;
   currency: Currency;
   paid: boolean;
@@ -374,6 +384,8 @@ export interface BoardLine {
   enviadoACocina?: boolean;
   // Piezas que cubren pagos vivos. Con alguna, la tarjeta deshabilita el bote con «Pagado».
   paidQty?: string;
+  // Alergia del renglón (con la de sus opciones), lista para mostrarse a cocina.
+  allergy?: string;
 }
 
 // --- Cuentas en captura y cuentas vivas (spec 030, contracts/api.md) ---

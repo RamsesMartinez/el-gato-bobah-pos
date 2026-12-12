@@ -11,6 +11,14 @@ Terminales: sobran $35.50
 Ver el día en la caja:
 https://pos.ejemplo.mx/caja/historico?desde=2026-12-03&hasta=2026-12-03
 
+Cobrado por forma de pago
+=========================
+Efectivo                                               $5,000.00
+Tarjeta débito · Terminal barra                        $4,345.67
+Uber Eats                                              $3,000.00
+Suma el cobrado. Las propinas y el fondo de caja no son ventas y
+no suman aquí.
+
 Propinas
 ========
 Cobradas                                               $1,240.00

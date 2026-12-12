@@ -26,6 +26,7 @@ import { ResumenPage } from './features/plataformas/ResumenPage';
 import { MenuYPreciosPage } from './features/plataformas/MenuYPreciosPage';
 import { LiquidacionesPage } from './features/plataformas/LiquidacionesPage';
 import { ConexionPage } from './features/plataformas/ConexionPage';
+import { RegresoDeUberPage } from './features/plataformas/RegresoDeUberPage';
 import { PlatformsIndex } from './app/PlatformsIndex';
 import { EmparejarConexionPage } from './features/admin/EmparejarConexionPage';
 import { ProductsAdminPage } from './features/admin/ProductsAdminPage';
@@ -93,6 +94,8 @@ export const App = () => {
         <Route path="/plataformas/menu" element={<RequirePermission path="/plataformas/menu"><MenuYPreciosPage /></RequirePermission>} />
         <Route path="/plataformas/liquidaciones" element={<RequirePermission path="/plataformas/liquidaciones"><LiquidacionesPage /></RequirePermission>} />
         <Route path="/plataformas/conexion" element={<RequirePermission path="/plataformas/conexion"><ConexionPage /></RequirePermission>} />
+        {/* A donde regresa Uber tras iniciar sesión (spec 116). Se registra EXACTA en el portal de Uber. */}
+        <Route path="/plataformas/uber/regreso" element={<RequirePermission path="/plataformas/uber/regreso"><RegresoDeUberPage /></RequirePermission>} />
         <Route path="/plataformas/:id/emparejar" element={<RequirePermission path="/plataformas/emparejar"><EmparejarConexionPage /></RequirePermission>} />
         {/* rutas viejas → redirigen al hub (compatibilidad con enlaces existentes) */}
         <Route path="/productos" element={<Navigate to="/catalogo/productos" replace />} />

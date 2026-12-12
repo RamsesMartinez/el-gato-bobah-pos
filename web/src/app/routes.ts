@@ -22,6 +22,8 @@ export const ROUTE_PERMISSIONS: Record<string, readonly Permission[]> = {
   '/plataformas/conexion': ['platforms.configure'],
   '/plataformas/liquidaciones': ['sales.view'],
   '/plataformas/emparejar': ['platforms.configure'],
+  // Conectar una tienda con Uber Eats (spec 116): el servidor la sirve con las credenciales.
+  '/plataformas/uber/regreso': ['platforms.credentials'],
   '/empleados': ['employees.manage', 'roles.manage'],
   '/negocio': ['business.configure'],
   '/impresion': ['business.configure'],

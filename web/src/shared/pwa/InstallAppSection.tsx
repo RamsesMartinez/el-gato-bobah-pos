@@ -24,11 +24,7 @@ export function InstallAppSection() {
 
   return (
     <Box mt={6} borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-      <Text fontWeight="700" mb={1}>Instalar en esta tablet</Text>
-      <Text fontSize="sm" color="fg.muted" mb={3}>
-        La agrega a la pantalla de inicio como app de pantalla completa, sin barra del
-        navegador.
-      </Text>
+      <Text fontWeight="700" mb={3}>Instalar en esta tablet</Text>
       {installed ? (
         <Text fontSize="sm" fontWeight="600">✓ Ya está instalada en este dispositivo.</Text>
       ) : available ? (

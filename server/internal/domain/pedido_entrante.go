@@ -23,6 +23,13 @@ type PedidoDePlataforma struct {
 	// aquí: la dirección de la verdad en precio es de arriba hacia abajo.
 	Total     decimal.Decimal
 	Renglones []RenglonDePlataforma
+	// Instrucciones son las del cliente para el pedido completo («sin cubiertos»), no las de un
+	// platillo (spec 114).
+	Instrucciones string
+	// NoTransmisible: el pedido trae alergias o instrucciones que el POS no puede pasar completas a
+	// cocina. Uber exige rechazarlo (Quality & Performance Standards); se rechaza solo, con
+	// SPECIAL_INSTRUCTIONS, y nunca suena en la tableta.
+	NoTransmisible bool
 }
 
 // RenglonDePlataforma es un platillo pedido, con sus opciones colgando. Una opción es un renglón
@@ -38,6 +45,9 @@ type RenglonDePlataforma struct {
 	// Instruccion es lo que el cliente escribió para este platillo («sin popote»). Sin ella cocina
 	// prepara lo de siempre y el cliente se entera al recibirlo.
 	Instruccion string
+	// Alergia es lo que el cliente marcó como alergia para este renglón, ya escrito para cocina
+	// («Sin: lácteos, cacahuate · «…»»). Vacía si no hay.
+	Alergia string
 }
 
 // ErrPedidoIlegible: el detalle llegó y no se pudo interpretar.
@@ -63,7 +73,8 @@ type detalleCrudo struct {
 		} `json:"charges"`
 	} `json:"payment"`
 	Cart struct {
-		Items []itemCrudo `json:"items"`
+		Items               []itemCrudo `json:"items"`
+		SpecialInstructions string      `json:"special_instructions"`
 	} `json:"cart"`
 }
 
@@ -76,6 +87,8 @@ type itemCrudo struct {
 	SelectedModifier []grupoCrudo `json:"selected_modifier_groups"`
 	// Uber la manda por item; el campo de la orden completa es otra cosa y no se lee aquí.
 	SpecialInstructions string `json:"special_instructions"`
+	// SpecialRequests trae la alergia (spec 114). Crudo: su forma no está fijada en la referencia.
+	SpecialRequests json.RawMessage `json:"special_requests"`
 }
 
 // grupoCrudo es un grupo de modificadores elegido. Forma de la referencia oficial de
@@ -124,7 +137,11 @@ func LeerPedidoDePlataforma(crudo []byte) (PedidoDePlataforma, error) {
 			p.Colocado = t
 		}
 	}
-	p.Renglones = leerRenglones(d.Cart.Items)
+	var ok bool
+	p.Renglones, ok = leerRenglones(d.Cart.Items)
+	instr, instrOK := instruccionesDelPedido(d.Cart.SpecialInstructions)
+	p.Instrucciones = instr
+	p.NoTransmisible = !ok || !instrOK || !allergiesFitTheLine(p.Renglones)
 	if len(p.Renglones) == 0 {
 		// Un pedido sin renglones no es un pedido vacío: es un detalle que no sirve. Aceptarlo
 		// mandaría a la cocina un ticket en blanco.
@@ -133,19 +150,28 @@ func LeerPedidoDePlataforma(crudo []byte) (PedidoDePlataforma, error) {
 	return p, nil
 }
 
-func leerRenglones(items []itemCrudo) []RenglonDePlataforma {
+// leerRenglones devuelve ok = false si algún renglón trae una alergia que no se puede pasar completa,
+// incluida la de un renglón que se descarta por no tener nombre: esa alergia se perdería en silencio.
+func leerRenglones(items []itemCrudo) ([]RenglonDePlataforma, bool) {
 	if len(items) == 0 {
-		return nil
+		return nil, true
 	}
+	ok := true
 	out := make([]RenglonDePlataforma, 0, len(items))
 	for _, it := range items {
+		alergia, alergiaOK := leerAlergia(it.SpecialRequests)
 		id := it.ID
 		if id == "" {
 			id = it.InstanceID
 		}
 		if id == "" || it.Title == "" {
+			if !alergiaOK || alergia != "" {
+				ok = false
+			}
 			continue
 		}
+		opciones, opcionesOK := leerRenglones(opcionesDe(it.SelectedModifier))
+		ok = ok && alergiaOK && opcionesOK
 		cantidad := it.Quantity
 		if cantidad <= 0 {
 			cantidad = 1
@@ -155,11 +181,12 @@ func leerRenglones(items []itemCrudo) []RenglonDePlataforma {
 			Nombre:         it.Title,
 			Cantidad:       decimal.NewFromInt(cantidad),
 			PrecioUnitario: deCentavos(it.Price.UnitPrice.Amount),
-			Opciones:       leerRenglones(opcionesDe(it.SelectedModifier)),
+			Opciones:       opciones,
 			Instruccion:    acotarInstruccion(it.SpecialInstructions),
+			Alergia:        alergia,
 		})
 	}
-	return out
+	return out, ok
 }
 
 func opcionesDe(grupos []grupoCrudo) []itemCrudo {

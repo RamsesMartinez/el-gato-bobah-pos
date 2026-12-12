@@ -40,6 +40,11 @@ Revisa los archivos indicados (o el diff) y reporta solo hallazgos accionables, 
    Botones, cajas, tablas, etiquetas de estado, títulos o colores escritos a mano en vez de los
    componentes de `web/src/components/` y los tokens del tema; un color fijo que en tema oscuro se
    pierde. Compara con la pantalla hermana más cercana y di qué difiere.
+10. **Texto de revista** (constitución, *Cada control lleva su nombre y nada más*). Un interruptor,
+   botón o campo con subtítulo que explica qué hace o repite su estado; un párrafo bajo el título;
+   un aviso que no cambia lo que la persona puede hacer, o que ocupa más de una línea; dos avisos
+   apilados. Si el nombre no dice la acción, propón el nombre correcto; lo que aun así falte va
+   detrás de `InfoButton`. Di cuántos renglones se van en texto que nadie necesita para decidir.
 
 ## Cómo reportas
 

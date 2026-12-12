@@ -163,7 +163,7 @@ func (s *PedidosDePlataformaService) saveDiDiOrder(ctx context.Context, connID i
 		// La fila exige hora del pedido; sin create_time vale la de llegada.
 		o.Order.Colocado = s.ahora()
 	}
-	id, isNew, err := s.saveIncomingOrder(ctx, connID, o.Order, notice.Data, DiDiConfirmWindow)
+	id, isNew, err := s.saveIncomingOrder(ctx, connID, o.Order, notice.Data, DiDiConfirmWindow, nil)
 	if err != nil {
 		return 0, domain.FalloMapeoImposible, err
 	}

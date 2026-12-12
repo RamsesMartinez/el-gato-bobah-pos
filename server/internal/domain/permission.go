@@ -110,6 +110,9 @@ const (
 	// inventario de un día (spec 103). Mandar datos del negocio a un correo cualquiera es distinto de
 	// verlos: no va con reports.view.
 	PermReportsResend Permission = "reports.resend"
+	// PermPlatformsStorePause: pausar y reabrir una tienda de plataforma (115). Es una acción de
+	// operación —la cocina no da abasto— y por eso no cuelga de configurar plataformas.
+	PermPlatformsStorePause Permission = "platforms.store_pause"
 )
 
 // AllPermissions devuelve todos los permisos que existen, en un orden fijo.
@@ -122,7 +125,7 @@ func AllPermissions() []Permission {
 		PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermSalesView, PermPlatformSettlementsCapture,
 		PermReportsView, PermExpensesCapture, PermPlatformsConfigure, PermPlatformsCredentials, PermBusinessConfigure,
 		PermEmployeesManage, PermRolesManage, PermIntegrationsManage, PermInventoryReportOut, PermOrdersAcceptIncoming,
-		PermInventoryWarehouseManage, PermInventoryTransfer, PermOrdersCorrectCharges, PermReportsResend}
+		PermInventoryWarehouseManage, PermInventoryTransfer, PermOrdersCorrectCharges, PermReportsResend, PermPlatformsStorePause}
 }
 
 // PermissionsFor devuelve los permisos de un rol. Nunca devuelve nil: la sesión lo entrega como
@@ -145,10 +148,11 @@ func PermissionsFor(role Role) []Permission {
 			PermExpensesCancel, PermOrdersDeliveredView,
 			PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermSalesView, PermPlatformSettlementsCapture,
 			PermReportsView, PermExpensesCapture, PermPlatformsConfigure, PermBusinessConfigure, PermInventoryReportOut, PermOrdersAcceptIncoming,
-			PermInventoryWarehouseManage, PermInventoryTransfer, PermReportsResend}
+			PermInventoryWarehouseManage, PermInventoryTransfer, PermReportsResend, PermPlatformsStorePause}
 	case RoleCajero:
 		return []Permission{PermOrdersMoveLines, PermOrdersCancelPending, PermInventoryWriteOff, PermOrdersDeliveredView,
-			PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermInventoryReportOut, PermOrdersAcceptIncoming}
+			PermCashOperate, PermOrdersPlatformRef, PermPlatformPricesCapture, PermInventoryReportOut, PermOrdersAcceptIncoming,
+			PermPlatformsStorePause}
 	case RoleMesero:
 		return []Permission{PermOrdersMoveLines, PermOrdersCancelPending, PermInventoryWriteOff, PermInventoryReportOut, PermOrdersAcceptIncoming}
 	}
@@ -245,6 +249,8 @@ func PermissionDeniedMessage(p Permission) string {
 		return "Tu usuario no puede corregir lo cobrado en un pedido de plataforma"
 	case PermReportsResend:
 		return "Tu usuario no puede reenviar reportes por correo"
+	case PermPlatformsStorePause:
+		return "Tu usuario no puede pausar ni reabrir tiendas de plataforma"
 	}
 	return "Tu usuario no puede hacer esto"
 }
@@ -286,6 +292,7 @@ var permissionMeta = map[Permission][2]string{
 	PermPlatformsConfigure:         {"platforms", "Configurar las plataformas"},
 	PermPlatformPricesCapture:      {"platforms", "Capturar precios por plataforma"},
 	PermPlatformsCredentials:       {"platforms", "Acceso a las apps de plataforma"},
+	PermPlatformsStorePause:        {"platforms", "Pausar y reabrir tiendas de plataforma"},
 	PermBusinessConfigure:          {"business", "Configurar el negocio y la impresión"},
 	PermIntegrationsManage:         {"business", "Administrar integraciones (tokens para asistentes)"},
 	PermAttendanceReport:           {"team", "Ver la asistencia del personal"},

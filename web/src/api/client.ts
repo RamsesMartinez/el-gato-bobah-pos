@@ -25,6 +25,8 @@ export interface ApiErrorDetails {
   name?: string;
   // Los artículos que un traspaso dejaría en negativo en el origen y cuánto hay (spec 094, NEEDS_CONFIRM).
   lines?: { itemType: string; id: number; available: string }[];
+  // Los pedidos por aceptar que impiden desconectar una tienda (spec 116).
+  count?: number;
 }
 
 export class ApiError extends Error {
@@ -279,5 +281,5 @@ export const api = {
   putForm: <T>(path: string, form: FormData) => request<T>('PUT', path, form),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
-  del: <T>(path: string) => request<T>('DELETE', path),
+  del: <T>(path: string, body?: unknown) => request<T>('DELETE', path, body),
 };

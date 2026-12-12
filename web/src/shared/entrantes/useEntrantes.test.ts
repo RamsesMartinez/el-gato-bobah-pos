@@ -6,6 +6,7 @@ import { createElement, type ReactNode } from 'react';
 import { useEntrantes, INTERVALO_DE_SONDEO } from './useEntrantes';
 import * as api from '../../api/pedidosEntrantes';
 import { useSessionStore } from '../../stores/session';
+import { CLAVE_TIENDAS } from '../tienda-plataforma/useEstadoDeTiendas';
 
 vi.mock('../../api/pedidosEntrantes', async () => {
   const real = await vi.importActual<typeof api>('../../api/pedidosEntrantes');
@@ -37,8 +38,7 @@ const conPermiso = (permisos: string[]) => useSessionStore.setState({
   token: 'tok', user: { id: 1, companyId: 2, name: 'Ana', role: 'cajero', permissions: permisos } as never,
 });
 
-function montar() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function montar(qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
   return renderHook(() => useEntrantes({ escuchar: true }), { wrapper });
 }
@@ -70,6 +70,16 @@ describe('useEntrantes', () => {
   // había canal no llega como aviso, se recupera al reconectar.
   // Cada apertura del canal pregunta, también la primera: al renovar el token el canal se cierra y
   // se abre otro, y un aviso que cae en ese hueco esperaría al sondeo de 15 s.
+  // El aviso de Uber de que cambió el estado de la tienda (spec 115): el botón y la franja de Pedidos
+  // vuelven a preguntar en ese momento, sin esperar su sondeo.
+  it('un aviso platform.store.status_changed invalida el estado de las tiendas', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(qc, 'invalidateQueries');
+    montar(qc);
+    act(() => ultima().emitir('platform.store.status_changed'));
+    expect(spy).toHaveBeenCalledWith({ queryKey: CLAVE_TIENDAS });
+  });
+
   it('al abrir un canal nuevo vuelve a pedir', async () => {
     montar();
     await waitFor(() => expect(api.pedidosEntrantes).toHaveBeenCalledTimes(1));

@@ -29,9 +29,10 @@ describe('almacenes de la sucursal (spec 094, maqueta A3)', () => {
   // «Lugares» al lado confundía (prueba con usuario nuevo): el texto no usa esa palabra.
   test('separa donde se vende de donde se guarda, con lo que tiene cada uno', async () => {
     montar();
-    expect(await screen.findByText('Dónde guardas mercancía: tu local y, si tienes, una bodega aparte.')).toBeInTheDocument();
     const venta = await screen.findByRole('group', { name: 'Donde se vende' });
     expect(within(venta).getByText('Local')).toBeInTheDocument();
+    // Sin descripción bajo el título (#466): los dos grupos ya dicen dónde se vende y dónde se guarda.
+    expect(screen.queryByText(/Dónde guardas mercancía/)).toBeNull();
     expect(within(venta).getByText('De venta')).toBeInTheDocument();
     expect(within(venta).getByText(/16 artículos con existencia/)).toBeInTheDocument();
     const guarda = screen.getByRole('group', { name: 'Donde se guarda' });

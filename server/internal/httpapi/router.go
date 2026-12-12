@@ -598,6 +598,13 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 				// Reenviar un reporte por correo (spec 103): manda datos del negocio a un correo cualquiera,
 				// así que tiene permiso propio, límite y bitácora.
 				r.With(RequirePermission(h.permissions, domain.PermReportsResend)).Post("/reports/resend", h.ResendReport)
+				// El estado de las tiendas de Uber Eats (spec 115). Lo ve cualquiera que vea Pedidos (la
+				// franja de pausa es para todos); pausar es operación del turno y el tiempo de preparación
+				// es configuración, cada uno con su permiso.
+				r.Get("/platform-stores/status", h.PlatformStoresStatus)
+				r.With(RequirePermission(h.permissions, domain.PermPlatformsStorePause)).Post("/platform-stores/{id}/pause", h.PausePlatformStore)
+				r.With(RequirePermission(h.permissions, domain.PermPlatformsStorePause)).Post("/platform-stores/{id}/reopen", h.ReopenPlatformStore)
+				r.With(RequirePermission(h.permissions, domain.PermPlatformsConfigure)).Put("/platform-stores/{id}/prep-time", h.SetPlatformStorePrepTime)
 				// Alertas de stock bajo (spec 084): leer con «ver el almacén», cambiar con «configurar».
 				r.With(RequirePermission(h.permissions, domain.PermInventoryView)).Group(func(r chi.Router) {
 					r.Get("/stock/articles/{id}/low-stock", h.GetLowStock("ingrediente"))
@@ -791,8 +798,25 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// un tercero, aunque baje mucho menos.
 					r.With(rateLimitUser(h.platformMenuReads)).Get("/available-stores", h.ListAvailablePlatformStores)
 					r.Post("/connections", h.CreatePlatformConnection)
+					// Conectar una tienda de Uber desde el POS (spec 116). Solo quien tiene las
+					// credenciales: conectar decide qué pedidos entran al negocio. El regreso es la
+					// única ruta que recibe lo que trae una URL de afuera: limitado por IP y por usuario.
+					r.Route("/uber/connect", func(r chi.Router) {
+						r.Use(RequirePermission(h.permissions, domain.PermPlatformsCredentials))
+						r.With(rateLimitUser(h.platformAuthLinks)).Post("/start", h.StartUberConnect)
+						r.With(rateLimit(h.uberConnectReturns, cfg.Env == "production"), rateLimitUser(h.uberConnectReturns)).
+							Post("/return", h.UberConnectReturn)
+						r.With(rateLimitUser(h.uberIntegrationWrites)).Post("/activate", h.ActivateUberStore)
+					})
 					r.Route("/connections/{id}", func(r chi.Router) {
 						r.Delete("/", h.DeletePlatformConnection)
+						// La configuración de la integración (spec 116): ver, con configurar plataformas;
+						// cambiar y desconectar, con las credenciales.
+						r.Get("/integration", h.PlatformIntegration)
+						r.With(RequirePermission(h.permissions, domain.PermPlatformsCredentials), rateLimitUser(h.uberIntegrationWrites)).
+							Patch("/integration", h.UpdatePlatformIntegration)
+						r.With(RequirePermission(h.permissions, domain.PermPlatformsCredentials), rateLimitUser(h.uberIntegrationWrites)).
+							Delete("/integration", h.DisconnectPlatformIntegration)
 						r.Get("/links/count", h.CountPlatformLinks)
 						r.Get("/prices", h.PlatformStorePrices)
 						// Limitado por usuario con su PROPIO contador: cada lectura baja 211 KB de

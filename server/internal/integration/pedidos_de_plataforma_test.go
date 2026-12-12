@@ -44,6 +44,18 @@ type decisorFalso struct {
 	consultas        atomic.Int32
 	// mientrasListo corre dentro del aviso de «listo»: simula una llamada lenta.
 	mientrasListo func()
+	// cancelaciones cuenta las cancelaciones hacia la plataforma (spec 114); cancelFalla es lo que
+	// responde; ultimaCancelacion, el código y el detalle que se mandaron.
+	ultimoRechazo     string
+	cancelaciones     atomic.Int32
+	cancelFalla       error
+	ultimaCancelacion [2]string
+}
+
+func (d *decisorFalso) CancelOrder(ctx context.Context, tienda, pedidoID, code, details string) error {
+	d.cancelaciones.Add(1)
+	d.ultimaCancelacion = [2]string{code, details}
+	return d.cancelFalla
 }
 
 func (d *decisorFalso) MarkReady(ctx context.Context, tienda, pedidoID string) error {
@@ -76,6 +88,7 @@ func (d *decisorFalso) AceptarPedido(ctx context.Context, tienda, pedidoID, ref 
 }
 func (d *decisorFalso) RechazarPedido(ctx context.Context, tienda, pedidoID, motivo, expl string) error {
 	d.decisiones.Add(1)
+	d.ultimoRechazo = motivo
 	if d.durante != nil {
 		d.durante()
 	}
@@ -1383,5 +1396,85 @@ func TestPlatformOrderInstructionAndCustomerNumberReachTheBoard(t *testing.T) {
 	}
 	if !visto {
 		t.Fatal("el pedido aceptado no está en el tablero")
+	}
+}
+
+// EL AVISO DE TIENDA REAL DE UBER NO TRAE event_id NI meta: la tienda viene en la raíz. Se rechazaba
+// con 400 «sin tienda»; ahora autentica con la misma firma, queda registrado una sola vez (la llave
+// de idempotencia es el hash del cuerpo) y no hace nada más.
+func TestStoreNoticeWithRootStoreAndNoEventIDAuthenticatesAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	ctx := context.Background()
+	const llave = "llave-del-aviso-de-tienda"
+	const tienda = "7f3c1e52-9a4b-4d1e-8c2a-0b6d5e4f3a21"
+	empresa := makeCompany(t, st, "empresa-aviso-tienda")
+	tiendaConLlave(t, st, empresa, tienda, llave)
+	svc := servicioDePedidos(st)
+	cuerpo := func(tipo string) []byte {
+		b, _ := json.Marshal(map[string]any{
+			"store_id": tienda, "event_type": tipo, "partner_store_id": "",
+			"resource_href": "https://api.uber.com/v1/eats/stores/" + tienda + "/pos_data", "perform_refresh_menu": false,
+		})
+		return b
+	}
+	recibir := func(b []byte, firma string) (app.AvisoRecibido, error) {
+		return svc.RecibirAviso(ctx, "Uber Eats", app.AvisoEntrante{Crudo: b, Firma: firma, Ambiente: "sandbox"})
+	}
+
+	for _, tipo := range []string{"store.provisioned", "store.deprovisioned", "store.status.changed"} {
+		b := cuerpo(tipo)
+		r, err := recibir(b, domain.FirmarParaPrueba(b, llave))
+		if err != nil || !r.Authenticated || r.Duplicate || r.PedidoNuevo {
+			t.Fatalf("%s: err=%v recibido=%+v; debía autenticar, registrarse y no hacer nada más", tipo, err, r)
+		}
+		// Solo el cambio de estado manda a las tabletas a volver a preguntar (spec 115).
+		if r.StoreStatusChanged != (tipo == "store.status.changed") {
+			t.Fatalf("%s: StoreStatusChanged = %v", tipo, r.StoreStatusChanged)
+		}
+		if r, err = recibir(b, domain.FirmarParaPrueba(b, llave)); err != nil || !r.Duplicate || r.StoreStatusChanged {
+			t.Fatalf("%s: el mismo aviso otra vez: err=%v duplicado=%v cambio=%v", tipo, err, r.Duplicate, r.StoreStatusChanged)
+		}
+	}
+	var n int
+	if err := st.Pool.QueryRow(ctx, `select count(*) from platform_webhook_events where company_id = $1`, empresa).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("hay %d avisos registrados; se esperaban 3 (uno por tipo, sin duplicar el reintento)", n)
+	}
+
+	// Sin firma válida no entra, aunque traiga la tienda en la raíz.
+	b := cuerpo("store.provisioned")
+	if _, err := recibir(b, domain.FirmarParaPrueba(b, "otra-llave-cualquiera")); !errors.Is(err, domain.ErrFirmaInvalida) {
+		t.Fatalf("firma ajena: %v; debía ser ErrFirmaInvalida", err)
+	}
+
+	// La excepción es SOLO de los avisos de tienda: un pedido sin event_id sigue rechazado.
+	p, _ := json.Marshal(map[string]any{"store_id": tienda, "event_type": "orders.notification", "meta": map[string]any{"resource_id": "ped-1"}})
+	if _, err := recibir(p, domain.FirmarParaPrueba(p, llave)); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("pedido sin event_id: %v; debía seguir siendo ErrValidation", err)
+	}
+}
+
+// El aviso de cambio de estado como lo documenta Uber (spec 115): con event_id y la tienda en
+// `meta.store_id`. Es «delgado» —meta.status siempre vale "pos"—, así que el POS no lee el estado del
+// aviso: solo sabe que cambió y de qué conexión, para descartar la lectura guardada y avisar.
+func TestTheDocumentedStoreStatusNoticeMarksItsConnection(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t)
+	const llave = "llave-estado-115"
+	const tienda = "bd1ed236-ee79-11ed-a05b-0242ac120003"
+	empresa := makeCompany(t, st, "empresa-estado-115")
+	conexion := tiendaConLlave(t, st, empresa, tienda, llave)
+	b, _ := json.Marshal(map[string]any{
+		"event_id": "3a9c57e8-f9b5-5efb-8cbd-8b29b10d5979", "event_type": "store.status.changed", "event_time": 1700000000000,
+		"resource_href": "https://api.uber.com/v1/delivery/store/" + tienda + "/status",
+		"meta":          map[string]any{"user_id": tienda, "store_id": tienda, "status": "pos", "integrator_store_id": "mypos-downtown-42"},
+	})
+	r, err := servicioDePedidos(st).RecibirAviso(context.Background(), "Uber Eats",
+		app.AvisoEntrante{Crudo: b, Firma: domain.FirmarParaPrueba(b, llave), Ambiente: "sandbox"})
+	if err != nil || !r.StoreStatusChanged || r.Conexion != conexion || r.Empresa != empresa || r.Cambio {
+		t.Fatalf("err=%v recibido=%+v; debía marcar el cambio de la conexión %d sin tocar «por aceptar»", err, r, conexion)
 	}
 }

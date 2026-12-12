@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Button, Heading, HStack, Input, Text } from '@chakra-ui/react';
+import { LabelWithInfo } from '../../components/LabelWithInfo';
 import { posApi } from '../../api/pos';
 import { backofficeApi } from '../../api/backoffice';
 import { ApiError } from '../../api/client';
@@ -36,11 +37,11 @@ export function CostSettingsSection() {
 
   return (
     <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-      <Heading size="md" mb={1}>Merma al preparar</Heading>
-      <Text fontSize="sm" color="fg.muted" mb={3}>
-        Sube el costo de lo que preparas por lo que se pierde al prepararlo. Se aplica a todo producto
-        con receta que no tenga la suya. Vacío: no suma nada.
-      </Text>
+      <Box mb={3}>
+        <LabelWithInfo label="Qué es la merma al preparar" info="Sube el costo de lo que preparas por lo que se pierde al prepararlo. Se aplica a todo producto con receta que no tenga la suya. Vacío: no suma nada.">
+          <Heading size="md">Merma al preparar</Heading>
+        </LabelWithInfo>
+      </Box>
       <HStack gap={2} align="center">
         <Input aria-label="Merma al preparar, en porcentaje" maxW="120px" minH="44px" inputMode="decimal"
           placeholder="Sin merma" value={text} aria-invalid={invalid}

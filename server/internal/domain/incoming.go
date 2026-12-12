@@ -60,6 +60,8 @@ type IncomingOrder struct {
 	DecideBefore  *time.Time      `json:"decideBefore"`
 	// Sound es el sonido propio de su plataforma (spec 112); se omite cuando suena el base.
 	Sound *string `json:"sound,omitempty"`
+	// Instructions: las del cliente para el pedido completo (spec 114); se omite si no hay.
+	Instructions string `json:"instructions,omitempty"`
 	// Lines nunca es nil: un slice nil sale como `null` y la pantalla hace `.map()` al pintar.
 	Lines []IncomingLine `json:"lines"`
 }
@@ -72,8 +74,10 @@ type IncomingLine struct {
 	// Matched: si tiene pareja en el catálogo. `false` no impide aceptar: el cliente ya pagó.
 	Matched bool `json:"matched"`
 	// Instruction es lo que el cliente pidió para este platillo («sin popote»); vacía si no pidió nada.
-	Instruction string         `json:"instruction,omitempty"`
-	Options     []IncomingLine `json:"options"`
+	Instruction string `json:"instruction,omitempty"`
+	// Allergy: lo que el cliente marcó como alergia, ya escrito para cocina (spec 114).
+	Allergy string         `json:"allergy,omitempty"`
+	Options []IncomingLine `json:"options"`
 }
 
 // SortByUrgency ordena para decidir: con plazo primero, el que vence antes arriba; sin plazo
@@ -110,6 +114,22 @@ var incomingRejectReasons = map[IncomingRejectReason]rejectReasonMeta{
 	"too_busy":     {"Estamos saturados", "CAPACITY"},
 	"address":      {"No llegamos a esa dirección", "ADDRESS"},
 	"other":        {"Otro motivo", "OTHER"},
+	// Lo decide el sistema, no quien opera (spec 114): Uber exige rechazar el pedido cuyas alergias o
+	// instrucciones no se pueden pasar al POS. La pantalla no lo ofrece.
+	RejectSpecialInstructions: {"Alergias o instrucciones que no se pudieron pasar", "SPECIAL_INSTRUCTIONS"},
+}
+
+// RejectSpecialInstructions es el rechazo automático de un pedido que no se puede pasar a cocina.
+const RejectSpecialInstructions IncomingRejectReason = "special_instructions"
+
+// IncomingRejectReasonKeys son todas las llaves, ordenadas.
+func IncomingRejectReasonKeys() []string {
+	out := make([]string, 0, len(incomingRejectReasons))
+	for k := range incomingRejectReasons {
+		out = append(out, string(k))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ParseIncomingRejectReason rechaza un motivo fuera de la lista en vez de caer a «other»: caer a un

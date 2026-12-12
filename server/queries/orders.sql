@@ -116,9 +116,10 @@ returning id, platform_order_ref, delivery_platform_id;
 
 -- name: CreateOrderLine :one
 insert into order_lines (order_id, product_id, product_name, quantity, unit_price,
-                         modifiers_total, unit_cost, line_total, notes, delivered_qty)
+                         modifiers_total, unit_cost, line_total, notes, delivered_qty, allergy)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-        case when sqlc.arg(nace_entregada)::boolean then $4::numeric else 0::numeric end)
+        case when sqlc.arg(nace_entregada)::boolean then $4::numeric else 0::numeric end,
+        sqlc.narg('allergy'))
 returning id;
 
 -- name: CreateOrderLineModifier :exec
@@ -151,9 +152,10 @@ from order_payments where client_uuid = $1;
 -- name: ListActiveOrders :many
 select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type, o.delivery_platform_id,
        o.customer_name, o.total, o.currency, o.refund_amount, o.written_off_amount,
-       o.opened_at, o.ready_at,
+       o.opened_at, o.ready_at, o.notes,
        coalesce(pi.display_id, '')::text as platform_display_id,
        pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
+       coalesce(pi.state = 'aceptado', false)::boolean as accepted_by_api,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
        (select count(*) from order_lines l
@@ -165,7 +167,7 @@ from orders o
 -- `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
 -- número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
 left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
-                          i.platform_cancelled_at
+                          i.platform_cancelled_at, i.state
                      from platform_incoming_orders i
                     where i.order_id = o.id
                     order by i.id desc limit 1) pi on true
@@ -177,7 +179,7 @@ select * from orders where id = $1;
 
 -- name: ListOrderLines :many
 select id, product_id, product_name, quantity, unit_price, modifiers_total, line_total, notes,
-       delivered_qty, cancelled_at
+       delivered_qty, cancelled_at, allergy
 from order_lines where order_id = $1 order by id;
 
 -- name: ListOrderLineModifiers :many
@@ -404,7 +406,7 @@ where register_session_id = $1 and folio_name is not null;
 -- no algo que deba destapar con un tap—, y pedirlos pedido por pedido serían N peticiones en cada
 -- refresco de una pantalla que se refresca sola cada diez segundos.
 select l.id, l.order_id, l.product_name, l.quantity, l.delivered_qty, l.notes,
-       (l.enviado_a_cocina_at is not null)::boolean as enviado_a_cocina
+       (l.enviado_a_cocina_at is not null)::boolean as enviado_a_cocina, l.allergy
 from order_lines l
 join orders o on o.id = l.order_id
 where o.status in ('abierta','lista') and l.cancelled_at is null
@@ -696,9 +698,9 @@ order by ol.id;
 -- unidad, costo, nota y estado de cocina del original. `order_id` puede ser otro pedido (pasar
 -- productos). `parent_line_id` no se copia: nadie lo escribe y partir no arrastra hijos.
 insert into order_lines (order_id, product_id, product_name, quantity, unit_price, modifiers_total,
-                         unit_cost, line_total, notes, delivered_qty, enviado_a_cocina_at)
+                         unit_cost, line_total, notes, delivered_qty, enviado_a_cocina_at, allergy)
 select sqlc.arg(order_id), ol.product_id, ol.product_name, sqlc.arg(quantity), ol.unit_price, ol.modifiers_total,
-       ol.unit_cost, sqlc.arg(line_total), ol.notes, sqlc.arg(delivered_qty), ol.enviado_a_cocina_at
+       ol.unit_cost, sqlc.arg(line_total), ol.notes, sqlc.arg(delivered_qty), ol.enviado_a_cocina_at, ol.allergy
 from order_lines ol
 where ol.id = sqlc.arg(line_id)
 returning id;

@@ -95,14 +95,13 @@ function StorePrices({ store, label }: { store: ConexionDePlataforma; label: str
 
   return (
     <VStack align="stretch" gap={2}>
-      <HStack justify="space-between" wrap="wrap" gap={2}>
-        <Text fontWeight="bold">Precios de {store.label}</Text>
+      <HStack justify="flex-end" wrap="wrap" gap={2}>
         <SearchBox value={q} onChange={setQ} />
       </HStack>
       {isPending && <Text color="fg.muted">Cargando…</Text>}
       {isError && <Text color="fg.muted">No se pudieron traer los precios. Intenta de nuevo en un momento.</Text>}
       {data && (data.products ?? []).length === 0 && (data.options ?? []).length === 0 && (
-        <Text color="fg.muted">Todavía no hay precios copiados de {label}. Se copian al leer el menú de la tienda.</Text>
+        <Text color="fg.muted">Todavía no hay precios copiados de {label}.</Text>
       )}
       {(products.length > 0 || options.length > 0) && (
         <Box data-testid="lista-de-precios-de-tienda" maxH="50dvh" overflowY="auto" borderWidth="1px" borderRadius="lg">

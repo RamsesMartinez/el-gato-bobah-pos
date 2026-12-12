@@ -16,6 +16,8 @@ vi.mock('../../api/plataformas', async () => {
   return { ...real, listarConexiones: vi.fn(), diferencias: vi.fn(), getCredentialsState: vi.fn() };
 });
 vi.mock('../../hooks/useMenu');
+const tiendas = vi.hoisted(() => ({ estado: vi.fn(), pausar: vi.fn(), reabrir: vi.fn(), tiempo: vi.fn() }));
+vi.mock('../../api/tiendasDePlataforma', async (orig) => ({ ...(await orig<object>()), tiendasApi: tiendas }));
 
 const tienda = (over: Partial<api.ConexionDePlataforma> = {}): api.ConexionDePlataforma => ({
   id: 1, platformId: 6, platformName: 'Uber Eats', externalStoreId: 'abc', label: 'Sucursal Centro',
@@ -59,6 +61,7 @@ beforeEach(() => {
     range: { from: '2026-12-07', to: '2026-12-13' }, vendido: cifra, seQuedoLaPlataforma: cifra, llegoAlBanco: cifra,
     sinLiquidar: { orders: 5 }, sinFolio: { orders: 0 },
   });
+  tiendas.estado.mockResolvedValue([{ connectionId: 1, label: 'Sucursal Centro', state: 'open', reopenable: false, prepTimeMinutes: 15, checkedAt: '2026-12-10T20:52:00Z' }]);
 });
 
 describe('ResumenPage', () => {
@@ -66,10 +69,21 @@ describe('ResumenPage', () => {
     montar();
     expect(await screen.findByText('Sucursal Centro', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getByText('Sucursal: Matriz')).toBeInTheDocument();
-    expect(screen.getByText('Recibe pedidos')).toBeInTheDocument();
+    expect(screen.getByText('Conectada')).toBeInTheDocument();
     expect(screen.getByText(/Menú leído el/)).toBeInTheDocument();
     expect(await screen.findByText('12 platillos sin pareja')).toBeInTheDocument();
     expect(api.diferencias).toHaveBeenCalledWith(1);
+  });
+
+  // El control de la tienda (spec 115) vive también en su tarjeta: el estado y el tiempo de
+  // preparación, que aquí se cambia con la hoja de siempre (quien entra aquí configura plataformas).
+  it('la tarjeta de una tienda de Uber trae su estado en Uber Eats y su tiempo de preparación', async () => {
+    montar();
+    expect(await screen.findByText('Abierta')).toBeInTheDocument();
+    // La pestaña ya es Uber Eats: el recuadro no repite el título (#466).
+    expect(screen.queryByText('En Uber Eats')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /15 min/ })).toBeInTheDocument();
+    expect(document.querySelector('select')).toBeNull();
   });
 
   // Abrir en una plataforma vacía cuando otra tiene tiendas obligaba a buscar la pestaña buena.
@@ -108,7 +122,7 @@ describe('ResumenPage', () => {
 
   it('una tienda que recibe pedidos no ofrece ir a Conexión', async () => {
     montar();
-    await screen.findByText('Recibe pedidos');
+    await screen.findByText('Conectada');
     expect(screen.queryByRole('button', { name: /Ir a Conexión/ })).not.toBeInTheDocument();
   });
 
@@ -150,7 +164,7 @@ describe('ResumenPage', () => {
 
   it('una plataforma sin conexión posible se lleva a mano y manda a Menú y precios', async () => {
     montar('/plataformas/resumen?p=7');
-    expect(await screen.findByText('Rappi se lleva a mano. Sus precios se capturan en Menú y precios.')).toBeInTheDocument();
+    expect(await screen.findByText('Rappi se lleva a mano')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Menú y precios/ }));
     expect(screen.getByTestId('donde').textContent).toBe('/plataformas/menu?p=7');
   });

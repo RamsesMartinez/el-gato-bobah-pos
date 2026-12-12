@@ -2,3 +2,6 @@
 # Marca del teardown de Playwright: qué pedidos ya estaban abiertos al empezar la suite.
 .playwright-abiertos.json
 .vitest/
+
+# Scripts sueltos de prueba (la 110 versionó cinco por error)
+.*.mjs

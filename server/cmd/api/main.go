@@ -240,6 +240,16 @@ func main() {
 	if cfg.PlatformOrdersSimulated {
 		fulfillment.SimulateDecisions()
 	}
+	// El estado de las tiendas de Uber Eats (spec 115).
+	storeStatus := app.NewPlatformStoreStatusService(st, credentials, nil)
+	if cfg.PlatformOrdersSimulated {
+		storeStatus.Simulate()
+	}
+	// Conectar, consultar, cambiar y desconectar la tienda de Uber (spec 116).
+	uberIntegration := app.NewUberIntegrationService(st, credentials, cfg.AppBaseURL, nil)
+	if cfg.PlatformOrdersSimulated {
+		uberIntegration.Simulate()
+	}
 	logMenuConfig(cfg)
 	media, err := catalogMedia(cfg, st)
 	if err != nil {
@@ -247,37 +257,39 @@ func main() {
 		os.Exit(1)
 	}
 	handlers := httpapi.NewHandlers(httpapi.Deps{
-		Media:           media,
-		Cfg:             cfg,
-		Alerts:          notifier,
-		Version:         version,
-		BuiltAt:         builtAt,
-		JWT:             jm,
-		Auth:            app.NewAuthServiceConPepper(st, jm, nil, cfg.PinPepper),
-		Users:           app.NewUsersService(st, hibpClient, cfg.HIBPEnabled, cfg.PinPepper),
-		Menu:            app.NewMenuService(st, nil),
-		WebSales:        app.NewWebSalesService(st),
-		PublicMenu:      app.NewPublicMenuService(st, cfg.MenuBaseURLOrDefault()),
-		MenuCache:       cache.NewMenuCache(cfg.RedisURL),
-		Suggest:         app.NewSuggestService(st, nil),
-		Costing:         costing,
-		Orders:          orders,
-		Drafts:          app.NewDraftsService(st, orders),
-		Accounts:        app.NewAccountsService(st, orders),
-		Backoffice:      app.NewBackofficeService(st, nil),
-		Tips:            app.NewTipsService(st, nil),
-		CashConcepts:    app.NewCashConceptsService(st),
-		Terminals:       app.NewTerminalsService(st),
-		DailySummary:    resumen,
-		Admin:           app.NewAdminService(st),
-		InventoryHealth: app.NewInventoryHealthService(st),
-		APITokens:       app.NewAPITokensService(st),
-		Settings:        app.NewSettingsService(st, cfg.PinPepper),
-		Company:         companies,
-		Reset:           app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
-		Notifications:   app.NewNotificationsService(st, nil).WithMail(avisosMail),
-		ReportResend:    app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
-		Broker:          broker,
+		Media:               media,
+		Cfg:                 cfg,
+		Alerts:              notifier,
+		Version:             version,
+		BuiltAt:             builtAt,
+		JWT:                 jm,
+		Auth:                app.NewAuthServiceConPepper(st, jm, nil, cfg.PinPepper),
+		Users:               app.NewUsersService(st, hibpClient, cfg.HIBPEnabled, cfg.PinPepper),
+		Menu:                app.NewMenuService(st, nil),
+		WebSales:            app.NewWebSalesService(st),
+		PublicMenu:          app.NewPublicMenuService(st, cfg.MenuBaseURLOrDefault()),
+		MenuCache:           cache.NewMenuCache(cfg.RedisURL),
+		Suggest:             app.NewSuggestService(st, nil),
+		Costing:             costing,
+		Orders:              orders,
+		Drafts:              app.NewDraftsService(st, orders),
+		Accounts:            app.NewAccountsService(st, orders),
+		Backoffice:          app.NewBackofficeService(st, nil),
+		Tips:                app.NewTipsService(st, nil),
+		CashConcepts:        app.NewCashConceptsService(st),
+		Terminals:           app.NewTerminalsService(st),
+		DailySummary:        resumen,
+		Admin:               app.NewAdminService(st),
+		InventoryHealth:     app.NewInventoryHealthService(st),
+		APITokens:           app.NewAPITokensService(st),
+		Settings:            app.NewSettingsService(st, cfg.PinPepper),
+		Company:             companies,
+		Reset:               app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
+		Notifications:       app.NewNotificationsService(st, nil).WithMail(avisosMail),
+		ReportResend:        app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
+		PlatformStoreStatus: storeStatus,
+		UberIntegration:     uberIntegration,
+		Broker:              broker,
 		// nil cuando no hay ANTHROPIC_API_KEY: la extracción de tickets es opcional y el POS
 		// funciona capturando las líneas del gasto a mano (el handler responde 501).
 		PurchaseDoc:       app.NewPurchaseDocService(cfg.AnthropicAPIKey, cfg.AnthropicModel),
@@ -951,6 +963,11 @@ func platformClientFactories(cfg config.Config) map[string]app.PlatformClientFac
 	factories := map[string]app.PlatformClientFactory{}
 	if cfg.UberEatsEnabled() {
 		factories[nombreDeUberEnElCatalogo] = func(c domain.AppCredentials) (app.PlatformClient, error) {
+			if cfg.PlatformOrdersSimulated {
+				// Solo desarrollo: en local no se habla con Uber, ni para verificar las credenciales
+				// que se capturan para probar (spec 116).
+				return simulatedUber{}, nil
+			}
 			cl, err := uber.New(c.ClientID, c.ClientSecret, cfg.UberEatsEnv)
 			if err != nil {
 				return nil, err
@@ -1019,6 +1036,11 @@ func (d didiClient) FetchTracking(context.Context, string, string) ([]byte, erro
 	return nil, domain.ErrPlatformFeatureUnsupported
 }
 
+// CancelOrder: cancelar hacia DiDi no es parte de la spec 114; el pedido se cancela solo en el POS.
+func (d didiClient) CancelOrder(context.Context, string, string, string, string) error {
+	return domain.ErrPlatformFeatureUnsupported
+}
+
 func (d didiClient) AuthorizationLink(ctx context.Context, shopID string) (string, error) {
 	u, err := d.c.AuthorizationURL(ctx, shopID)
 	return u, didiError(err)
@@ -1076,6 +1098,9 @@ func (simulatedDiDi) MarkReady(context.Context, string, string) error {
 func (simulatedDiDi) FetchTracking(context.Context, string, string) ([]byte, error) {
 	return nil, domain.ErrPlatformFeatureUnsupported
 }
+func (simulatedDiDi) CancelOrder(context.Context, string, string, string, string) error {
+	return domain.ErrPlatformFeatureUnsupported
+}
 func (simulatedDiDi) Verify(context.Context) error { return nil }
 
 // simulatedLinked: la tienda simulada queda ligada al pedir su enlace, para que en local se vea el
@@ -1091,6 +1116,18 @@ func (simulatedDiDi) StoreAccess(_ context.Context, shopID string) (bool, time.T
 		return false, time.Time{}, nil
 	}
 	return true, time.Now().Add(30 * 24 * time.Hour), nil
+}
+
+// simulatedUber: SOLO DESARROLLO con PLATFORM_ORDERS_SIMULATED (spec 116). Acepta cualquier
+// credencial y lista dos tiendas de mentira; decidir, el estado de la tienda y la integración ya los
+// simulan sus servicios. Así nada de lo que se prueba en local llega a Uber.
+type simulatedUber struct{ simulatedDiDi }
+
+func (simulatedUber) ListarTiendas(context.Context) ([]domain.TiendaDePlataforma, error) {
+	return []domain.TiendaDePlataforma{{ID: "simulated-centro", Nombre: "Tienda de prueba Centro", Ciudad: "Centro"}}, nil
+}
+func (simulatedUber) TraerDetalleDePedido(context.Context, string) ([]byte, error) {
+	return nil, errors.New("uber simulado: sin detalle")
 }
 
 // credentialsCipher elige KMS o la llave local según la configuración, que ya exigió
@@ -1151,6 +1188,107 @@ func (u uberClient) MarkReady(ctx context.Context, _, orderID string) error {
 
 func (u uberClient) FetchTracking(ctx context.Context, _, orderID string) ([]byte, error) {
 	return u.c.FetchOrder(ctx, orderID)
+}
+
+// CancelOrder traduce lo que responde Uber al vocabulario del negocio: 404 es «allá ya no se puede»
+// y todo lo demás «no confirmó», que es lo que la tableta le dice a quien opera.
+func (u uberClient) CancelOrder(ctx context.Context, _, orderID, code, details string) error {
+	err := u.c.CancelOrder(ctx, orderID, code, details)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, uber.ErrPermanentRejection):
+		return fmt.Errorf("%w: %w", domain.ErrPlatformCancelRefused, err)
+	default:
+		return fmt.Errorf("%w: %w", domain.ErrPlatformDidNotConfirm, err)
+	}
+}
+
+// La aserción en compilación: el servicio pide el gestor de tienda con una aserción en tiempo de
+// ejecución, y un método renombrado dejaría a Uber sin estado de tienda sin que nada truene.
+var (
+	_ app.StoreStatusManager = uberClient{}
+	_ app.IntegrationManager = uberClient{}
+)
+
+func (u uberClient) AuthorizeURL(redirectURI, state, challenge string) string {
+	return u.c.AuthorizeURL(redirectURI, state, challenge)
+}
+
+func (u uberClient) ExchangeCode(ctx context.Context, code, redirectURI, verifier string) (string, error) {
+	t, err := u.c.ExchangeCode(ctx, code, redirectURI, verifier)
+	return t, integrationError(err)
+}
+
+func (u uberClient) MerchantStores(ctx context.Context, userToken string) ([]domain.MerchantStore, error) {
+	s, err := u.c.MerchantStores(ctx, userToken)
+	return s, integrationError(err)
+}
+
+func (u uberClient) ActivateIntegration(ctx context.Context, userToken, storeID, integratorStoreID, brandID string) error {
+	return integrationError(u.c.ActivateIntegration(ctx, userToken, storeID, integratorStoreID, brandID))
+}
+
+func (u uberClient) IntegrationConfig(ctx context.Context, storeID string) (domain.PlatformIntegration, error) {
+	r, err := u.c.IntegrationConfig(ctx, storeID)
+	return r, integrationError(err)
+}
+
+func (u uberClient) UpdateIntegration(ctx context.Context, storeID string, ordersEnabled, deliveryNotices *bool) error {
+	return integrationError(u.c.UpdateIntegration(ctx, storeID, ordersEnabled, deliveryNotices))
+}
+
+func (u uberClient) RemoveIntegration(ctx context.Context, storeID string) error {
+	return integrationError(u.c.RemoveIntegration(ctx, storeID))
+}
+
+// integrationError traduce los fallos de la configuración de integración (spec 116). Un código que
+// Uber no acepta (vencido, ya usado) es «empieza de nuevo»; un 404 de pos_data, «esta tienda ya no
+// está conectada»; lo demás, como el resto de la tienda.
+func integrationError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, uber.ErrGrantRejected):
+		return fmt.Errorf("%w: %w", domain.ErrConnectAttemptInvalid, err)
+	case errors.Is(err, uber.ErrStoreNotConnected):
+		return fmt.Errorf("%w: %w", domain.ErrPlatformStoreNotConnected, err)
+	case errors.Is(err, uber.ErrStoreRoleRequired):
+		return fmt.Errorf("%w: %w", domain.ErrPlatformStoreRoleRequired, err)
+	default:
+		return storeError(err)
+	}
+}
+
+func (u uberClient) StoreStatus(ctx context.Context, storeID string) (domain.PlatformStoreReading, error) {
+	r, err := u.c.StoreStatus(ctx, storeID)
+	return r, storeError(err)
+}
+
+func (u uberClient) SetStoreStatus(ctx context.Context, storeID string, until *time.Time) error {
+	return storeError(u.c.SetStoreStatus(ctx, storeID, until))
+}
+
+func (u uberClient) SetPrepTime(ctx context.Context, storeID string, seconds int) error {
+	return storeError(u.c.SetPrepTime(ctx, storeID, seconds))
+}
+
+// storeError traduce los fallos de la Store API de Uber al vocabulario del negocio (spec 115). Lo
+// que no se reconoce es «la plataforma no respondió»: la pantalla dice «intenta de nuevo», y el
+// detalle queda envuelto para el log.
+func storeError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, uber.ErrReopenBlocked):
+		return domain.ErrPlatformStoreReopenBlocked
+	case errors.Is(err, uber.ErrMissingScopes):
+		return fmt.Errorf("%w: %w", domain.ErrCredentialsMissingScopes, err)
+	case errors.Is(err, uber.ErrAuth):
+		return fmt.Errorf("%w: %w", domain.ErrCredentialsRejected, err)
+	default:
+		return fmt.Errorf("%w: %w", domain.ErrPlatformUnavailable, err)
+	}
 }
 
 // Verify traduce el rechazo de Uber a lo que la pantalla le dice a quien captura.

@@ -15,6 +15,8 @@ export interface RenglonEntrante {
   matched: boolean;
   /** Lo que el cliente pidió para este platillo, con sus palabras («sin popote»). */
   instruction?: string;
+  /** Lo que cocina no debe servir, ya escrito para ella. Ausente = sin alergia declarada. */
+  allergy?: string;
   /** Opcional a propósito: obliga a la guarda aunque el servidor prometa un arreglo. */
   options?: RenglonEntrante[];
 }
@@ -36,6 +38,8 @@ export interface PedidoEntrante {
   decideBefore: string | null;
   /** El sonido propio de su plataforma (spec 112); ausente = el base de la empresa. */
   sound?: string;
+  /** Instrucciones del cliente para el pedido completo. */
+  instructions?: string;
   /** Opcional a propósito: un `null` por un camino nuevo tumba la pantalla con la API en 200. */
   lines?: RenglonEntrante[];
 }

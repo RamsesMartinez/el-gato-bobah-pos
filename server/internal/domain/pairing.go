@@ -196,6 +196,8 @@ type PlatformLineOption struct {
 	Options []PlatformLineOption
 	// OptionID es su pareja en el catálogo; nil si no tiene.
 	OptionID *int64
+	// Allergy es la alergia que el cliente marcó en esta opción (spec 114).
+	Allergy string
 }
 
 // PlatformPairedOption es una opción emparejada que va a las opciones del renglón: Qty es por unidad

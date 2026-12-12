@@ -46,3 +46,16 @@ func TestUnMotivoDesmedidoSeRechaza(t *testing.T) {
 		t.Fatalf("un motivo con acentos del tamaño del tope debe pasar, fue %v", err)
 	}
 }
+
+// Un NUL u otro carácter de control llegaba a Postgres, que lo rechaza (22021), y salía como 500:
+// repetible a voluntad y cada 5xx manda un correo de alerta (spec 070). Es una entrada absurda: 400.
+func TestUnMotivoConCaracteresDeControlSeRechaza(t *testing.T) {
+	for _, m := range []string{"abc\x00def", "\x00"} {
+		if _, err := MotivoValido(m); !errors.Is(err, ErrValidation) {
+			t.Errorf("%q: %v", m, err)
+		}
+	}
+	if _, err := ParseUberCancelReason("other", "abc\x00def"); !errors.Is(err, ErrValidation) {
+		t.Errorf("el detalle de Uber con NUL pasó: %v", err)
+	}
+}

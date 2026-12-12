@@ -80,6 +80,8 @@ describe('MenuYPreciosPage · tienda conectada', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Precios de la tienda' }));
     expect(screen.queryByText(/Menú leído|Leído el/)).not.toBeInTheDocument();
     expect(await screen.findByText('Perlas')).toBeInTheDocument();
+    // El selector ya dice «Precios de la tienda»: sin título que lo repita (#466).
+    expect(screen.queryByText(/^Precios de (?!la tienda)/)).not.toBeInTheDocument();
     expect(getComputedStyle(screen.getByTestId('lista-de-precios-de-tienda')).maxHeight).toMatch(/dvh/);
     const taro = screen.getByTestId('precio-de-tienda-p1');
     expect(taro).toHaveTextContent('$84.00');

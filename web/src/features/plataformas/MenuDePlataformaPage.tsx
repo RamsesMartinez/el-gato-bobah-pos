@@ -4,6 +4,7 @@ import { Badge, Box, Button, HStack, Text, VStack } from '@chakra-ui/react';
 import { LuRefreshCw } from 'react-icons/lu';
 import { useQueryClient } from '@tanstack/react-query';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
+import { InfoButton } from '../../components/InfoButton';
 import {
   diferencias,
   leerMenu,
@@ -85,6 +86,7 @@ export function MenuDePlataformaPage({ conexion }: { conexion: ConexionDePlatafo
   // La tienda la elige la pestaña de la sección (spec 107): aquí ya no hay selector propio.
   const activa = conexion.id;
   const [pestana, setPestana] = useState<'accionable' | 'unLado'>('accionable');
+  const [explica, setExplica] = useState(false);
   const [cmp, setCmp] = useState<Comparacion | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
@@ -188,9 +190,12 @@ export function MenuDePlataformaPage({ conexion }: { conexion: ConexionDePlatafo
         >
           Solo en un lado{cmp ? ` (${cmp.unpaired})` : ''}
         </Button>
+        {pestana === 'unLado' && (
+          <InfoButton label="Qué hay en «Solo en un lado»" open={explica} onToggle={() => setExplica((v) => !v)} />
+        )}
       </HStack>
 
-      {pestana === 'unLado' && (
+      {pestana === 'unLado' && explica && (
         <Text fontSize="sm" color="fg.muted">
           La mayoría de estos no son errores: hay productos que no se venden en la app a propósito,
           y platillos de la app que todavía no tienen pareja aquí.

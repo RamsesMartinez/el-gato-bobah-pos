@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { backofficeApi, type BranchCode } from '../../../api/backoffice';
 import { mensajeDeError } from '../../../api/mensajes';
 import { toaster } from '../../../components/ui/toaster';
+import { LabelWithInfo } from '../../../components/LabelWithInfo';
 import { useHoraDelNegocio } from '../../../hooks/useHoraDelNegocio';
 import {
   DialogRoot, DialogBackdrop, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter,
@@ -49,8 +50,11 @@ export function BranchCodesSection() {
 
   return (
     <Box borderWidth="1px" borderColor="border" borderRadius="lg" p={5}>
-      <Text fontWeight="700">Código de sucursal</Text>
-      <Text fontSize="sm" color="fg.muted" mb={4}>Con él empieza la referencia de cada pedido nuevo.</Text>
+      <Box mb={4}>
+        <LabelWithInfo label="Qué es el código de sucursal" info="Con él empieza la referencia de cada pedido nuevo.">
+          <Text fontWeight="700">Código de sucursal</Text>
+        </LabelWithInfo>
+      </Box>
       {sucursales.isError ? (
         <HStack role="alert" justify="space-between">
           <Text fontSize="sm">No se pudieron leer las sucursales.</Text>

@@ -101,7 +101,7 @@ func TestBranchesMigrationOnARealBackup(t *testing.T) {
 		}
 		var second int64
 		if err := st.Pool.QueryRow(ctx,
-			`insert into branches (company_id, code, name) values ($1, 'PRUEBA2', 'Prueba') returning id`, company).Scan(&second); err != nil {
+			`insert into branches (company_id, code, name) values ($1, 'SEG2', 'Prueba') returning id`, company).Scan(&second); err != nil {
 			t.Fatal(err)
 		}
 		db := prepararGoose(t, st.Pool)

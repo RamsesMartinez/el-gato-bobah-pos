@@ -1685,6 +1685,7 @@ type OrderLine struct {
 	CreatedAt        time.Time          `json:"created_at"`
 	DeliveredQty     decimal.Decimal    `json:"delivered_qty"`
 	EnviadoACocinaAt pgtype.Timestamptz `json:"enviado_a_cocina_at"`
+	Allergy          *string            `json:"allergy"`
 }
 
 type OrderLineBatch struct {
@@ -1899,6 +1900,7 @@ type PlatformIncomingOrder struct {
 	PlatformCancelledAt pgtype.Timestamptz     `json:"platform_cancelled_at"`
 	TrackedAt           pgtype.Timestamptz     `json:"tracked_at"`
 	TrackingEndedAt     pgtype.Timestamptz     `json:"tracking_ended_at"`
+	SpecialInstructions *string                `json:"special_instructions"`
 }
 
 type PlatformIncomingOrderLine struct {
@@ -1913,6 +1915,7 @@ type PlatformIncomingOrderLine struct {
 	CompanyID           int64           `json:"company_id"`
 	ModifierOptionID    *int64          `json:"modifier_option_id"`
 	SpecialInstructions *string         `json:"special_instructions"`
+	Allergy             *string         `json:"allergy"`
 }
 
 type PlatformItemExclusion struct {

@@ -364,6 +364,10 @@ func TestDeletingAStoreTakesItsPricesAndNothingElse(t *testing.T) {
 	prod := makeProduct(t, f.owner, "Borrar tienda", decimal.RequireFromString("50"), false)
 	conn := f.tienda(t, "borrar-1")
 	f.precioDeTienda(t, conn, prod, "70.00")
+	// Una tienda de Uber se desconecta antes de quitarla (spec 116).
+	if _, err := f.owner.Pool.Exec(context.Background(), `update platform_connections set is_active = false where id = $1`, conn); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.svc.BorrarConexion(f.ctx, conn); err != nil {
 		t.Fatalf("quitar la tienda: %v", err)
 	}

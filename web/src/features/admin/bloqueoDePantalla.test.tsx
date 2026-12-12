@@ -57,8 +57,9 @@ test('con el bloqueo apagado no se pregunta cada cuánto', async () => {
   await waitFor(() => expect(interruptor()).not.toBeChecked());
   // El campo de segundos no se pinta: una pregunta que no hace nada es alto gastado.
   expect(screen.queryByLabelText('Se bloquea a los')).toBeNull();
-  // Y se dice qué sigue protegiendo, para que apagarlo no se lea como "sin ninguna barrera".
-  expect(screen.getByText(/La sesión sigue caducando/)).toBeInTheDocument();
+  // Lo que sigue protegiendo se ve en el campo de al lado: la sesión caduca igual (#466: sin la frase).
+  expect(screen.getByText('La sesión dura')).toBeInTheDocument();
+  expect(screen.queryByText(/La sesión sigue caducando/)).toBeNull();
 });
 
 test('encenderlo pregunta el tiempo y guarda uno mayor que cero', async () => {

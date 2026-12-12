@@ -173,6 +173,14 @@ var auditActions = []struct {
 	{AuditReportResent, AuditGroupCash},
 	// El sonido del aviso de pedido entrante (spec 112): configuración, con los precios, como el resto.
 	{AuditSettingsIncomingSound, AuditGroupPrice},
+	// Estado de la tienda de plataforma (spec 115): operación del día, como los pedidos.
+	{AuditPlatformStorePaused, AuditGroupMoney},
+	{AuditPlatformStoreReopened, AuditGroupMoney},
+	{AuditPlatformStorePrepTimeChanged, AuditGroupMoney},
+	// La integración de la tienda con la plataforma (spec 116): configuración, con los precios.
+	{AuditPlatformStoreConnected, AuditGroupPrice},
+	{AuditPlatformStoreIntegrationChanged, AuditGroupPrice},
+	{AuditPlatformStoreDisconnected, AuditGroupPrice},
 }
 
 const (
@@ -474,4 +482,20 @@ const (
 	AuditCategoryUpdated AuditAction = "category.updated"
 	// AuditReportResent: alguien reenvió por correo un reporte de un día (qué, de qué día, a quién).
 	AuditReportResent AuditAction = "report.resent"
+)
+
+// Estado de la tienda de plataforma (spec 115). Sobre la conexión (`platform_connection`); el
+// después lleva el nombre de la tienda para que la bitácora se lea sin cruzar tablas.
+const (
+	AuditPlatformStorePaused          AuditAction = "platform_store.paused"
+	AuditPlatformStoreReopened        AuditAction = "platform_store.reopened"
+	AuditPlatformStorePrepTimeChanged AuditAction = "platform_store.prep_time_changed"
+)
+
+// La integración de la tienda con la plataforma (spec 116). Sobre la conexión; nunca guardan el
+// acceso de la persona que autorizó.
+const (
+	AuditPlatformStoreConnected          AuditAction = "platform_store.connected"
+	AuditPlatformStoreIntegrationChanged AuditAction = "platform_store.integration_changed"
+	AuditPlatformStoreDisconnected       AuditAction = "platform_store.disconnected"
 )

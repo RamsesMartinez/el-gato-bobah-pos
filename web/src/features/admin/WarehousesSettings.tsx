@@ -60,7 +60,6 @@ export function WarehousesSettings() {
           <Button minH="44px" variant="outline" onClick={() => setAdding(true)}>Agregar almacén</Button>
         </HStack>
       </Flex>
-      <Text fontSize="sm" color="fg.muted" mb={3}>Dónde guardas mercancía: tu local y, si tienes, una bodega aparte.</Text>
       <StorageGroup title="Donde se vende" items={sales} emptyText="" onOpen={setEditing} />
       <StorageGroup title="Donde se guarda" items={storage} emptyText="Todavía no hay otro almacén." onOpen={setEditing} />
       {adding && <AddSheet onClose={() => setAdding(false)} onDone={() => { setAdding(false); void refresh(); }} />}
