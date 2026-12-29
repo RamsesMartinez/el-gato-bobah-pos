@@ -545,6 +545,10 @@ Las cuatro operaciones de *Integration Configuration* que Uber exige para produc
   vuelve a encender. Un 404 de Uber (ya no estaba) se toma como desconectada. La tienda queda
   inactiva con su emparejamiento; los pedidos ya aceptados siguen en el POS y su «listo» a Uber
   puede fallar y rendirse. Una tienda de Uber activa ya **no se «quita»**: primero se desconecta.
+- **La tienda de prueba de Uber no se desconecta, ni para probar el botón, sin OK del dueño**
+  (decidido el 2026-12-29). Se hizo a propósito el 2026-12-11 y no se pudo reconectar: Uber solo deja
+  integrar a quien es administrador o gerente de la tienda (403 `user_not_allowed`), y ese rol lo tuvo
+  que dar soporte. «Desconectar» se prueba en local, con Uber simulado.
 - **Lista blanca**: `POST|PATCH|DELETE ^/v1/eats/stores/[^/]+/pos_data$` sin `.` ni `..`; nada más.
 - **Bitácora**: `platform_store.connected|integration_changed|disconnected` sobre `platform_connection`.
 - **Probar en local**: `UBER_EATS_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true`. Uber queda
