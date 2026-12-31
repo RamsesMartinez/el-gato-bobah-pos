@@ -117,12 +117,16 @@ export function SeAcaboPage() {
     onError: error,
   });
   const agotar = useMutation({
-    mutationFn: ({ d, out }: { d: PublishedDish; out: boolean }) => platformMenuApi.setDishes(d.refs, out),
-    onSuccess: (_, { d, out }) => {
-      setQ('');
-      setHecho(null);
+    mutationFn: ({ d, out }: { d: PublishedDish; out: boolean; panel?: boolean }) => platformMenuApi.setDishes(d.refs, out),
+    onSuccess: ({ stillOut }, { d, out, panel }) => {
+      if (!panel) setQ('');
+      // Un reporte que todavía se puede deshacer se queda.
+      setHecho((h) => (h && h.hasta > Date.now() ? h : null));
       // «Se está»: el servidor lo manda en segundos y reintenta; Uber todavía no lo confirma.
-      setMensaje({ tipo: 'platillo', texto: `${d.name} se está ${out ? 'agotando' : 'reactivando'} en Uber Eats` });
+      setMensaje({ tipo: 'platillo', texto: !out && stillOut
+        ? `${d.name} sigue agotado: falta algo que lleva o se agotó en Uber Eats`
+        : `${d.name} se está ${out ? 'agotando' : 'reactivando'} en Uber Eats` });
+      void qc.invalidateQueries({ queryKey: ['published-menu'] });
       void qc.invalidateQueries({ queryKey: ['se-acabo', 'platillos'] });
     },
     onError: error,
@@ -234,6 +238,7 @@ export function SeAcaboPage() {
                   {/* Un error posterior se dice aquí, sin quitar el deshacer que sigue vigente. */}
                   {mensaje?.tipo === 'error'
                     ? <Text role="alert" fontSize="sm" color="fg.error" fontWeight="600">{mensaje.texto}</Text>
+                    : mensaje?.tipo === 'platillo' ? <Text fontSize="sm" fontWeight="600">{mensaje.texto}</Text>
                     : !hecho.confirmacion && <Text fontSize="sm" color="fg.muted">Le llega en la campana y por correo en unos minutos</Text>}
                 </Box>
                 {restantes > 0 && (
@@ -267,7 +272,7 @@ export function SeAcaboPage() {
                 <Flex key={`${d.refs[0]?.connectionId}:${d.refs[0]?.externalId}`} data-row minH="60px" align="center" borderBottomWidth="1px" gap={2}>
                   <Text flex="1" minW={0} fontWeight="600" lineClamp={2}>{d.name}</Text>
                   <Button minH="44px" variant="outline" disabled={enviando} aria-label={`Reactivar ${d.name}`}
-                    onClick={() => agotar.mutate({ d, out: false })}>Reactivar</Button>
+                    onClick={() => agotar.mutate({ d, out: false, panel: true })}>Reactivar</Button>
                 </Flex>
               ))}
             </Box>

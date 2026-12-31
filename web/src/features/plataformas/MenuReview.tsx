@@ -12,8 +12,8 @@ import { useRefreshStore } from './useRefreshStore';
 
 const GROUPS: { kind: MenuReviewRow['kind']; title: string; total: string }[] = [
   { kind: 'price', title: 'Cambian de precio', total: 'Precios que cambian' },
-  { kind: 'added', title: 'Entran', total: 'Entran' },
   { kind: 'removed', title: 'Salen', total: 'Salen' },
+  { kind: 'added', title: 'Entran', total: 'Entran' },
   { kind: 'other', title: 'Otros cambios', total: 'Otros cambios' },
 ];
 const SKIPPED: Record<MenuReviewResult['skipped'][number]['reason'], string> = {
@@ -146,7 +146,8 @@ function Rows({ data }: { data: MenuReviewResult }) {
           <Box key={kind}>
             {head(title, rows.length)}
             {rows.map((c, i) => (
-              <HStack key={`${c.name}${i}`} minH="44px" px={3} borderBottomWidth="1px" justify="space-between" gap={3}>
+              <Box key={`${c.name}${i}`} borderBottomWidth="1px" px={3}>
+              <HStack minH="44px" justify="space-between" gap={3}>
                 <Text fontWeight="600" lineClamp={2}>{c.name}</Text>
                 <HStack gap={3} flexShrink={0}>
                   {kind === 'price' && c.before !== null && (
@@ -159,6 +160,17 @@ function Rows({ data }: { data: MenuReviewResult }) {
                   )}
                 </HStack>
               </HStack>
+              {c.extras.length > 0 && (
+                <Box pb={2} pl={4}>
+                  <Text fontSize="sm" color="fg.muted">Con {c.extras.length === 1 ? '1 extra' : `${c.extras.length} extras`}</Text>
+                  {c.extras.map((e, j) => (
+                    <HStack key={`${e.name}${j}`} justify="space-between" gap={3} fontSize="sm">
+                      <Text>{e.name}</Text><Text fontWeight="600">{moneyExact(e.price)}</Text>
+                    </HStack>
+                  ))}
+                </Box>
+              )}
+              </Box>
             ))}
           </Box>
         );

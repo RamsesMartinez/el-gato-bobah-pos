@@ -590,7 +590,7 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// Platillos publicados en las tiendas a cargo del POS (spec 123): el mismo permiso, para
 					// que quien vende los agote desde la misma pantalla.
 					r.Get("/stock/platform-items", h.PublishedDishes)
-					r.Put("/stock/platform-items", h.SetPublishedDishes)
+					r.With(rateLimitUser(h.platformMenuCalls)).Put("/stock/platform-items", h.SetPublishedDishes)
 					// La campana: quien reporta ve los avisos de existencia; «No lo encuentro» y cerrar a
 					// mano los filtra el servicio con el permiso de cada caso.
 					r.Get("/notifications", h.ListNotifications)
@@ -831,8 +831,8 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						r.Get("/reads", h.ListPlatformMenuReads)
 						// El menú desde el POS (spec 123).
 						r.Put("/menu-manager", h.SetMenuManager)
-						r.Get("/published-menu", h.PublishedMenu)
-						r.Put("/menu-changes", h.SaveMenuChange)
+						r.With(rateLimitUser(h.platformMenuCalls)).Get("/published-menu", h.PublishedMenu)
+						r.With(rateLimitUser(h.platformMenuCalls)).Put("/menu-changes", h.SaveMenuChange)
 						r.Delete("/menu-changes/{changeId}", h.DiscardMenuChange)
 						r.Get("/menu-uploads", h.ListMenuUploads)
 						r.Group(func(r chi.Router) {

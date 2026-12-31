@@ -487,6 +487,23 @@ func Fingerprint(raw []byte) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// newExtras son las opciones de un platillo que entra y que la tienda todavía no tenía.
+func newExtras(dish object, old, items, groups map[string]object) []domain.MenuDiffExtra {
+	var out []domain.MenuDiffExtra
+	ids, _ := child(dish, "modifier_group_ids")["ids"].([]any)
+	for _, id := range ids {
+		gid, _ := id.(string)
+		for _, ref := range objects(groups[gid]["modifier_options"]) {
+			oid := str(ref, "id")
+			if _, had := old[oid]; had || items[oid] == nil {
+				continue
+			}
+			out = append(out, domain.MenuDiffExtra{Name: titleOf(items[oid]), Cents: priceOf(items[oid])})
+		}
+	}
+	return out
+}
+
 // DiffMenus dice qué cambia de un menú a otro. La pantalla de revisión pinta esto y nada más, así que
 // todo lo que se vaya a mandar distinto tiene que salir aquí; lo que no es precio, entrada ni salida
 // sale como «otro» con el nombre de lo que cambia. La disponibilidad no es un cambio de menú.
@@ -501,6 +518,7 @@ func DiffMenus(before, after []byte) ([]domain.MenuDiff, error) {
 	}
 	out := []domain.MenuDiff{}
 	oldItems, oldDishes, newDishes := byID(objects(b["items"])), dishIDs(b), dishIDs(a)
+	allItems, allGroups := byID(objects(a["items"])), byID(objects(a["modifier_groups"]))
 	moved := map[string]bool{} // entran o salen: su renglón en una categoría no es otro cambio
 
 	for _, it := range objects(a["items"]) {
@@ -508,7 +526,8 @@ func DiffMenus(before, after []byte) ([]domain.MenuDiff, error) {
 		if newDishes[id] && !oldDishes[id] {
 			moved[id] = true
 			p := priceOf(it)
-			out = append(out, domain.MenuDiff{Kind: domain.MenuDiffAdded, ID: id, Name: titleOf(it), AfterCents: &p})
+			out = append(out, domain.MenuDiff{Kind: domain.MenuDiffAdded, ID: id, Name: titleOf(it), AfterCents: &p,
+				Extras: newExtras(it, oldItems, allItems, allGroups)})
 			continue
 		}
 		old, had := oldItems[id]

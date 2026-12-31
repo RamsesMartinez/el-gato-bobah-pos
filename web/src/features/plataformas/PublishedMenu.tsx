@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Box, Button, Flex, Grid, HStack, IconButton, Input, Text, VStack } from '@chakra-ui/react';
 import { LuHistory, LuPlus, LuSearch, LuTrash2, LuUndo2, LuUpload, LuX } from 'react-icons/lu';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import type { ConexionDePlataforma } from '../../api/plataformas';
 import {
-  platformMenuApi, publishedMenuKey, type MenuChange, type MenuChangeInput, type PublishedItem, type PublishedMenu as Published,
+  platformMenuApi, publishedMenuKey, type MenuChange, type MenuChangeInput, type PublishedItem, type PublishedMenu as Published, type UploadResult,
 } from '../../api/platformMenu';
 import { ListRow } from '../../components/ListRow';
 import {
@@ -18,6 +18,7 @@ import { moneyExact, normalize } from '../../utils/format';
 import { CheckUpload } from './CheckUpload';
 import { PriceSheet } from './PriceSheet';
 import { useAlive } from './useAlive';
+import { useRefreshStore } from './useRefreshStore';
 
 const matches = (name: string, q: string) => normalize(name).includes(normalize(q.trim()));
 
@@ -40,18 +41,30 @@ export function PublishedMenu({ store, label, onReview, onUploads }: {
   onUploads: () => void;
 }) {
   const qc = useQueryClient();
+  const { data: catalog } = useMenu();
   const [q, setQ] = useState('');
   const [pricing, setPricing] = useState<PublishedItem | null>(null);
   const [adding, setAdding] = useState(false);
-  const [product, setProduct] = useState<MenuProduct | null>(null);
+  const [product, setProduct] = useState<{ id: number; price?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const { data, isPending, isError, refetch, isFetching } = useQuery({
+  const { data, isPending, refetch, isFetching } = useQuery({
     queryKey: publishedMenuKey(store.id),
     queryFn: () => platformMenuApi.published(store.id),
+    // Lo agotado cambia solo, segundos después de pedirlo en «Se acabó».
+    staleTime: 0,
     // Mientras una subida viaja, la pantalla se entera sola de que terminó.
     refetchInterval: (query) => (query.state.data?.openUpload?.status === 'in_progress' ? 5000 : false),
   });
+  // Una subida que terminó mientras se veía esta pantalla también cambió las subidas y los precios.
+  const refreshStore = useRefreshStore(store.id);
+  const uploading = data?.openUpload?.status === 'in_progress';
+  const wasUploading = useRef(false);
+  useEffect(() => {
+    if (wasUploading.current && !uploading) refreshStore();
+    wasUploading.current = uploading;
+  }, [uploading, refreshStore]);
+  const [checked, setChecked] = useState<string | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: publishedMenuKey(store.id) });
   const failed = (e: unknown) => setError(e instanceof ApiError ? e.message : 'No se pudo guardar. Intenta de nuevo.');
   const save = useMutation({
@@ -65,11 +78,13 @@ export function PublishedMenu({ store, label, onReview, onUploads }: {
   const busy = save.isPending || discard.isPending;
 
   if (isPending) return <Text color="fg.muted">Leyendo el menú de {label}…</Text>;
-  if (isError || !data) {
+  // Solo sin datos: un refresco que falla no quita el menú que ya se estaba viendo.
+  if (!data) {
     return (
       <HStack gap={3} wrap="wrap">
         <Text color="fg.muted">No se pudo leer el menú de {label}.</Text>
         <Button minH="44px" variant="outline" loading={isFetching} onClick={() => void refetch()}>Reintentar</Button>
+        <Button minH="44px" variant="ghost" colorPalette="gray" onClick={onUploads}><LuHistory /> Subidas</Button>
       </HStack>
     );
   }
@@ -80,10 +95,16 @@ export function PublishedMenu({ store, label, onReview, onUploads }: {
   const groups = new Map<string, { title: string; items: PublishedItem[] }>();
   for (const i of shown) {
     const key = `${i.kind}:${i.category}`;
-    const g = groups.get(key) ?? { title: i.kind === 'opcion' ? `Extras · ${i.category}` : i.category, items: [] };
+    const g = groups.get(key) ?? { title: i.kind === 'opcion' && i.category !== 'Extras' ? `Extras · ${i.category}` : i.category, items: [] };
     g.items.push(i);
     groups.set(key, g);
   }
+  const edit = (c: MenuChange) => {
+    setError(null);
+    if (c.action === 'price') setPricing(data.items.find((i) => i.externalId === c.externalId) ?? null);
+    else setProduct({ id: c.productId as number, price: c.price ?? undefined });
+  };
+  const productOf = product && catalog?.products.find((p) => p.id === product.id);
   const hasDishes = data.items.some((i) => i.kind === 'platillo');
 
   return (
@@ -99,6 +120,7 @@ export function PublishedMenu({ store, label, onReview, onUploads }: {
         <Button minH="44px" variant="outline" onClick={() => setAdding(true)}><LuPlus /> Agregar producto</Button>
       </HStack>
       {error && <Text role="alert" color="fg.error" fontWeight="600">{error}</Text>}
+      {checked && <Text role="status" fontWeight="600">{checked}</Text>}
       <Grid templateColumns="minmax(0, 1fr) 300px" gap={3} flex="1" minH={0}>
         <Box data-testid="menu-publicado" minH={0} overflowY="auto" borderWidth="1px" borderRadius="lg">
           {!hasDishes && !q && (
@@ -120,7 +142,8 @@ export function PublishedMenu({ store, label, onReview, onUploads }: {
             </Box>
           ))}
         </Box>
-        <Pending data={data} store={store} busy={busy} onDiscard={(id) => discard.mutate(id)} onReview={onReview} />
+        <Pending data={data} store={store} busy={busy} onDiscard={(id) => discard.mutate(id)} onReview={onReview} onEdit={edit}
+          onChecked={(r) => setChecked(r.status === 'uploaded' ? 'Uber Eats ya tiene el menú nuevo.' : 'Uber Eats no aceptó la subida. Tus cambios siguen por subir.')} />
       </Grid>
 
       {pricing && (
@@ -128,9 +151,9 @@ export function PublishedMenu({ store, label, onReview, onUploads }: {
           onClose={() => setPricing(null)} />
       )}
       {adding && (
-        <AddSheet data={data} store={store} onClose={() => setAdding(false)} onPick={(p) => { setAdding(false); setProduct(p); }} />
+        <AddSheet data={data} store={store} onClose={() => setAdding(false)} onPick={(p) => { setAdding(false); setProduct({ id: p.id }); }} />
       )}
-      {product && <NewDishSheet key={product.id} product={product} store={store} label={label} onClose={() => setProduct(null)} />}
+      {product && productOf && <NewDishSheet key={product.id} product={productOf} price={product.price} store={store} label={label} onClose={() => setProduct(null)} />}
     </VStack>
   );
 }
@@ -165,7 +188,7 @@ function ItemRow({ item, change, busy, onPrice, onRemove, onUndo }: {
           <Button minH="44px" variant="ghost" colorPalette="gray" disabled={busy} aria-label={`Deshacer: no quitar ${item.name}`}
             onClick={() => onUndo(change.id)}><LuUndo2 /> Deshacer</Button>
         ) : (
-          <IconButton minH="44px" minW="44px" variant="ghost" colorPalette="gray" disabled={busy} aria-label={`Quitar ${item.name}`}
+          <IconButton minH="44px" minW="44px" variant="ghost" colorPalette="gray" disabled={busy || change !== undefined} aria-label={`Quitar ${item.name}`}
             onClick={onRemove}><LuTrash2 /></IconButton>
         ))}
       </Flex>
@@ -173,12 +196,14 @@ function ItemRow({ item, change, busy, onPrice, onRemove, onUndo }: {
   );
 }
 
-function Pending({ data, store, busy, onDiscard, onReview }: {
+function Pending({ data, store, busy, onDiscard, onEdit, onReview, onChecked }: {
   data: Published;
   store: ConexionDePlataforma;
   busy: boolean;
   onDiscard: (id: number) => void;
+  onEdit: (c: MenuChange) => void;
   onReview: () => void;
+  onChecked: (r: UploadResult) => void;
 }) {
   const before = new Map(data.items.map((i) => [i.externalId, i.price]));
   return (
@@ -188,7 +213,9 @@ function Pending({ data, store, busy, onDiscard, onReview }: {
         {data.changes.length === 0 && <Text p={3} color="fg.muted">Nada por subir.</Text>}
         {data.changes.map((c) => (
           <HStack key={c.id} minH="60px" pl={3} pr={1} borderBottomWidth="1px" gap={2}>
-            <Box flex="1" minW={0}>
+            <Box flex="1" minW={0} minH="52px" alignContent="center" textAlign="left"
+              {...(c.action === 'add' || before.has(c.externalId ?? '') && c.action === 'price'
+                ? { as: 'button' as const, 'aria-label': `Cambiar precio de ${c.name}`, onClick: () => onEdit(c) } : {})}>
               <Text fontWeight="600" lineClamp={2}>{c.name}</Text>
               <HStack gap={2}>
                 {c.action === 'remove' && <Mark color="fg.error">Sale</Mark>}
@@ -204,7 +231,7 @@ function Pending({ data, store, busy, onDiscard, onReview }: {
       </Box>
       <Box p={2} borderTopWidth="1px">
         {data.openUpload?.status === 'unconfirmed' ? (
-          <CheckUpload store={store} uploadId={data.openUpload.id} />
+          <CheckUpload store={store} uploadId={data.openUpload.id} onResolved={onChecked} />
         ) : (
           <Button w="100%" minH="52px" disabled={data.changes.length === 0 || data.openUpload !== null} onClick={onReview}>
             <LuUpload /> {data.openUpload ? 'Subiendo…' : 'Revisar y subir'}
@@ -242,15 +269,15 @@ function ItemPriceSheet({ item, change, store, label, onClose }: {
 }
 
 // El precio que se propone es el que el POS ya usa para esa plataforma; se corrige en la misma hoja.
-function NewDishSheet({ product, store, label, onClose }: {
-  product: MenuProduct; store: ConexionDePlataforma; label: string; onClose: () => void;
+function NewDishSheet({ product, price, store, label, onClose }: {
+  product: MenuProduct; price?: string; store: ConexionDePlataforma; label: string; onClose: () => void;
 }) {
   const { data: menu } = useMenu();
   const save = useSaveFromSheet(store, onClose);
   const base = Number(product.price);
   return (
-    <PriceSheet title={product.name} subtitle={`Mostrador ${moneyExact(base)}`} caption={`Precio en ${label}`} confirmLabel="Agregar"
-      initial={String(precioDeLista(menu, store.platformId, product.id, base))}
+    <PriceSheet title={product.name} subtitle={`Mostrador ${moneyExact(base)}`} caption={`Precio en ${label}`} confirmLabel={price ? 'Guardar' : 'Agregar'}
+      initial={String(price ? Number(price) : precioDeLista(menu, store.platformId, product.id, base))}
       saving={save.isPending} error={sheetError(save.error)} onTouch={save.reset} onClose={onClose}
       onSave={(price) => save.mutate({ action: 'add', productId: product.id, price: price.toFixed(2) })} />
   );
@@ -280,6 +307,7 @@ function AddSheet({ data, store, onPick, onClose }: {
               <ListRow key={p.id} label={p.name} hint={moneyExact(precioDeLista(menu, store.platformId, p.id, Number(p.price)))} onClick={() => onPick(p)} />
             ))}
           </VStack>
+          <Button minH="52px" variant="outline" flexShrink={0} onClick={onClose}>Cancelar</Button>
         </DrawerBody>
       </DrawerContent>
     </DrawerRoot>

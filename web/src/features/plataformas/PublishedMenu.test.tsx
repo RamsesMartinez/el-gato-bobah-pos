@@ -37,7 +37,7 @@ const price = { id: 5, action: 'price' as const, externalId: 'dulce', productId:
 const removal = { id: 6, action: 'remove' as const, externalId: 'salada', productId: null, name: 'Crepa salada', price: null };
 const review = (over: Partial<MenuReviewResult> = {}): MenuReviewResult => ({
   fingerprint: 'f1', wouldBeEmpty: false, skipped: [],
-  changes: [{ kind: 'price', name: 'Crepa dulce', before: '90', after: '95' }, { kind: 'removed', name: 'Crepa salada', before: '100', after: null }], ...over,
+  changes: [{ kind: 'price', name: 'Crepa dulce', before: '90', after: '95', extras: [] }, { kind: 'removed', name: 'Crepa salada', before: '100', after: null, extras: [] }], ...over,
 });
 const upload = (id: number, status: string, over = {}) => ({ id, status, changeCount: 5, restoredFrom: null, by: 'Alex', at: '2026-12-28T18:12:00Z', ...over });
 
@@ -87,6 +87,14 @@ describe('quién maneja el menú', () => {
     expect(menu.setManager).not.toHaveBeenCalled();
     await tap('Regresar a Uber Eats');
     await waitFor(() => expect(menu.setManager).toHaveBeenCalledWith(1, 'platform'));
+  });
+
+  it('sin poder contar lo que se descarta, lo dice en vez de callarlo', async () => {
+    menu.published.mockRejectedValue(new ApiError(502, 'PLATFORM_UNAVAILABLE', 'caído', ''));
+    show();
+    await screen.findByText(/No se pudo leer el menú/);
+    await userEvent.click(within(screen.getByRole('group', { name: 'Quién maneja el menú' })).getByRole('button', { name: 'Uber Eats' }));
+    expect(await screen.findByText('Se descartan los cambios por subir y se reactiva lo que agotó el POS.')).toBeTruthy();
   });
 
   // La API anterior no manda el campo: durante la subida de versión la pantalla sigue como estaba.
@@ -139,6 +147,21 @@ describe('preparar cambios', () => {
     await waitFor(() => expect(screen.getByTestId('precio-tecleado').textContent).toBe('$94.5'));
     await tap('Agregar');
     await waitFor(() => expect(menu.saveChange).toHaveBeenCalledWith(1, { action: 'add', productId: 2, price: '94.50' }));
+  });
+
+  it('lo que está por subir se toca para corregir su precio', async () => {
+    menu.published.mockResolvedValue(published({ changes: [price, { id: 7, action: 'add', externalId: null, productId: 2, name: 'Matcha', price: '94' }] }));
+    show();
+    await tap('Cambiar precio de Matcha');
+    await type('99');
+    await tap('Guardar');
+    await waitFor(() => expect(menu.saveChange).toHaveBeenCalledWith(1, { action: 'add', productId: 2, price: '99.00' }));
+  });
+
+  it('con un precio por subir no se puede quitar: se perdería el precio', async () => {
+    menu.published.mockResolvedValue(published({ changes: [price] }));
+    show();
+    expect((await screen.findByRole('button', { name: 'Quitar Crepa dulce' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('sin poder leer el menú ofrece reintentar', async () => {
@@ -209,6 +232,24 @@ describe('revisar y subir', () => {
     expect((screen.getByRole('button', { name: /Subir a Uber Eats/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('enseña los extras que se publican con lo que entra', async () => {
+    menu.review.mockResolvedValue(review({ changes: [{ kind: 'added', name: 'Alitas', before: null, after: '150', extras: [{ name: 'Salsa extra', price: '22.20' }] }] }));
+    await open();
+    expect(await screen.findByText('Salsa extra')).toBeTruthy();
+    expect(screen.getByText('Con 1 extra')).toBeTruthy();
+  });
+
+  it('comprobar dice en qué quedó', async () => {
+    menu.published.mockResolvedValue(published({ changes: [price], openUpload: { id: 3, status: 'unconfirmed' } }));
+    show();
+    menu.check.mockResolvedValueOnce({ id: 3, status: 'unconfirmed' });
+    await tap('Comprobar');
+    expect(await screen.findByText(/Todavía no aparece/)).toBeTruthy();
+    menu.check.mockResolvedValueOnce({ id: 3, status: 'rejected' });
+    await tap('Comprobar');
+    expect(await screen.findByText(/no aceptó la subida/)).toBeTruthy();
+  });
+
   it('con una subida sin confirmar no ofrece otra', async () => {
     menu.published.mockResolvedValue(published({ changes: [price], openUpload: { id: 3, status: 'unconfirmed' } }));
     show();
@@ -225,7 +266,7 @@ describe('subidas', () => {
     const row = await screen.findByTestId('subida-3');
     expect(row.textContent).toMatch(/Alex.*5 cambios · Subido/);
     expect(within(screen.getByTestId('subida-2')).queryByRole('button')).toBeNull();
-    await userEvent.click(within(row).getByRole('button', { name: /Restaurar el menú anterior/ }));
+    await userEvent.click(within(row).getByRole('button', { name: /Volver a como estaba antes/ }));
     expect(await screen.findByText(/Volver al menú anterior al/)).toBeTruthy();
     expect(menu.review).toHaveBeenCalledWith(1, 3);
     menu.upload.mockResolvedValue({ id: 4, status: 'uploaded' });

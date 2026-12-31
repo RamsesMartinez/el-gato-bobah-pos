@@ -32,6 +32,8 @@ export function textoDeFalla(e: unknown): string {
     case 'PLATFORM_NOT_CONFIGURED':
     case 'PLATFORM_CREDENTIALS_UNREADABLE':
       return 'Uber Eats no aceptó el acceso de la app. Revísalo en Conexión.';
+    case 'MENU_STILL_MANAGED_HERE':
+      return 'El POS maneja el menú de esta tienda. Regrésalo a Uber Eats en «Menú y precios» y vuelve a intentar.';
     default:
       return 'Uber Eats no respondió. Intenta de nuevo.';
   }

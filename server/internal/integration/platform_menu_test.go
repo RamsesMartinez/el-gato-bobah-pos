@@ -36,7 +36,9 @@ type fakeMenuUber struct {
 	// applyAnyway: el menú sí llegó aunque la llamada falle (la respuesta se perdió).
 	applyAnyway bool
 	itemErr     error
+	itemErrs    map[string]error // solo para ese artículo
 	beforePut   func()
+	afterFetch  func()
 }
 
 const publishedMenuJSON = `{"menus":[{"id":"m","title":{"translations":{"en":"Todo el día"}},"service_availability":[{"day_of_week":"monday","time_periods":[{"start_time":"09:00","end_time":"21:00"}]}],"category_ids":["c1"]}],
@@ -56,9 +58,13 @@ func (f *fakeMenuUber) menu(s string) []byte {
 
 func (f *fakeMenuUber) FetchMenu(_ context.Context, s string) ([]byte, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.reads++
-	return f.menu(s), nil
+	m, after := f.menu(s), f.afterFetch
+	f.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return m, nil
 }
 
 func (f *fakeMenuUber) PutMenu(_ context.Context, s string, m []byte) error {
@@ -82,6 +88,9 @@ func (f *fakeMenuUber) SetItemOut(_ context.Context, s, id string, out bool, now
 		verb = "agotar:"
 	}
 	f.items = append(f.items, verb+id)
+	if err := f.itemErrs[id]; err != nil {
+		return err
+	}
 	if f.itemErr != nil {
 		return f.itemErr
 	}
@@ -373,6 +382,9 @@ func TestPlatformMenuInTheThreeCases(t *testing.T) {
 	k.manage(t, "pos")
 	up := seedMenuUpload(t, k.st, k.e, k.conn, "uploaded")
 	other := makeCompany(t, k.st, "menu-aislado-otra")
+	// Algo pendiente de agotar: el barrido de otra empresa no lo puede mandar.
+	k.exec(t, `insert into platform_item_availability (company_id, connection_id, external_id, name, manual_out, manual_by, manual_at)
+		values ($1, $2, 'dulce', 'Crepa dulce', true, $3, now())`, k.e.company, k.conn, k.e.user)
 	inTheThreeCases(t, k.e.company, other, func(t *testing.T, st *store.Store, ctx context.Context) {
 		svc := app.NewPlatformMenuService(st, k.uber, k.reader, nil)
 		avail := app.NewPlatformAvailabilityService(st, k.uber, "prueba", nil)
@@ -389,11 +401,14 @@ func TestPlatformMenuInTheThreeCases(t *testing.T) {
 				t.Errorf("operación %d: %v, quiere «no existe»", i+1, err)
 			}
 		}
-		if err := avail.SetDishes(ctx, []app.PublishedDishRef{{ConnectionID: k.conn, ExternalID: "dulce"}}, true, k.e.user); err == nil {
+		if _, err := avail.SetDishes(ctx, []app.PublishedDishRef{{ConnectionID: k.conn, ExternalID: "dulce"}}, true, k.e.user); err == nil {
 			t.Error("agotó un platillo ajeno")
 		}
 		if got, err := avail.Dishes(ctx, "crepa"); err == nil && len(got) != 0 {
 			t.Errorf("vio platillos ajenos: %+v", got)
+		}
+		if err := avail.Pass(ctx, other); err != nil {
+			t.Errorf("barrido de la otra empresa: %v", err)
 		}
 	})
 	if k.uber.puts != 0 || len(k.uber.items) != 0 {

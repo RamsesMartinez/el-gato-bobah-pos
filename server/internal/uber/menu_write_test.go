@@ -96,6 +96,36 @@ func TestMenuWriteErrors(t *testing.T) {
 	}
 }
 
+// Seguir una redirección convertiría el PUT en un GET que contesta 200 —una subida que nunca llegó— o
+// mandaría el menú a otro servidor.
+func TestWritesDoNotFollowRedirects(t *testing.T) {
+	for _, code := range []int{302, 303, 307, 308} {
+		followed := false
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/oauth/v2/token" {
+				_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+				return
+			}
+			if r.URL.Path == "/v2/eats/stores/otra/menus" {
+				followed = true
+				return
+			}
+			http.Redirect(w, r, "/v2/eats/stores/otra/menus", code)
+		}))
+		// El cliente HTTP de verdad, con las direcciones del servidor de la prueba: nada sale a la red.
+		real, err := New("id", "secreto", "sandbox")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := clienteContra(t, srv)
+		c.http = real.http
+		if err := c.PutMenu(context.Background(), "s1", []byte(`{}`)); !errors.Is(err, ErrUnavailable) || followed {
+			t.Errorf("HTTP %d: err %v, siguió la redirección: %v", code, err, followed)
+		}
+		srv.Close()
+	}
+}
+
 func TestFetchMenu(t *testing.T) {
 	c, _ := menuServer(t, 200, publishedMenu)
 	if got, err := c.FetchMenu(context.Background(), "s1"); err != nil || string(got) != publishedMenu {
@@ -108,6 +138,10 @@ func TestFetchMenu(t *testing.T) {
 	c, _ = menuServer(t, 200, "<html>portal cautivo</html>")
 	if _, err := c.FetchMenu(context.Background(), "s1"); !errors.Is(err, ErrRespuesta) {
 		t.Fatalf("lo que no es un menú: %v", err)
+	}
+	c, _ = menuServer(t, 200, `{"menus":[]}`)
+	if _, err := c.FetchMenu(context.Background(), "s1"); !errors.Is(err, ErrRespuesta) {
+		t.Fatalf("un menú sin artículos ni categorías no es un menú vacío: %v", err)
 	}
 	c, _ = menuServer(t, 200, `{"x":"`+strings.Repeat("a", MaxBytesDeMenu)+`"}`)
 	if _, err := c.FetchMenu(context.Background(), "s1"); !errors.Is(err, ErrTruncado) {

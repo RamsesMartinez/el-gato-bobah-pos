@@ -13,6 +13,24 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const adoptSentOut = `-- name: AdoptSentOut :exec
+insert into platform_item_availability (connection_id, external_id, name, sent_out)
+select $1, unnest($2::text[]), unnest($3::text[]), true
+on conflict (connection_id, external_id) do nothing
+`
+
+type AdoptSentOutParams struct {
+	ConnectionID int64    `json:"connection_id"`
+	Ids          []string `json:"ids"`
+	Names        []string `json:"names"`
+}
+
+// Un agotado del POS que viajó en el menú y ya no tenía renglón: se anota, o nadie lo reactivaría.
+func (q *Queries) AdoptSentOut(ctx context.Context, arg AdoptSentOutParams) error {
+	_, err := q.db.Exec(ctx, adoptSentOut, arg.ConnectionID, arg.Ids, arg.Names)
+	return err
+}
+
 const alignAvailability = `-- name: AlignAvailability :exec
 update platform_item_availability
    set sent_out = (external_id = any($1::text[])), attempts = 0, next_at = now()
@@ -105,9 +123,11 @@ func (q *Queries) CountMenuUploads(ctx context.Context, connectionID int64) (int
 }
 
 const countSentOut = `-- name: CountSentOut :one
-select count(*) from platform_item_availability where connection_id = $1 and sent_out
+select count(*) from platform_item_availability where connection_id = $1 and sent_out and alerted_at is null
 `
 
+// Lo que se intentó hasta avisarnos no cuenta: si la plataforma ya no autoriza la tienda no habrá cómo
+// reactivarlo, y no debe impedir desconectarla.
 func (q *Queries) CountSentOut(ctx context.Context, connectionID int64) (int64, error) {
 	row := q.db.QueryRow(ctx, countSentOut, connectionID)
 	var count int64
@@ -302,6 +322,44 @@ func (q *Queries) InsertMenuUpload(ctx context.Context, arg InsertMenuUploadPara
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lastPublishedNames = `-- name: LastPublishedNames :many
+select distinct on (i.external_id) i.external_id, i.name
+  from platform_menu_items i join platform_menu_reads r on r.id = i.read_id
+ where r.connection_id = $1 and i.external_id = any($2::text[])
+ order by i.external_id, r.started_at desc
+`
+
+type LastPublishedNamesParams struct {
+	ConnectionID int64    `json:"connection_id"`
+	Ids          []string `json:"ids"`
+}
+
+type LastPublishedNamesRow struct {
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name"`
+}
+
+// Cómo se llamaba lo que ya no está en el menú.
+func (q *Queries) LastPublishedNames(ctx context.Context, arg LastPublishedNamesParams) ([]LastPublishedNamesRow, error) {
+	rows, err := q.db.Query(ctx, lastPublishedNames, arg.ConnectionID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LastPublishedNamesRow{}
+	for rows.Next() {
+		var i LastPublishedNamesRow
+		if err := rows.Scan(&i.ExternalID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const latestMenuUploadID = `-- name: LatestMenuUploadID :one
@@ -665,8 +723,10 @@ func (q *Queries) MarkAvailabilityAlerted(ctx context.Context, arg MarkAvailabil
 }
 
 const markSendingOut = `-- name: MarkSendingOut :execrows
-update platform_item_availability set sent_out = true
- where connection_id = $1 and external_id = $2 and not already_out
+update platform_item_availability a set sent_out = true
+  from platform_connections c
+ where a.connection_id = $1 and a.external_id = $2 and not a.already_out
+   and c.id = a.connection_id and c.is_active and c.menu_manager = 'pos'
 `
 
 type MarkSendingOutParams struct {
@@ -674,6 +734,8 @@ type MarkSendingOutParams struct {
 	ExternalID   string `json:"external_id"`
 }
 
+// Sin renglón que marcar no se agota: entre leer el menú y esto la tienda pudo volver a la plataforma, y un
+// agotado sin registro no lo reactiva nadie.
 func (q *Queries) MarkSendingOut(ctx context.Context, arg MarkSendingOutParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markSendingOut, arg.ConnectionID, arg.ExternalID)
 	if err != nil {
@@ -785,6 +847,17 @@ func (q *Queries) PublishedDishName(ctx context.Context, arg PublishedDishNamePa
 	return name, err
 }
 
+const recheckAvailability = `-- name: RecheckAvailability :exec
+update platform_item_availability set attempts = greatest(attempts, 1), next_at = now()
+ where connection_id = $1 and sent_out
+`
+
+// Una subida sin respuesta pudo pisar lo agotado: se vuelve a mandar.
+func (q *Queries) RecheckAvailability(ctx context.Context, connectionID int64) error {
+	_, err := q.db.Exec(ctx, recheckAvailability, connectionID)
+	return err
+}
+
 const releaseAvailability = `-- name: ReleaseAvailability :exec
 update platform_item_availability
    set manual_out = false, manual_by = null, manual_at = null, attempts = 0, next_at = now()
@@ -855,7 +928,7 @@ func (q *Queries) SaveItemChange(ctx context.Context, arg SaveItemChangeParams) 
 }
 
 const searchPublishedDishes = `-- name: SearchPublishedDishes :many
-select c.id as connection_id, c.label, i.external_id, i.name, coalesce(a.manual_out, false)::boolean as manual_out
+select c.id as connection_id, c.label, i.external_id, i.name, coalesce(a.manual_out or a.sent_out or a.already_out, false)::boolean as is_out
   from platform_connections c
   join lateral (select r.id from platform_menu_reads r
                  where r.connection_id = c.id and r.status = 'ok' order by r.started_at desc limit 1) lr on true
@@ -877,7 +950,7 @@ type SearchPublishedDishesRow struct {
 	Label        string `json:"label"`
 	ExternalID   string `json:"external_id"`
 	Name         string `json:"name"`
-	ManualOut    bool   `json:"manual_out"`
+	IsOut        bool   `json:"is_out"`
 }
 
 // Platillos publicados de las tiendas a cargo del POS en la sucursal de la sesión, según su última
@@ -896,7 +969,7 @@ func (q *Queries) SearchPublishedDishes(ctx context.Context, keys []string) ([]S
 			&i.Label,
 			&i.ExternalID,
 			&i.Name,
-			&i.ManualOut,
+			&i.IsOut,
 		); err != nil {
 			return nil, err
 		}
@@ -970,6 +1043,19 @@ func (q *Queries) SettleAvailability(ctx context.Context, arg SettleAvailability
 		arg.ExternalID,
 	)
 	return err
+}
+
+const storeHasPublishedDishes = `-- name: StoreHasPublishedDishes :one
+select (exists (select 1 from platform_menu_reads r where r.connection_id = $1 and r.status = 'ok' and r.item_count > 0)
+     or exists (select 1 from platform_menu_uploads u where u.connection_id = $1 and u.status = 'uploaded'))::boolean
+`
+
+// Si alguna vez se leyó con platillos o se le subió un menú, un menú vacío es sospechoso.
+func (q *Queries) StoreHasPublishedDishes(ctx context.Context, connectionID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, storeHasPublishedDishes, connectionID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const warehouseStockLevels = `-- name: WarehouseStockLevels :many

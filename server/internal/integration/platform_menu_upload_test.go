@@ -58,6 +58,9 @@ func TestUploadPublishesWhatWasReviewed(t *testing.T) {
 	kinds := map[string]string{}
 	for _, c := range r.Changes {
 		kinds[c.Name] = c.Kind
+		if c.Name == "Nueva" && (len(c.Extras) != 1 || c.Extras[0].Name != "Cajeta") {
+			t.Errorf("se publicarían extras que nadie vio: %+v", c.Extras)
+		}
 	}
 	if kinds["Crepa dulce"] != domain.MenuDiffPrice || kinds["Crepa salada"] != domain.MenuDiffRemoved || kinds["Nueva"] != domain.MenuDiffAdded {
 		t.Fatalf("revisión = %+v", r.Changes)
@@ -211,6 +214,9 @@ func TestReviewNamesTheChangesThatNoLongerApply(t *testing.T) {
 	}
 	reasons := map[string]bool{}
 	for _, s := range r.Skipped {
+		if s.Name == "salada" {
+			t.Error("la revisión enseñó el id del platillo")
+		}
 		reasons[s.Reason] = true
 	}
 	if len(r.Changes) != 1 || len(r.Skipped) != 2 || !reasons[domain.MenuSkipProductInactive] || !reasons[domain.MenuSkipItemGone] {
@@ -219,8 +225,8 @@ func TestReviewNamesTheChangesThatNoLongerApply(t *testing.T) {
 	if _, err := k.svc.Upload(k.ctx, k.conn, r.Fingerprint, nil, k.e.user); err != nil {
 		t.Fatal(err)
 	}
-	if n := k.count(t, `select count(*) from platform_menu_changes where connection_id = $1`, k.conn); n != 2 {
-		t.Errorf("quedaron %d por subir; lo que no se subió no se borra", n)
+	if n := k.count(t, `select count(*) from platform_menu_changes where connection_id = $1`, k.conn); n != 0 {
+		t.Errorf("quedaron %d por subir; lo que ya no aplica salía en cada revisión para siempre", n)
 	}
 }
 
@@ -251,9 +257,18 @@ func TestAnUploadWithoutAnswerIsResolvedByReading(t *testing.T) {
 	if err != nil || v.OpenUpload == nil || v.OpenUpload.Status != domain.MenuUploadUnconfirmed {
 		t.Fatalf("la pantalla no sabe que está sin confirmar: %+v, %v", v, err)
 	}
+	// Recién mandada puede seguir en camino: darla por rechazada dejaría subir otra y que ésta la pise.
+	if got, err := k.svc.Check(k.ctx, k.conn, res.ID); err != nil || got.Status != domain.MenuUploadUnconfirmed {
+		t.Fatalf("comprobar enseguida = %+v, %v", got, err)
+	}
+	if _, err := k.svc.Review(k.ctx, k.conn, nil); !errors.Is(err, domain.ErrMenuUploadInProgress) {
+		t.Fatalf("con otra que puede estar en camino se dejó revisar: %v", err)
+	}
+	k.clock.add(6 * time.Minute)
 	if res, err = k.svc.Check(k.ctx, k.conn, res.ID); err != nil || res.Status != domain.MenuUploadRejected || pending() != 1 {
 		t.Fatalf("comprobar una que no llegó = %+v, %v, %d por subir", res, err, pending())
 	}
+	k.clock.add(-6 * time.Minute)
 
 	// Sí llegó y se perdió la respuesta. Mientras viajaba, alguien cambió el precio otra vez: eso no se
 	// subió y no se pierde.
@@ -322,5 +337,41 @@ func TestTwoUploadsAtOnceReachUberOnce(t *testing.T) {
 	}
 	if ok != 1 || k.uber.puts != 1 {
 		t.Fatalf("pasaron %d y Uber recibió %d menús", ok, k.uber.puts)
+	}
+}
+
+// UN MENÚ VACÍO DONDE YA HUBO PLATILLOS ES UNA FALLA DE UBER: subir encima borraría el de verdad y lo que
+// quedaría guardado para restaurar sería el vacío.
+func TestAnEmptyAnswerIsNotTakenForAnEmptyStore(t *testing.T) {
+	t.Parallel()
+	k := newMenuKit(t, "subida-vacio")
+	k.manage(t, "pos")
+	k.change(t, app.MenuChangeInput{Action: "add", ProductID: storePriceProduct(t, k.st, k.e.company, "Nueva"), Price: pesosPtr("90")})
+	k.uber.menus[k.ext] = []byte(`{"menus":[],"categories":[],"items":[],"modifier_groups":[]}`)
+	if _, err := k.svc.Review(k.ctx, k.conn, nil); err != nil {
+		t.Fatalf("una tienda que nunca tuvo menú: %v", err)
+	}
+	k.exec(t, `insert into platform_menu_reads (company_id, connection_id, status, item_count, finished_at) values ($1, $2, 'ok', 3, now())`, k.e.company, k.conn)
+	if _, err := k.svc.Review(k.ctx, k.conn, nil); !errors.Is(err, domain.ErrPlatformMenuUnreadable) {
+		t.Fatalf("se aceptó un menú vacío en una tienda con platillos: %v", err)
+	}
+}
+
+// UN AGOTADO DEL POS QUE VIAJÓ EN EL MENÚ Y YA NO TENÍA RENGLÓN se anota: sin él, nadie lo reactivaría.
+func TestAnUploadedSoldOutIsNeverForgotten(t *testing.T) {
+	t.Parallel()
+	k := newMenuKit(t, "subida-agotado")
+	k.manage(t, "pos")
+	if err := k.uber.SetItemOut(k.ctx, k.ext, "salada", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	k.change(t, app.MenuChangeInput{Action: "price", ExternalID: "dulce", Price: pesosPtr("95")})
+	if res, err := k.upload(t, nil); err != nil || res.Status != domain.MenuUploadUploaded {
+		t.Fatalf("subida = %+v, %v", res, err)
+	}
+	k.clock.add(time.Second)
+	k.pass(t)
+	if it, _ := k.uber.published(t, k.ext, "salada"); !it.Available {
+		t.Fatal("el platillo quedó agotado y sin nadie que lo reactive")
 	}
 }

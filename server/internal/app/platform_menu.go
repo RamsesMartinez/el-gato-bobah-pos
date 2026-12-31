@@ -144,6 +144,9 @@ func (s *PlatformMenuService) SetManager(ctx context.Context, id int64, manager 
 		if err != nil {
 			return fmt.Errorf("tomar la tienda %d: %w", id, err)
 		}
+		if manager == domain.MenuManagerPOS && !locked.IsActive {
+			return domain.ErrMenuNotManagedHere
+		}
 		if locked.MenuManager == manager {
 			return nil
 		}
@@ -251,7 +254,7 @@ func (s *PlatformMenuService) Published(ctx context.Context, id int64) (*Publish
 	if err != nil {
 		return nil, err
 	}
-	menu, err := s.publishedMenu(ctx, c, pub, false)
+	menu, err := s.publishedMenu(ctx, c, pub, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -320,6 +323,9 @@ func (s *PlatformMenuService) Published(ctx context.Context, id int64) (*Publish
 	if err != nil {
 		return nil, fmt.Errorf("cambios por subir de %d: %w", id, err)
 	}
+	if err := addGoneNames(ctx, q, id, changes, names); err != nil {
+		return nil, err
+	}
 	view.Changes = make([]MenuChangeView, 0, len(changes))
 	for _, ch := range changes {
 		view.Changes = append(view.Changes, MenuChangeView{ID: ch.ID, Action: ch.Action, ExternalID: ch.ExternalID,
@@ -356,10 +362,34 @@ func changeName(ch db.ListMenuChangesRow, published map[string]string) string {
 	if n := published[*ch.ExternalID]; n != "" {
 		return n
 	}
-	return *ch.ExternalID
+	return "Un platillo que ya no está"
 }
 
-func (s *PlatformMenuService) publishedMenu(ctx context.Context, c db.GetPlatformConnectionRow, pub MenuPublisher, fresh bool) (cachedMenu, error) {
+// addGoneNames agrega el nombre que tenía lo que un cambio pide y ya no está publicado.
+func addGoneNames(ctx context.Context, q *db.Queries, connection int64, changes []db.ListMenuChangesRow, names map[string]string) error {
+	var gone []string
+	for _, ch := range changes {
+		if ch.ExternalID != nil && names[*ch.ExternalID] == "" {
+			gone = append(gone, *ch.ExternalID)
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	rows, err := q.LastPublishedNames(ctx, db.LastPublishedNamesParams{ConnectionID: connection, Ids: gone})
+	if err != nil {
+		return fmt.Errorf("nombres de lo que ya no está: %w", err)
+	}
+	for _, r := range rows {
+		names[r.ExternalID] = r.Name
+	}
+	return nil
+}
+
+// publishedMenu trae el menú vigente. `fresh` se salta la copia. Un menú vacío en una tienda que ya tuvo
+// platillos se toma por ilegible (la plataforma contesta 404 también cuando falla): subir encima borraría
+// el de verdad sin haberlo guardado. Restaurar sí puede partir de vacío; es su caso de uso.
+func (s *PlatformMenuService) publishedMenu(ctx context.Context, c db.GetPlatformConnectionRow, pub MenuPublisher, fresh, mayBeEmpty bool) (cachedMenu, error) {
 	company, _ := store.CompanyFrom(ctx)
 	key := menuKey{company, c.ID}
 	s.mu.Lock()
@@ -371,6 +401,21 @@ func (s *PlatformMenuService) publishedMenu(ctx context.Context, c db.GetPlatfor
 	raw, err := pub.FetchMenu(ctx, c.ExternalStoreID)
 	if err != nil {
 		return cachedMenu{}, err
+	}
+	if !mayBeEmpty {
+		items, err := pub.DescribeMenu(raw, s.now())
+		if err != nil {
+			return cachedMenu{}, fmt.Errorf("%w: %w", domain.ErrPlatformMenuUnreadable, err)
+		}
+		if len(items) == 0 {
+			had, err := s.store.QC(ctx).StoreHasPublishedDishes(ctx, c.ID)
+			if err != nil {
+				return cachedMenu{}, fmt.Errorf("menú anterior de %d: %w", c.ID, err)
+			}
+			if had {
+				return cachedMenu{}, fmt.Errorf("%w: llegó vacío", domain.ErrPlatformMenuUnreadable)
+			}
+		}
 	}
 	m = cachedMenu{raw: raw, at: s.now()}
 	s.mu.Lock()
@@ -394,7 +439,7 @@ func (s *PlatformMenuService) SaveChange(ctx context.Context, id int64, in MenuC
 	if err != nil {
 		return 0, err
 	}
-	menu, err := s.publishedMenu(ctx, c, pub, false)
+	menu, err := s.publishedMenu(ctx, c, pub, false, false)
 	if err != nil {
 		return 0, err
 	}
@@ -460,8 +505,10 @@ func (s *PlatformMenuService) dropItemChange(ctx context.Context, q *db.Queries,
 	}
 	for _, ch := range changes {
 		if ch.ExternalID != nil && *ch.ExternalID == externalID {
-			_, err := q.DeleteMenuChange(ctx, db.DeleteMenuChangeParams{ConnectionID: id, ID: ch.ID})
-			return err
+			if _, err := q.DeleteMenuChange(ctx, db.DeleteMenuChangeParams{ConnectionID: id, ID: ch.ID}); err != nil {
+				return fmt.Errorf("descartar el cambio: %w", err)
+			}
+			return nil
 		}
 	}
 	return nil
@@ -593,6 +640,14 @@ type MenuDiffView struct {
 	Name   string           `json:"name"`
 	Before *decimal.Decimal `json:"before"`
 	After  *decimal.Decimal `json:"after"`
+	// Extras son las opciones nuevas que se publican con un platillo que entra.
+	Extras []MenuExtraView `json:"extras"`
+}
+
+// MenuExtraView es un extra que entra y su precio.
+type MenuExtraView struct {
+	Name  string          `json:"name"`
+	Price decimal.Decimal `json:"price"`
 }
 
 // MenuSkipView es un cambio por subir que ya no aplica.
@@ -611,6 +666,8 @@ type uploadedChange struct {
 	Price      *decimal.Decimal `json:"price,omitempty"`
 	// OptionIDs son los extras que entraron con el producto: también quedan emparejados.
 	OptionIDs []int64 `json:"optionIds,omitempty"`
+	// Skipped: ya no aplicaba. No se subió nada de él, pero al cerrar la subida también sale de la lista.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // uploadPlan es todo lo que revisar y subir comparten: se arma igual en los dos, así que la pantalla no
@@ -650,13 +707,17 @@ func (s *PlatformMenuService) plan(ctx context.Context, c db.GetPlatformConnecti
 	if err != nil {
 		return nil, err
 	}
-	m, err := s.publishedMenu(ctx, c, pub, true)
+	m, err := s.publishedMenu(ctx, c, pub, true, restoreFrom != nil)
 	if err != nil {
 		return nil, err
 	}
 	if open != nil {
-		if _, err := s.resolve(ctx, c, pub, *open, m.raw); err != nil {
+		status, err := s.resolve(ctx, c, pub, *open, m.raw)
+		if err != nil {
 			return nil, err
+		}
+		if status == domain.MenuUploadUnconfirmed {
+			return nil, domain.ErrMenuUploadInProgress
 		}
 	}
 
@@ -696,20 +757,21 @@ func (s *PlatformMenuService) plan(ctx context.Context, c db.GetPlatformConnecti
 		return nil, fmt.Errorf("%w: %w", domain.ErrPlatformMenuUnreadable, err)
 	}
 	p.menu = menu
-	dropped := map[int64]bool{}
+	dropped, names := map[int64]bool{}, map[string]string{}
+	if err := addGoneNames(ctx, q, c.ID, changes, names); err != nil {
+		return nil, err
+	}
 	for _, sk := range skipped {
 		ch := owner[sk.ID]
 		dropped[ch.ID] = true
-		p.review.Skipped = append(p.review.Skipped, MenuSkipView{ChangeID: ch.ID, Name: changeName(ch, nil), Reason: sk.Reason})
+		p.review.Skipped = append(p.review.Skipped, MenuSkipView{ChangeID: ch.ID, Name: changeName(ch, names), Reason: sk.Reason})
 	}
 	for _, v := range p.review.Skipped {
 		dropped[v.ChangeID] = true
 	}
 	for _, ch := range changes {
-		if dropped[ch.ID] {
-			continue
-		}
-		u := uploadedChange{ID: ch.ID, Action: ch.Action, ExternalID: ch.ExternalID, ProductID: ch.ProductID, Price: ch.Price}
+		u := uploadedChange{ID: ch.ID, Action: ch.Action, ExternalID: ch.ExternalID, ProductID: ch.ProductID, Price: ch.Price,
+			Skipped: dropped[ch.ID]}
 		for _, a := range edit.Add {
 			if ch.ProductID != nil && a.ProductID == *ch.ProductID {
 				u.OptionIDs = optionsOf(a)
@@ -723,7 +785,10 @@ func (s *PlatformMenuService) plan(ctx context.Context, c db.GetPlatformConnecti
 		return nil, fmt.Errorf("%w: %w", domain.ErrPlatformMenuUnreadable, err)
 	}
 	for _, d := range diffs {
-		v := MenuDiffView{Kind: d.Kind, Name: d.Name}
+		v := MenuDiffView{Kind: d.Kind, Name: d.Name, Extras: make([]MenuExtraView, 0, len(d.Extras))}
+		for _, e := range d.Extras {
+			v.Extras = append(v.Extras, MenuExtraView{Name: e.Name, Price: domain.Pesos(e.Cents)})
+		}
 		if d.BeforeCents != nil {
 			b := domain.Pesos(*d.BeforeCents)
 			v.Before = &b
@@ -990,15 +1055,20 @@ func (s *PlatformMenuService) openUpload(ctx context.Context, q *db.Queries, id 
 	return &open, nil
 }
 
-// resolve decide en qué quedó una subida sin respuesta comparando lo publicado con lo enviado.
+// resolve decide en qué quedó una subida sin respuesta comparando lo publicado con lo enviado. Si todavía
+// no aparece y es reciente, sigue sin confirmar: darla por rechazada dejaría subir otra, y la primera
+// podría aterrizar después y pisarla.
 func (s *PlatformMenuService) resolve(ctx context.Context, c db.GetPlatformConnectionRow, pub MenuPublisher, open db.GetOpenMenuUploadRow, published []byte) (string, error) {
 	same, err := pub.SameMenu(open.PreviousMenu, open.SentMenu, published)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", domain.ErrPlatformMenuUnreadable, err)
 	}
 	status := domain.MenuUploadRejected
-	if same {
+	switch {
+	case same:
 		status = domain.MenuUploadUploaded
+	case s.now().Sub(open.CreatedAt) < menuUploadTimeout:
+		return domain.MenuUploadUnconfirmed, nil
 	}
 	return status, s.finish(ctx, c, pub, open, status, published)
 }
@@ -1028,7 +1098,7 @@ func (s *PlatformMenuService) Check(ctx context.Context, id, uploadID int64) (*U
 	if err != nil {
 		return nil, err
 	}
-	m, err := s.publishedMenu(ctx, c, pub, true)
+	m, err := s.publishedMenu(ctx, c, pub, true, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1055,7 +1125,13 @@ func (s *PlatformMenuService) finish(ctx context.Context, c db.GetPlatformConnec
 		if err != nil {
 			return fmt.Errorf("cerrar la subida %d: %w", open.ID, err)
 		}
-		if won = n > 0; !won || status != domain.MenuUploadUploaded {
+		won = n > 0
+		if won && status == domain.MenuUploadUnconfirmed {
+			if err := q.RecheckAvailability(ctx, c.ID); err != nil {
+				return fmt.Errorf("volver a mandar lo agotado: %w", err)
+			}
+		}
+		if !won || status != domain.MenuUploadUploaded {
 			return nil // otra persona ya la cerró, o no se aplicó: los cambios siguen por subir
 		}
 		for _, ch := range changes {
@@ -1066,11 +1142,14 @@ func (s *PlatformMenuService) finish(ctx context.Context, c db.GetPlatformConnec
 		if err := linkAdded(ctx, q, c.ID, open.CreatedBy, changes, items); err != nil {
 			return err
 		}
-		out := []string{}
+		out, outNames := []string{}, []string{}
 		for _, it := range items {
 			if it.OutByPOS {
-				out = append(out, it.ID)
+				out, outNames = append(out, it.ID), append(outNames, domain.CleanText(it.Name, 300))
 			}
+		}
+		if err := q.AdoptSentOut(ctx, db.AdoptSentOutParams{ConnectionID: c.ID, Ids: out, Names: outNames}); err != nil {
+			return fmt.Errorf("anotar lo agotado que llevaba el menú: %w", err)
 		}
 		if err := q.AlignAvailability(ctx, db.AlignAvailabilityParams{ConnectionID: c.ID, Out: out}); err != nil {
 			return fmt.Errorf("igualar lo agotado: %w", err)
@@ -1153,7 +1232,7 @@ func linkAdded(ctx context.Context, q *db.Queries, connection, user int64, chang
 		return nil
 	}
 	for _, ch := range changes {
-		if ch.Action != domain.MenuChangeAdd {
+		if ch.Action != domain.MenuChangeAdd || ch.Skipped {
 			continue
 		}
 		if err := link(domain.AddedItemID(*ch.ProductID), domain.ItemPlatillo, domain.LocalProducto, *ch.ProductID); err != nil {

@@ -35,7 +35,7 @@ beforeEach(() => {
   out.undo.mockResolvedValue(undefined);
   out.notFound.mockResolvedValue({ id: 8, notificationId: 4 });
   dishes.dishes.mockResolvedValue([]);
-  dishes.setDishes.mockResolvedValue(undefined);
+  dishes.setDishes.mockResolvedValue({ stillOut: false });
   back.warehouses.mockResolvedValue({ items: [{ id: 1, name: 'Local', isSales: true, isActive: true, itemsWithStock: 2 }] });
   useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'gerente', permissions: ['inventory.view'] } as never });
 });
@@ -320,6 +320,24 @@ describe('Se acabó · platillos de Uber Eats', () => {
     montar();
     fireEvent.click(await screen.findByRole('button', { name: 'Reactivar Combo pareja' }));
     await waitFor(() => expect(dishes.setDishes).toHaveBeenCalledWith(combo.refs, false));
+  });
+
+  test('reactivar algo que sigue sin insumo no promete que vuelve', async () => {
+    dishes.dishes.mockResolvedValue([{ ...combo, out: true }]);
+    dishes.setDishes.mockResolvedValue({ stillOut: true });
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reactivar Combo pareja' }));
+    expect(await screen.findByText(/Combo pareja sigue agotado/)).toBeTruthy();
+  });
+
+  test('reactivar un platillo no quita el deshacer de un reporte vigente', async () => {
+    dishes.dishes.mockResolvedValue([{ ...combo, out: true }]);
+    montar();
+    await confirmar(await screen.findByRole('button', { name: /Bolsa grande/ }));
+    await screen.findByRole('button', { name: /Deshacer/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Reactivar Combo pareja' }));
+    expect(await screen.findByText(/Combo pareja se está reactivando/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Deshacer/ })).toBeTruthy();
   });
 
   test('si los platillos fallan, reportar artículos sigue sirviendo', async () => {

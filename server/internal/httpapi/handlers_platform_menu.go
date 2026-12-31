@@ -155,7 +155,7 @@ func (h *Handlers) PublishedDishes(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string][]app.PublishedDish{"items": v}, err)
 }
 
-// SetPublishedDishes: PUT /stock/platform-items {refs, out}.
+// SetPublishedDishes: PUT /stock/platform-items {refs, out} → {stillOut}.
 func (h *Handlers) SetPublishedDishes(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Refs []app.PublishedDishRef `json:"refs"`
@@ -176,5 +176,10 @@ func (h *Handlers) SetPublishedDishes(w http.ResponseWriter, r *http.Request) {
 		Error(w, fmt.Errorf("%w: falta decir si se agota o se reactiva", domain.ErrValidation))
 		return
 	}
-	replyNoContent(w, h.platformAvailability.SetDishes(r.Context(), body.Refs, *body.Out, u.ID))
+	stillOut, err := h.platformAvailability.SetDishes(r.Context(), body.Refs, *body.Out, u.ID)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, map[string]bool{"stillOut": stillOut})
 }

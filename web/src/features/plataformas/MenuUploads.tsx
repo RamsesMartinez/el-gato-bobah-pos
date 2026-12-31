@@ -21,6 +21,7 @@ export function MenuUploads({ store, onRestore, onClose }: {
   const hora = useHoraDelNegocio();
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: menuUploadsKey(store.id), queryFn: () => platformMenuApi.uploads(store.id),
+    refetchInterval: (query) => (query.state.data?.some((u) => u.status === 'in_progress') ? 5000 : false),
   });
   const what = (u: MenuUpload) => (u.restoredFrom !== null ? 'Restauración' : u.changeCount === 1 ? '1 cambio' : `${u.changeCount} cambios`);
   const open = data?.some((u) => u.status === 'unconfirmed' || u.status === 'in_progress');
@@ -42,14 +43,14 @@ export function MenuUploads({ store, onRestore, onClose }: {
             <HStack key={u.id} data-testid={`subida-${u.id}`} minH="60px" px={3} py={2} borderBottomWidth="1px" justify="space-between" gap={3}>
               <VStack align="start" gap={0}>
                 <Text fontWeight="600">{hora.fechaYHora(u.at)} · {u.by}</Text>
-                <Text fontSize="sm" color={u.status === 'uploaded' ? 'fg.muted' : 'fg.error'}>{what(u)} · {STATUS[u.status]}</Text>
+                <Text fontSize="sm" color={u.status === 'uploaded' ? 'fg.muted' : 'fg.error'}>{what(u)}{u.status === 'unconfirmed' ? '' : ` · ${STATUS[u.status]}`}</Text>
               </VStack>
               <HStack gap={3}>
                 {u.status === 'unconfirmed' && <CheckUpload store={store} uploadId={u.id} />}
                 {(u.status === 'uploaded' || u.status === 'unconfirmed') && (
                   <Button minH="44px" variant="outline" disabled={open && u.status === 'uploaded'}
                     onClick={() => onRestore({ id: u.id, label: hora.fechaYHora(u.at) })}>
-                    <LuUndo2 /> Restaurar el menú anterior
+                    <LuUndo2 /> Volver a como estaba antes
                   </Button>
                 )}
               </HStack>

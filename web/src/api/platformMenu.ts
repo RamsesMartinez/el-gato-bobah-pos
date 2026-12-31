@@ -46,6 +46,8 @@ export interface MenuReviewRow {
   name: string;
   before: string | null;
   after: string | null;
+  /** Los extras que se publican con un platillo que entra. */
+  extras: { name: string; price: string }[];
 }
 
 export interface MenuReviewResult {
@@ -85,7 +87,7 @@ export const platformMenuApi = {
   check: (id: number, uploadId: number) => api.post<UploadResult>(`${root(id)}/menu-uploads/${uploadId}/check`, {}),
   // Los platillos publicados que se agotan a mano, con el permiso de «Se acabó». Sin texto, los agotados.
   dishes: (q: string) => api.get<{ items: PublishedDish[] }>(`/stock/platform-items?q=${encodeURIComponent(q)}`).then((r) => r.items),
-  setDishes: (refs: PublishedDish['refs'], out: boolean) => api.put<void>('/stock/platform-items', { refs, out }),
+  setDishes: (refs: PublishedDish['refs'], out: boolean) => api.put<{ stillOut: boolean }>('/stock/platform-items', { refs, out }),
 };
 
 export const publishedMenuKey = (id: number) => ['published-menu', id] as const;

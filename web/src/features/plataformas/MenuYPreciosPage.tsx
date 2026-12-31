@@ -72,20 +72,21 @@ function MenuManagerPicker({ store, label }: { store: ConexionDePlataforma; labe
   const [leaving, setLeaving] = useState(false);
   const pos = store.menuManager === 'pos';
   const { data: uploads } = useQuery({ queryKey: menuUploadsKey(store.id), queryFn: () => platformMenuApi.uploads(store.id), enabled: pos });
-  const { data: published } = useQuery({ queryKey: publishedMenuKey(store.id), queryFn: () => platformMenuApi.published(store.id), enabled: pos });
+  const { data: published, refetch: recount, isFetching: counting, failureCount, isError: uncounted } = useQuery({ queryKey: publishedMenuKey(store.id), queryFn: () => platformMenuApi.published(store.id), enabled: pos });
   const change = useMutation({
     mutationFn: (manager: MenuManager) => platformMenuApi.setManager(store.id, manager),
     onSuccess: async () => {
       setLeaving(false);
-      qc.removeQueries({ queryKey: publishedMenuKey(store.id) });
+      // En este orden: quitarla con la pantalla todavía montada la vuelve a pedir, y ya no es del POS.
       await qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
+      qc.removeQueries({ queryKey: publishedMenuKey(store.id) });
     },
   });
   const last = uploads?.find((u) => u.status === 'uploaded')?.at;
   const source = pos
     ? `Precios del POS${last ? ` · subidos el ${hora.fechaYHora(last)}` : ''}`
     : `Precios de ${label}${store.lastRead ? ` · leídos el ${hora.fechaYHora(store.lastRead.startedAt)}` : ''}`;
-  const lost = [
+  const lost = uncounted ? 'Se descartan los cambios por subir y se reactiva lo que agotó el POS.' : [
     published && published.changes.length > 0 && `Se descarta${published.changes.length === 1 ? '' : 'n'} ${count(published.changes.length, 'cambio por subir', 'cambios por subir')}.`,
     published && published.outByPos > 0 && `Se reactiva${published.outByPos === 1 ? '' : 'n'} ${count(published.outByPos, 'platillo agotado', 'platillos agotados')}.`,
   ].filter(Boolean).join(' ');
@@ -95,11 +96,11 @@ function MenuManagerPicker({ store, label }: { store: ConexionDePlataforma; labe
       <Text fontWeight="600">Quién maneja el menú</Text>
       <Segmented<MenuManager> label="Quién maneja el menú" value={store.menuManager ?? 'platform'} disabled={change.isPending}
         options={[{ value: 'platform', label }, { value: 'pos', label: 'El POS' }]}
-        onChange={(v) => { if (v === store.menuManager) return; change.reset(); if (v === 'platform') setLeaving(true); else change.mutate(v); }} />
+        onChange={(v) => { if (v === store.menuManager) return; change.reset(); if (v === 'platform') { setLeaving(true); void recount(); } else change.mutate(v); }} />
       <Text fontSize="sm" color="fg.muted">{source}</Text>
       {error && !leaving && <Text role="alert" color="fg.error" fontWeight="600">{error}</Text>}
       <ConfirmSheet isOpen={leaving} title={`¿Regresar el menú de ${store.label} a ${label}?`} description={lost || undefined}
-        confirmLabel={`Regresar a ${label}`} loading={change.isPending} onCancel={() => setLeaving(false)} onConfirm={() => change.mutate('platform')}>
+        confirmLabel={`Regresar a ${label}`} loading={change.isPending} destructive confirmDisabled={counting && failureCount === 0} onCancel={() => setLeaving(false)} onConfirm={() => change.mutate('platform')}>
         {error && <Text role="alert" color="fg.error" mt={2}>{error}</Text>}
       </ConfirmSheet>
     </HStack>

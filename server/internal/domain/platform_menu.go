@@ -146,6 +146,14 @@ type MenuDiff struct {
 	Name        string
 	BeforeCents *int64
 	AfterCents  *int64
+	// Extras son las opciones nuevas que entran con un platillo: su precio también se publica.
+	Extras []MenuDiffExtra
+}
+
+// MenuDiffExtra es una opción que entra con un platillo.
+type MenuDiffExtra struct {
+	Name  string
+	Cents int64
 }
 
 // Los motivos por los que un cambio por subir ya no aplica.

@@ -49,7 +49,7 @@ type stockContext struct {
 func (s *PlatformAvailabilityService) Pass(ctx context.Context, company int64) error {
 	ctx, release, err := s.store.AcquireTenant(ctx, company)
 	if err != nil {
-		return err
+		return fmt.Errorf("tomar la empresa %d: %w", company, err)
 	}
 	defer release()
 	q := s.store.QC(ctx)
@@ -219,31 +219,34 @@ func warehouseStock(ctx context.Context, q *db.Queries, warehouse int64) (domain
 // suspend agota lo que falta. Antes lee el menú: lo que ya estaba agotado en la plataforma y no fue el
 // POS se anota y no se toca, ni ahora ni al reactivar.
 func (s *PlatformAvailabilityService) suspend(ctx context.Context, q *db.Queries, company int64, st db.ListStoresToSyncRow, pub MenuPublisher, items []availabilityItem) error {
-	var claimed []availabilityItem
-	for _, it := range items {
-		if s.claim(ctx, q, st.ID, it) {
-			claimed = append(claimed, it)
-		}
-	}
-	if len(claimed) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
+	var published []domain.PublishedItem
 	raw, err := pub.FetchMenu(ctx, st.ExternalStoreID)
+	if err == nil {
+		published, err = pub.DescribeMenu(raw, s.now())
+	}
+	if err == nil && len(published) == 0 {
+		err = domain.ErrPlatformMenuUnreadable // hay parejas y no hay menú: es una falla, no un platillo que se quitó
+	}
 	if err != nil {
-		for _, it := range claimed {
-			s.failed(ctx, q, company, st, it, err)
+		for _, it := range items {
+			if s.claim(ctx, q, st.ID, it) {
+				s.failed(ctx, q, company, st, it, err)
+			}
 		}
 		return nil
-	}
-	published, err := pub.DescribeMenu(raw, s.now())
-	if err != nil {
-		return fmt.Errorf("leer el menú: %w", err)
 	}
 	live := map[string]domain.PublishedItem{}
 	for _, p := range published {
 		live[p.ID] = p
 	}
-	for _, it := range claimed {
+	// Se aparta uno por uno: si la plataforma deja de contestar, los demás no gastan su intento.
+	for _, it := range items {
+		if !s.claim(ctx, q, st.ID, it) {
+			continue
+		}
 		p, ok := live[it.id]
 		switch {
 		case !ok:
@@ -258,8 +261,12 @@ func (s *PlatformAvailabilityService) suspend(ctx context.Context, q *db.Queries
 			continue
 		}
 		// Marcado ANTES de llamar: si el proceso muere aquí, queda dicho que hay algo que reactivar.
-		if _, err := q.MarkSendingOut(ctx, db.MarkSendingOutParams{ConnectionID: st.ID, ExternalID: it.id}); err != nil {
+		n, err := q.MarkSendingOut(ctx, db.MarkSendingOutParams{ConnectionID: st.ID, ExternalID: it.id})
+		if err != nil {
 			return fmt.Errorf("anotar un agotado: %w", err)
+		}
+		if n == 0 {
+			continue // la tienda ya no está a cargo del POS
 		}
 		if !s.send(ctx, q, company, st, pub, it, true) {
 			return nil
@@ -330,6 +337,9 @@ func (s *PlatformAvailabilityService) failed(ctx context.Context, q *db.Queries,
 }
 
 // RunPlatformAvailabilityPeriodically corre Pass para cada empresa cada `every`.
+//
+// ponytail: una empresa tras otra. Una tienda cuya plataforma tarda retrasa a las demás; con muchas
+// empresas publicando, una goroutine por empresa.
 func RunPlatformAvailabilityPeriodically(ctx context.Context, every time.Duration, svc *PlatformAvailabilityService, companies func(context.Context) ([]int64, error)) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -405,16 +415,57 @@ func (s *PlatformAvailabilityService) Dishes(ctx context.Context, query string) 
 		return nil, fmt.Errorf("buscar platillos publicados: %w", err)
 	}
 	for _, r := range rows {
-		add(r.ConnectionID, r.Label, r.ExternalID, r.Name, r.ManualOut)
+		add(r.ConnectionID, r.Label, r.ExternalID, r.Name, r.IsOut)
 	}
 	return out, nil
 }
 
 // SetDishes agota o reactiva a mano. Solo anota la decisión: el barrido la manda en segundos y reintenta.
-func (s *PlatformAvailabilityService) SetDishes(ctx context.Context, refs []PublishedDishRef, out bool, actor int64) error {
+// Al reactivar dice si el platillo sigue agotado de todos modos, por un «Se acabó» o porque se agotó en la
+// plataforma: la pantalla no debe prometer que vuelve.
+func (s *PlatformAvailabilityService) SetDishes(ctx context.Context, refs []PublishedDishRef, out bool, actor int64) (stillOut bool, err error) {
 	if len(refs) == 0 || len(refs) > maxDishRefs {
-		return fmt.Errorf("%w: elige un platillo", domain.ErrValidation)
+		return false, fmt.Errorf("%w: elige un platillo", domain.ErrValidation)
 	}
+	if err := s.setDishes(ctx, refs, out, actor); err != nil {
+		return false, err
+	}
+	slog.InfoContext(ctx, "platform_dish_set_by_hand", "user_id", actor, "out", out, "dishes", len(refs))
+	if out {
+		return true, nil
+	}
+	return s.anyStillOut(ctx, refs)
+}
+
+func (s *PlatformAvailabilityService) anyStillOut(ctx context.Context, refs []PublishedDishRef) (bool, error) {
+	q := s.store.QC(ctx)
+	stores, err := q.ListStoresToSync(ctx)
+	if err != nil {
+		return false, fmt.Errorf("tiendas por igualar: %w", err)
+	}
+	stock, err := loadStockContext(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	wanted := map[PublishedDishRef]bool{}
+	for _, r := range refs {
+		wanted[r] = true
+	}
+	for _, st := range stores {
+		items, err := s.items(ctx, q, st, stock)
+		if err != nil {
+			return false, err
+		}
+		for _, it := range items {
+			if wanted[PublishedDishRef{ConnectionID: st.ID, ExternalID: it.id}] && (it.state.WantOut() || it.state.AlreadyOut) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (s *PlatformAvailabilityService) setDishes(ctx context.Context, refs []PublishedDishRef, out bool, actor int64) error {
 	return s.store.WithTx(ctx, func(q *db.Queries) error {
 		for _, r := range refs {
 			// La consulta solo encuentra tiendas activas, a cargo del POS y de la sucursal de la sesión.

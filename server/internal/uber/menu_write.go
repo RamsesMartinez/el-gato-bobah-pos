@@ -35,8 +35,16 @@ func (c *Client) FetchMenu(ctx context.Context, storeID string) ([]byte, error) 
 	if code == http.StatusNotFound {
 		return []byte(`{"menus":[],"categories":[],"items":[],"modifier_groups":[]}`), nil
 	}
-	if _, err := parseMenu(body); err != nil {
+	m, err := parseMenu(body)
+	if err != nil {
 		return nil, err
+	}
+	// Un objeto sin estas llaves no es un menú vacío, es otra cosa: tomarlo por vacío dejaría subir encima
+	// del menú de verdad sin haberlo guardado.
+	for _, k := range []string{"menus", "categories", "items"} {
+		if _, ok := m[k]; !ok {
+			return nil, fmt.Errorf("%w: el menú llegó sin %q", ErrRespuesta, k)
+		}
 	}
 	return body, nil
 }
@@ -124,7 +132,7 @@ func menuError(code int, accepted ...int) error {
 		return nil
 	case code == http.StatusUnauthorized, code == http.StatusForbidden:
 		return fmt.Errorf("%w: %w (HTTP %d)", ErrAuth, ErrMenuRejected, code)
-	case code >= 500:
+	case code < 400, code >= 500: // una redirección tampoco dice si se aplicó
 		return fmt.Errorf("%w: %s respondió HTTP %d sobre el menú", ErrUnavailable, NombreDeLaPlataforma, code)
 	default:
 		return fmt.Errorf("%w (HTTP %d)", ErrMenuRejected, code)

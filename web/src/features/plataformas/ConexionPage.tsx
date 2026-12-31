@@ -13,6 +13,7 @@ import { PlatformSection } from './PestanasDePlataforma';
 import { CONNECTIONS_KEY, storeQuery } from './usePlatformTabs';
 import { storeStatus } from './estadoDeTienda';
 import { IntegracionDeTienda } from './IntegracionDeTienda';
+import { ApiError } from '../../api/client';
 import { empezarConexion, textoDeFalla } from './conectarConUber';
 import { can } from '../../app/permissions';
 import { useSessionStore } from '../../stores/session';
@@ -46,7 +47,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   // `parejas` null = no se pudo contar: la hoja lo dice y no ofrece quitar a ciegas.
   const [porQuitar, setPorQuitar] = useState<{ c: ConexionDePlataforma; parejas: number | null } | null>(null);
   const [quitando, setQuitando] = useState(false);
-  const [errorAlQuitar, setErrorAlQuitar] = useState(false);
+  const [errorAlQuitar, setErrorAlQuitar] = useState<string | null>(null);
   const didi = isDiDi(platform.name);
   // Uber se conecta y se desconecta desde aquí (spec 116); una tienda conectada no se «quita».
   const uber = platform.name.trim().toLowerCase() === 'uber eats';
@@ -77,7 +78,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   // El borrado se lleva las lecturas Y el emparejamiento. Se dice CUÁNTAS parejas se pierden antes
   // de confirmar: son decisiones manuales de una sesión completa y no se reconstruyen.
   const preguntar = async (c: ConexionDePlataforma) => {
-    setErrorAlQuitar(false);
+    setErrorAlQuitar(null);
     const parejas = await parejasDeLaConexion(c.id).catch(() => null);
     setPorQuitar({ c, parejas });
   };
@@ -85,14 +86,17 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
   const quitar = async () => {
     if (!porQuitar) return;
     setQuitando(true);
-    setErrorAlQuitar(false);
+    setErrorAlQuitar(null);
     try {
       await borrarConexion(porQuitar.c.id);
       setPorQuitar(null);
       await refrescar();
-    } catch {
+    } catch (e) {
       // La hoja sigue abierta: cerrarla haría creer que la tienda ya no está.
-      setErrorAlQuitar(true);
+      const code = e instanceof ApiError ? e.code : '';
+      setErrorAlQuitar(code === 'STORE_HAS_MENU_BACKUPS' ? 'Esta tienda guarda menús que se subieron desde el POS y no se puede quitar.'
+        : code === 'MENU_STILL_MANAGED_HERE' ? textoDeFalla(e)
+          : 'No se pudo quitar la tienda. Intenta de nuevo en un momento.');
     } finally {
       setQuitando(false);
     }
@@ -267,7 +271,7 @@ function PlatformConnectionPanel({ platform, label, stores, loading }: {
           onConfirm={() => void quitar()}
           onCancel={() => setPorQuitar(null)}
         >
-          {errorAlQuitar && <Text color="fg.error" mt={2}>No se pudo quitar la tienda. Intenta de nuevo en un momento.</Text>}
+          {errorAlQuitar && <Text color="fg.error" mt={2}>{errorAlQuitar}</Text>}
         </ConfirmSheet>
       )}
     </VStack>

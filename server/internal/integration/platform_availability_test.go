@@ -188,7 +188,7 @@ func TestAvailabilityRetriesAndAlertsOnce(t *testing.T) {
 	k.reader.DispararLecturaPor(k.ctx, k.e.company, k.conn, k.e.user) //nolint:errcheck // se espera abajo
 	k.waitRead(t)
 	ref := []app.PublishedDishRef{{ConnectionID: k.conn, ExternalID: "dulce"}}
-	if err := k.avail.SetDishes(k.ctx, ref, true, k.e.user); err != nil {
+	if _, err := k.avail.SetDishes(k.ctx, ref, true, k.e.user); err != nil {
 		t.Fatal(err)
 	}
 	k.clock.add(time.Second)
@@ -215,7 +215,7 @@ func TestAvailabilityRetriesAndAlertsOnce(t *testing.T) {
 		t.Fatal("al volver Uber no se agotó")
 	}
 	// Reactivar algo que ya no existe allá es haber terminado, no un reintento eterno.
-	if err := k.avail.SetDishes(k.ctx, ref, false, k.e.user); err != nil {
+	if _, err := k.avail.SetDishes(k.ctx, ref, false, k.e.user); err != nil {
 		t.Fatal(err)
 	}
 	k.uber.itemErr = domain.ErrPlatformItemUnknown
@@ -224,6 +224,45 @@ func TestAvailabilityRetriesAndAlertsOnce(t *testing.T) {
 	k.pass(t)
 	if n := k.count(t, `select count(*) from platform_item_availability where connection_id = $1`, k.conn); n != 0 {
 		t.Fatalf("quedaron %d por reactivar", n)
+	}
+}
+
+// LA TIENDA REGRESA A UBER MIENTRAS EL BARRIDO LEE EL MENÚ: ya no se agota nada. Antes el platillo quedaba
+// suspendido un año en Uber, sin renglón que recordara reactivarlo.
+func TestNothingIsSuspendedAfterTheStoreGoesBack(t *testing.T) {
+	t.Parallel()
+	k := newMenuKit(t, "agotado-regreso")
+	k.manage(t, "pos")
+	k.reader.DispararLecturaPor(k.ctx, k.e.company, k.conn, k.e.user) //nolint:errcheck // se espera abajo
+	k.waitRead(t)
+	if _, err := k.avail.SetDishes(k.ctx, []app.PublishedDishRef{{ConnectionID: k.conn, ExternalID: "dulce"}}, true, k.e.user); err != nil {
+		t.Fatal(err)
+	}
+	k.clock.add(time.Second)
+	k.uber.afterFetch = func() { k.uber.afterFetch = nil; k.manage(t, "platform") }
+	k.pass(t)
+	if s := k.uber.sent(); s != "" {
+		t.Fatalf("la tienda ya la maneja Uber Eats y se mandó %q", s)
+	}
+}
+
+// SIN PERMISO DE UBER NO HAY CÓMO REACTIVAR: tras muchos intentos (y nuestro aviso), eso ya no impide
+// desconectar la tienda; antes quedaba atrapada para siempre.
+func TestAStoreUberNoLongerAnswersCanBeDisconnected(t *testing.T) {
+	t.Parallel()
+	k := newMenuKit(t, "agotado-sin-salida")
+	k.exec(t, `insert into platform_item_availability (company_id, connection_id, external_id, name, sent_out)
+		values ($1, $2, 'dulce', 'Crepa dulce', true)`, k.e.company, k.conn)
+	k.uber.itemErr = domain.ErrPlatformMenuRejected
+	if err := k.reader.BorrarConexion(k.ctx, k.conn); !errors.Is(err, domain.ErrMenuStillManagedHere) {
+		t.Fatalf("recién agotado: %v", err)
+	}
+	for range 10 {
+		k.clock.add(20 * time.Minute)
+		k.pass(t)
+	}
+	if err := k.reader.BorrarConexion(k.ctx, k.conn); err != nil {
+		t.Fatalf("tras avisar: %v", err)
 	}
 }
 
@@ -243,12 +282,12 @@ func TestDishesAreSuspendedByHand(t *testing.T) {
 	read(b)
 	read(a)
 	refs := []app.PublishedDishRef{{ConnectionID: a, ExternalID: "dulce"}, {ConnectionID: b, ExternalID: "dulce"}}
-	if err := k.avail.SetDishes(k.ctx, refs, true, k.e.user); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := k.avail.SetDishes(k.ctx, refs, true, k.e.user); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("con Uber Eats a cargo: %v", err)
 	}
 	k.manage(t, "pos")
 	// Una de las dos tiendas no la maneja el POS: no se agota ninguna.
-	if err := k.avail.SetDishes(k.ctx, refs, true, k.e.user); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := k.avail.SetDishes(k.ctx, refs, true, k.e.user); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("una tienda ajena al POS: %v", err)
 	}
 	if n := k.count(t, `select count(*) from platform_item_availability where company_id = $1`, k.e.company); n != 0 {
@@ -264,10 +303,10 @@ func TestDishesAreSuspendedByHand(t *testing.T) {
 	if got, err := k.avail.Dishes(k.ctx, "nuez"); err != nil || len(got) != 0 {
 		t.Fatalf("un extra salió como platillo: %+v, %v", got, err)
 	}
-	if err := k.avail.SetDishes(k.ctx, []app.PublishedDishRef{{ConnectionID: a, ExternalID: "nuez"}}, true, k.e.user); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := k.avail.SetDishes(k.ctx, []app.PublishedDishRef{{ConnectionID: a, ExternalID: "nuez"}}, true, k.e.user); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("agotar un extra a mano: %v", err)
 	}
-	if err := k.avail.SetDishes(k.ctx, got[0].Refs, true, k.e.user); err != nil {
+	if _, err := k.avail.SetDishes(k.ctx, got[0].Refs, true, k.e.user); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := k.avail.Dishes(k.ctx, ""); err != nil || len(list) != 1 || !list[0].Out || len(list[0].Stores) != 2 {
@@ -287,8 +326,8 @@ func TestDishesAreSuspendedByHand(t *testing.T) {
 	if _, _, err := k.stockOut(t).ReportOut(k.ctx, app.ReportOutCmd{ItemType: "ingrediente", ID: ing, ClientKey: uuid.New(), Actor: k.e.user}); err != nil {
 		t.Fatal(err)
 	}
-	if err := k.avail.SetDishes(k.ctx, got[0].Refs, false, k.e.user); err != nil {
-		t.Fatal(err)
+	if still, err := k.avail.SetDishes(k.ctx, got[0].Refs, false, k.e.user); err != nil || !still {
+		t.Fatalf("no avisó que sigue agotado: %v, %v", still, err)
 	}
 	k.clock.add(time.Second)
 	k.pass(t)
@@ -297,5 +336,26 @@ func TestDishesAreSuspendedByHand(t *testing.T) {
 	}
 	if it, _ := k.uber.published(t, k.ext, "dulce"); it.Available {
 		t.Fatal("se reactivó un platillo sin insumo")
+	}
+}
+
+// UN PLATILLO QUE UBER NO CONTESTA no gasta el intento de los demás.
+func TestOneFailingDishDoesNotHoldTheOthers(t *testing.T) {
+	t.Parallel()
+	k := newMenuKit(t, "agotado-atorado")
+	k.manage(t, "pos")
+	k.reader.DispararLecturaPor(k.ctx, k.e.company, k.conn, k.e.user) //nolint:errcheck // se espera abajo
+	k.waitRead(t)
+	refs := []app.PublishedDishRef{{ConnectionID: k.conn, ExternalID: "dulce"}, {ConnectionID: k.conn, ExternalID: "salada"}}
+	if _, err := k.avail.SetDishes(k.ctx, refs, true, k.e.user); err != nil {
+		t.Fatal(err)
+	}
+	k.uber.itemErrs = map[string]error{"dulce": domain.ErrPlatformDidNotConfirm}
+	for range 2 {
+		k.clock.add(time.Second)
+		k.pass(t)
+	}
+	if it, _ := k.uber.published(t, k.ext, "salada"); it.Available {
+		t.Fatalf("la salada nunca se agotó; Uber recibió %q", k.uber.sent())
 	}
 }

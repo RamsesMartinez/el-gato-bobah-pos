@@ -13,11 +13,11 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | `GET …/connections/{id}/menu-uploads` | → `{uploads: [{id, status, changeCount, restoredFrom, by, at}]}` |
 | `POST …/connections/{id}/menu-uploads/{uploadId}/check` | comprueba una sin confirmar → `{id, status}` |
 | `GET /stock/platform-items?q=` | permiso de «Se acabó» → `{items: [{name, stores[], refs: [{connectionId, externalId}], out}]}`; sin `q`, los agotados a mano. Solo tiendas de la sucursal de la sesión |
-| `PUT /stock/platform-items` | mismo permiso, `{refs[], out}` → 204 |
+| `PUT /stock/platform-items` | mismo permiso, `{refs[], out}` → `{stillOut}`: al reactivar, si sigue agotado por un «Se acabó» o porque se agotó en Uber |
 
 - `items[]`: `{externalId, kind, name, category, price, linkedProductId, counterPrice, out: null\|"pos"\|"uber"}`.
-- `changes[]` de la revisión: `{kind: "price"\|"added"\|"removed"\|"other", name, before, after}`.
-- `skipped[]`: cambios que ya no aplican (`product_inactive`, `item_gone`, `already_published`), con su nombre.
+- `changes[]` de la revisión: `{kind: "price"\|"added"\|"removed"\|"other", name, before, after, extras: [{name, price}]}`; `extras` son las opciones nuevas que se publican con lo que entra.
+- `skipped[]`: cambios que ya no aplican (`product_inactive`, `item_gone`, `already_published`), con su nombre. Al cerrar la subida también salen de la lista.
 - Los arreglos siempre van, aunque estén vacíos.
 
 | Código | Cuándo |
@@ -32,7 +32,7 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | 409 `MENU_ITEM_ALREADY_PUBLISHED` | el producto que entra ya tiene su platillo publicado |
 | 502 `PLATFORM_MENU_UNREADABLE` | no se pudo leer el menú; no se subió nada |
 | 502 `PLATFORM_MENU_REJECTED` | Uber no aceptó el menú; los cambios siguen |
-| 200 con `status: "unconfirmed"` | Uber no contestó |
+| 200 con `status: "unconfirmed"` | Uber no contestó, o al comprobar todavía no aparece y tiene menos de 5 minutos |
 
 ## Hacia Uber (únicas dos escrituras nuevas)
 

@@ -271,6 +271,9 @@ type Handlers struct {
 	uberIntegrationWrites *rateLimiter
 	// platformMenuUploads: revisar, comprobar y subir bajan el menú completo de la plataforma cada vez.
 	platformMenuUploads *rateLimiter
+	// platformMenuCalls: preparar cambios y agotar a mano. Holgado para quien trabaja; corta un bucle, que
+	// con la plataforma fallando le pegaría una vez por petición.
+	platformMenuCalls *rateLimiter
 	// webhookIPs limita la puerta pública de las plataformas. Es la única ruta del negocio sin
 	// sesión, así que es la única que cualquiera puede alcanzar sin credenciales.
 	webhookIPs *rateLimiter
@@ -388,6 +391,7 @@ func newHandlers(d Deps) *Handlers {
 		uberConnectReturns:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-connect-return:", 30, time.Hour),
 		uberIntegrationWrites: newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-integration-write:", 60, time.Hour),
 		platformMenuUploads:   newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-upload:", 120, time.Hour),
+		platformMenuCalls:     newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-call:", 1200, time.Hour),
 		platformMenuReads: newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-read:",
 			platformMenuReadMax, platformMenuReadWindow),
 		// EL LÍMITE DEL WEBHOOK ES POR IP y muy por encima del volumen real: lo que acota es una

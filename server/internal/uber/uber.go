@@ -89,7 +89,10 @@ func New(clientID, clientSecret, ambiente string) (*Client, error) {
 	return &Client{
 		clientID: clientID, clientSecret: clientSecret,
 		authBase: authBase, apiBase: apiBase,
-		http:  &http.Client{Timeout: tiempoDeLectura, Transport: soloLectura(http.DefaultTransport)},
+		// Sin seguir redirecciones: un 303 convierte un PUT en un GET que contesta 200 —una subida que nunca
+		// llegó— y un 307 manda el cuerpo a donde diga la respuesta.
+		http: &http.Client{Timeout: tiempoDeLectura, Transport: soloLectura(http.DefaultTransport),
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		auth:  &http.Client{Timeout: 30 * time.Second, Transport: soloElHostDeToken(hostAuth.Host, http.DefaultTransport)},
 		ahora: time.Now,
 	}, nil

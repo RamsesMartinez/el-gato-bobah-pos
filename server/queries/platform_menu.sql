@@ -54,6 +54,18 @@ insert into platform_menu_uploads (connection_id, previous_menu, sent_menu, chan
 values (@connection_id, @previous_menu, @sent_menu, @changes, @change_count, sqlc.narg('restored_from'), @created_by)
 returning id;
 
+-- name: StoreHasPublishedDishes :one
+-- Si alguna vez se leyó con platillos o se le subió un menú, un menú vacío es sospechoso.
+select (exists (select 1 from platform_menu_reads r where r.connection_id = @connection_id and r.status = 'ok' and r.item_count > 0)
+     or exists (select 1 from platform_menu_uploads u where u.connection_id = @connection_id and u.status = 'uploaded'))::boolean;
+
+-- name: LastPublishedNames :many
+-- Cómo se llamaba lo que ya no está en el menú.
+select distinct on (i.external_id) i.external_id, i.name
+  from platform_menu_items i join platform_menu_reads r on r.id = i.read_id
+ where r.connection_id = @connection_id and i.external_id = any(@ids::text[])
+ order by i.external_id, r.started_at desc;
+
 -- name: GetOpenMenuUpload :one
 select id, status, previous_menu, sent_menu, changes, change_count, restored_from, created_by, created_at
   from platform_menu_uploads
@@ -95,7 +107,9 @@ select external_id, name, manual_out, sent_out, already_out, attempts, next_at, 
   from platform_item_availability where connection_id = $1;
 
 -- name: CountSentOut :one
-select count(*) from platform_item_availability where connection_id = $1 and sent_out;
+-- Lo que se intentó hasta avisarnos no cuenta: si la plataforma ya no autoriza la tienda no habrá cómo
+-- reactivarlo, y no debe impedir desconectarla.
+select count(*) from platform_item_availability where connection_id = $1 and sent_out and alerted_at is null;
 
 -- name: ReleaseAvailability :exec
 -- La tienda vuelve a la plataforma: nada queda agotado a mano y lo enviado se reactiva enseguida.
@@ -119,8 +133,12 @@ do update set attempts = platform_item_availability.attempts + 1, next_at = excl
  where platform_item_availability.next_at <= @now::timestamptz;
 
 -- name: MarkSendingOut :execrows
-update platform_item_availability set sent_out = true
- where connection_id = $1 and external_id = $2 and not already_out;
+-- Sin renglón que marcar no se agota: entre leer el menú y esto la tienda pudo volver a la plataforma, y un
+-- agotado sin registro no lo reactiva nadie.
+update platform_item_availability a set sent_out = true
+  from platform_connections c
+ where a.connection_id = @connection_id and a.external_id = @external_id and not a.already_out
+   and c.id = a.connection_id and c.is_active and c.menu_manager = 'pos';
 
 -- name: SettleAvailability :exec
 update platform_item_availability
@@ -140,6 +158,17 @@ update platform_item_availability set alerted_at = now()
 update platform_item_availability
    set sent_out = (external_id = any(@out::text[])), attempts = 0, next_at = now()
  where connection_id = @connection_id and not already_out and sent_out <> (external_id = any(@out::text[]));
+
+-- name: AdoptSentOut :exec
+-- Un agotado del POS que viajó en el menú y ya no tenía renglón: se anota, o nadie lo reactivaría.
+insert into platform_item_availability (connection_id, external_id, name, sent_out)
+select @connection_id, unnest(@ids::text[]), unnest(@names::text[]), true
+on conflict (connection_id, external_id) do nothing;
+
+-- name: RecheckAvailability :exec
+-- Una subida sin respuesta pudo pisar lo agotado: se vuelve a mandar.
+update platform_item_availability set attempts = greatest(attempts, 1), next_at = now()
+ where connection_id = $1 and sent_out;
 
 -- name: SetManualOut :exec
 insert into platform_item_availability (connection_id, external_id, name, manual_out, manual_by, manual_at)
@@ -188,7 +217,7 @@ select item_type, ingredient_id, product_id, on_hand from stock_levels where war
 -- name: SearchPublishedDishes :many
 -- Platillos publicados de las tiendas a cargo del POS en la sucursal de la sesión, según su última
 -- lectura. Los de un producto con existencia propia no salen: ése ya se reporta como artículo.
-select c.id as connection_id, c.label, i.external_id, i.name, coalesce(a.manual_out, false)::boolean as manual_out
+select c.id as connection_id, c.label, i.external_id, i.name, coalesce(a.manual_out or a.sent_out or a.already_out, false)::boolean as is_out
   from platform_connections c
   join lateral (select r.id from platform_menu_reads r
                  where r.connection_id = c.id and r.status = 'ok' order by r.started_at desc limit 1) lr on true

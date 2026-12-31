@@ -35,8 +35,11 @@ test.describe('menú de Uber Eats desde el POS', () => {
   test.beforeAll(async ({ request }) => {
     jwt = await tokenDeRequest(request);
     platform = (await call(request, 'GET', '/pos/menu')).platforms.find((p: { name: string }) => p.name === 'Uber Eats').id;
-    await call(request, 'PUT', `/admin/platform-menus/credentials/${platform}`, { clientId: 'e2e-local', clientSecret: 'e2e-local-simulado' });
     const { connections } = await call(request, 'GET', '/admin/platform-menus/connections');
+    // Solo si no hay: guardarlas encima borraría las que alguien haya configurado en su base local.
+    if (!connections.some((c: { platformId: number; credentialsConfigured: boolean }) => c.platformId === platform && c.credentialsConfigured)) {
+      await call(request, 'PUT', `/admin/platform-menus/credentials/${platform}`, { clientId: 'e2e-local', clientSecret: 'e2e-local-simulado' });
+    }
     conn = connections.find((c: { externalStoreId: string }) => c.externalStoreId === STORE)?.id
       ?? (await call(request, 'POST', '/admin/platform-menus/connections', { platformId: platform, externalStoreId: STORE, label: LABEL })).id;
     await call(request, 'PUT', `${root()}/menu-manager`, { manager: 'platform' });
@@ -121,7 +124,7 @@ test.describe('menú de Uber Eats desde el POS', () => {
     await page.getByRole('button', { name: 'Subidas' }).click();
     await expect(page.getByText('3 cambios · Subido').first()).toBeVisible();
     await shot(page, '08-subidas');
-    await page.getByRole('button', { name: /Restaurar el menú anterior/ }).first().click();
+    await page.getByRole('button', { name: /Volver a como estaba antes/ }).first().click();
     await expect(page.getByText(/Volver al menú anterior al/)).toBeVisible();
     await page.getByRole('button', { name: /Restaurar en Uber Eats/ }).click();
     await expect(page.getByText('Menú anterior restaurado')).toBeVisible();
@@ -182,7 +185,9 @@ test.describe('menú de Uber Eats desde el POS', () => {
     await expect(page.getByTestId('menu-publicado')).toBeVisible();
     const measure = () => page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth > window.innerWidth || document.documentElement.scrollHeight > window.innerHeight,
-      small: [...document.querySelectorAll('main button, [data-testid=menu-publicado] button, [data-testid=por-subir] button')]
+      small: [...document.querySelectorAll('button')]
+        // El sello de versión del riel no es de estas pantallas.
+        .filter((b) => !/^v[0-9a-f]{6,}$/.test(b.textContent ?? ''))
         .filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 44; }).map((b) => b.textContent),
     }));
     expect(await measure()).toEqual({ overflow: false, small: [] });
