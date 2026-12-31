@@ -32,6 +32,7 @@ const FROM_SERVER = [
   'report.resent',
   'platform_store.paused', 'platform_store.reopened', 'platform_store.prep_time_changed',
   'platform_store.connected', 'platform_store.integration_changed', 'platform_store.disconnected',
+  'platform_store.menu_manager_changed', 'platform_store.menu_uploaded', 'platform_store.menu_restored',
 ];
 
 test('cada acción del servidor tiene etiqueta en español', () => {
@@ -165,6 +166,9 @@ test('conectar, cambiar y desconectar la tienda de Uber se leen en palabras de q
     { store: 'Sucursal Centro', ordersEnabled: true, deliveryNotices: true }))
     .toBe('Sucursal Centro · avisos de entrega encendidos');
   expect(summarizeEvent('platform_store.disconnected', null, { store: 'Sucursal Centro' })).toBe('Sucursal Centro');
+  expect(summarizeEvent('platform_store.menu_manager_changed', { menuManager: 'platform' }, { store: 'Sucursal Centro', menuManager: 'pos' }))
+    .toBe('Sucursal Centro · lo maneja el POS');
+  expect(summarizeEvent('platform_store.menu_uploaded', null, { store: 'Sucursal Centro', changes: 1 })).toBe('Sucursal Centro · 1 cambio');
   // Sin el «antes» no se afirma que algo cambió.
   expect(summarizeEvent('platform_store.integration_changed', null, { store: 'Sucursal Centro', deliveryNotices: false }))
     .toBe('Sucursal Centro');

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LuCircleCheck, LuCircleHelp, LuSearch, LuUndo2 } from 'react-icons/lu';
 import { ApiError } from '../../api/client';
 import { medirAccion } from '../../api/uso';
+import { platformMenuApi, type PublishedDish } from '../../api/platformMenu';
 import { stockOutApi, type OutItem } from '../../api/stockOut';
 import { uuid } from '../../utils/uuid';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
@@ -22,7 +23,7 @@ const BUSQUEDA_MS = 250;
 const NO_LO_ENCUENTRO = '__no-lo-encuentro';
 
 type Hecho = { nombre: string; id: number; confirmacion: boolean; hasta: number; almacen?: string };
-type Mensaje = { tipo: 'no-lo-encuentro'; texto: string } | { tipo: 'error'; texto: string };
+type Mensaje = { tipo: 'no-lo-encuentro'; texto: string } | { tipo: 'platillo'; texto: string } | { tipo: 'error'; texto: string };
 
 const claveDe = (it: OutItem) => `${it.itemType}:${it.id}`;
 
@@ -73,6 +74,13 @@ export function SeAcaboPage() {
     queryFn: () => stockOutApi.search(buscado, wh.warehouseId), enabled: buscado !== '',
   });
 
+  // Los platillos publicados en las tiendas a cargo del POS (spec 123). Si fallan, la pantalla sigue
+  // sirviendo para lo de siempre: reportar artículos.
+  const { data: platillos } = useQuery({
+    queryKey: ['se-acabo', 'platillos', buscado], queryFn: () => platformMenuApi.dishes(buscado), enabled: buscado !== '',
+  });
+  const { data: agotados } = useQuery({ queryKey: ['se-acabo', 'platillos', ''], queryFn: () => platformMenuApi.dishes('') });
+
   const error = (e: unknown) => setMensaje({ tipo: 'error', texto: e instanceof ApiError ? e.message : 'No se pudo avisar; vuelve a intentar.' });
   const reportar = useMutation({
     // La clave lleva el almacén: el mismo artículo en otro almacén es otro reporte.
@@ -108,8 +116,23 @@ export function SeAcaboPage() {
     },
     onError: error,
   });
-  // Mientras uno de los dos avisos va en camino no sale el otro: los dos llevarían la misma intención.
-  const enviando = reportar.isPending || noLoEncuentro.isPending;
+  const agotar = useMutation({
+    mutationFn: ({ d, out }: { d: PublishedDish; out: boolean; panel?: boolean }) => platformMenuApi.setDishes(d.refs, out),
+    onSuccess: ({ stillOut }, { d, out, panel }) => {
+      if (!panel) setQ('');
+      // Un reporte que todavía se puede deshacer se queda.
+      setHecho((h) => (h && h.hasta > Date.now() ? h : null));
+      // «Se está»: el servidor lo manda en segundos y reintenta; Uber todavía no lo confirma.
+      setMensaje({ tipo: 'platillo', texto: !out && stillOut
+        ? `${d.name} sigue agotado: falta algo que lleva o se agotó en Uber Eats`
+        : `${d.name} se está ${out ? 'agotando' : 'reactivando'} en Uber Eats` });
+      void qc.invalidateQueries({ queryKey: ['published-menu'] });
+      void qc.invalidateQueries({ queryKey: ['se-acabo', 'platillos'] });
+    },
+    onError: error,
+  });
+  // Mientras uno de los avisos va en camino no sale el otro: los dos llevarían la misma intención.
+  const enviando = reportar.isPending || noLoEncuentro.isPending || agotar.isPending;
   const deshacer = useMutation({
     mutationFn: (id: number) => stockOutApi.undo(id),
     onSuccess: () => { medirAccion('se-acabo', 'deshacer'); setHecho(null); setMensaje(null); void qc.invalidateQueries({ queryKey: ['se-acabo'] }); },
@@ -145,14 +168,33 @@ export function SeAcaboPage() {
     );
   };
 
+  const platillo = (d: PublishedDish) => {
+    const clave = `platillo:${d.refs[0]?.connectionId}:${d.refs[0]?.externalId}`;
+    const listo = armado?.clave === clave;
+    return (
+      <Button key={clave} data-row minH="64px" h="auto" py={2} whiteSpace="normal" textAlign="left" justifyContent="flex-start"
+        variant={listo ? 'solid' : 'outline'} colorPalette={listo ? (d.out ? 'green' : 'red') : 'gray'} disabled={enviando}
+        onClick={(e) => tocar(clave, e.timeStamp, () => agotar.mutate({ d, out: !d.out }))}>
+        <VStack align="start" gap={0} minW={0}>
+          <Text fontWeight="700" fontSize="md" lineClamp={2}>{d.name}</Text>
+          <Text fontSize="xs" color={listo ? 'white' : d.out ? 'fg.error' : 'fg.muted'} minH="16px">
+            {listo ? `Toca otra vez para ${d.out ? 'reactivarlo' : 'agotarlo'} en Uber Eats` : d.out ? 'Agotado en Uber Eats' : 'Uber Eats'}
+          </Text>
+        </VStack>
+      </Button>
+    );
+  };
+
   const restantes = hecho ? Math.max(0, Math.ceil((hecho.hasta - ahora) / 1000)) : 0;
   // Los resultados son del texto que se buscó; mientras el texto nuevo espera su búsqueda, no se
   // enseñan los del anterior con su «N coinciden».
   const vigentes = buscado === q.trim() ? resultados : undefined;
+  const coinciden = (vigentes?.items.length ?? 0) + (vigentes ? platillos?.length ?? 0 : 0);
   const lista = q.trim() ? (
     <VStack align="stretch" gap={2}>
-      <Titulo>{vigentes ? (vigentes.items.length ? `${vigentes.items.length} coinciden` : 'Sin coincidencias') : 'Buscando…'}</Titulo>
+      <Titulo>{vigentes ? (coinciden ? `${coinciden} coinciden` : 'Sin coincidencias') : 'Buscando…'}</Titulo>
       {(vigentes?.items ?? []).map((it) => mosaico(it, it.openOut ? 'Ya está reportado: suma tu confirmación' : undefined))}
+      {vigentes && (platillos ?? []).map(platillo)}
       <Box h="24px" />
       <Button data-row minH="64px" borderStyle="dashed" justifyContent="flex-start" disabled={enviando}
         variant={armado?.clave === NO_LO_ENCUENTRO ? 'solid' : 'outline'} colorPalette={armado?.clave === NO_LO_ENCUENTRO ? 'orange' : 'gray'}
@@ -196,6 +238,7 @@ export function SeAcaboPage() {
                   {/* Un error posterior se dice aquí, sin quitar el deshacer que sigue vigente. */}
                   {mensaje?.tipo === 'error'
                     ? <Text role="alert" fontSize="sm" color="fg.error" fontWeight="600">{mensaje.texto}</Text>
+                    : mensaje?.tipo === 'platillo' ? <Text fontSize="sm" fontWeight="600">{mensaje.texto}</Text>
                     : !hecho.confirmacion && <Text fontSize="sm" color="fg.muted">Le llega en la campana y por correo en unos minutos</Text>}
                 </Box>
                 {restantes > 0 && (
@@ -212,11 +255,28 @@ export function SeAcaboPage() {
                   <Text fontSize="sm" color="fg.muted">No se tocó ninguna existencia. Quien compra decide si lo da de alta.</Text></Box>
               </HStack>
             )}
+            {!hecho && mensaje?.tipo === 'platillo' && (
+              <HStack role="status" bg="green.subtle" borderRadius="lg" px={4} minH="64px" gap={3}>
+                <LuCircleCheck size={24} /><Text fontWeight="700">{mensaje.texto}</Text>
+              </HStack>
+            )}
             {!hecho && mensaje?.tipo === 'error' && <Text role="alert" color="fg.error" fontWeight="600" px={1}>{mensaje.texto}</Text>}
           </Box>
           {lista}
         </VStack>
         <Box minH={0} overflowY="auto" borderLeftWidth={{ base: 0, md: '1px' }} pl={{ base: 0, md: 4 }}>
+          {agotados && agotados.length > 0 && (
+            <Box mb={4} data-testid="agotado-en-uber">
+              <Titulo>Agotado en Uber Eats</Titulo>
+              {agotados.map((d) => (
+                <Flex key={`${d.refs[0]?.connectionId}:${d.refs[0]?.externalId}`} data-row minH="60px" align="center" borderBottomWidth="1px" gap={2}>
+                  <Text flex="1" minW={0} fontWeight="600" lineClamp={2}>{d.name}</Text>
+                  <Button minH="44px" variant="outline" disabled={enviando} aria-label={`Reactivar ${d.name}`}
+                    onClick={() => agotar.mutate({ d, out: false, panel: true })}>Reactivar</Button>
+                </Flex>
+              ))}
+            </Box>
+          )}
           <Titulo>Reportado hoy</Titulo>
           {sug && sug.today.length === 0 && <Text color="fg.muted" py={2}>Hoy nadie ha reportado nada.</Text>}
           {(sug?.today ?? []).map((r) => (

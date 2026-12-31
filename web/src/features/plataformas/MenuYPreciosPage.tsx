@@ -1,19 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Box, Button, HStack, Input, Text, VStack } from '@chakra-ui/react';
 import { LuLink2, LuLock, LuSearch } from 'react-icons/lu';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import { preciosDeLaTienda, type ConexionDePlataforma } from '../../api/plataformas';
+import { menuUploadsKey, platformMenuApi, publishedMenuKey, type MenuManager } from '../../api/platformMenu';
 import { posApi } from '../../api/pos';
 import { can } from '../../app/permissions';
-import { NumericKeypad } from '../../components/NumericKeypad';
+import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { Segmented } from '../../components/Segmented';
-import {
-  DrawerRoot, DrawerBackdrop, DrawerContent, DrawerBody, DrawerHeader, DrawerFooter,
-} from '../../components/ui/drawer';
-import { pressKey } from '../../components/pressKey';
-import { parseMonto } from '../../domain/cobro';
 import { precioDeLista } from '../../domain/precioPlataforma';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import { useMenu } from '../../hooks/useMenu';
@@ -21,13 +17,27 @@ import { useSessionStore } from '../../stores/session';
 import type { MenuPlatform, MenuProduct } from '../../types/pos';
 import { moneyExact, normalize } from '../../utils/format';
 import { MenuDePlataformaPage } from './MenuDePlataformaPage';
+import { MenuReview } from './MenuReview';
+import { MenuUploads } from './MenuUploads';
 import { PlatformSection } from './PestanasDePlataforma';
+import { PriceSheet } from './PriceSheet';
+import { PublishedMenu } from './PublishedMenu';
+import { useAlive } from './useAlive';
+import { CONNECTIONS_KEY } from './usePlatformTabs';
 
-// «Menú y precios». Con una tienda conectada: la comparación de su menú y los precios que copió de
-// la plataforma (solo lectura: los pone la plataforma). Sin tiendas (Rappi u otra que se lleva a
-// mano): la lista de precios de esa plataforma, que se captura aquí.
+// «Menú y precios». Con una tienda conectada, según quién maneja su menú (spec 123): la plataforma —la
+// comparación y los precios que se copiaron de ella, solo lectura— o el POS —lo publicado y lo que está
+// por subir—. Sin tiendas (Rappi u otra que se lleva a mano): la lista de precios que se captura aquí.
 export function MenuYPreciosPage() {
   const navegar = useNavigate();
+  // La revisión y las subidas ocupan la pantalla completa: ahí no se cambia de tienda ni de responsable.
+  const [full, setFull] = useState<{ store: ConexionDePlataforma; view: 'uploads' | 'review'; restore?: { id: number; label: string } } | null>(null);
+  if (full?.view === 'review') {
+    return <MenuReview key={full.restore?.id ?? 'changes'} store={full.store} restore={full.restore} onClose={() => setFull(null)} />;
+  }
+  if (full) {
+    return <MenuUploads store={full.store} onClose={() => setFull(null)} onRestore={(restore) => setFull({ ...full, view: 'review', restore })} />;
+  }
   return (
     <PlatformSection title="Menú y precios" fill
       actions={({ store }) => store && (
@@ -37,9 +47,63 @@ export function MenuYPreciosPage() {
       )}>
       {({ platform, brand, store, loading }) =>
         loading ? <Text color="fg.muted">Cargando…</Text>
-          : store ? <ConnectedStore key={store.id} store={store} label={brand.label} />
-            : <ManualPrices key={platform.id} platform={platform} label={brand.label} />}
+          : !store ? <ManualPrices key={platform.id} platform={platform} label={brand.label} />
+            : (
+              <VStack key={store.id} align="stretch" gap={3} flex="1" minH={0}>
+                {store.active && store.menuManager && platform.name.trim().toLowerCase() === 'uber eats' && (
+                  <MenuManagerPicker store={store} label={brand.label} />
+                )}
+                {store.active && store.menuManager === 'pos'
+                  ? <PublishedMenu store={store} label={brand.label}
+                    onReview={() => setFull({ store, view: 'review' })} onUploads={() => setFull({ store, view: 'uploads' })} />
+                  : <ConnectedStore store={store} label={brand.label} />}
+              </VStack>
+            )}
     </PlatformSection>
+  );
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// Quién maneja el menú de esta tienda, y con eso quién pone sus precios y de cuándo son (FR-005).
+function MenuManagerPicker({ store, label }: { store: ConexionDePlataforma; label: string }) {
+  const qc = useQueryClient();
+  const hora = useHoraDelNegocio();
+  const [leaving, setLeaving] = useState(false);
+  const pos = store.menuManager === 'pos';
+  const { data: uploads } = useQuery({ queryKey: menuUploadsKey(store.id), queryFn: () => platformMenuApi.uploads(store.id), enabled: pos });
+  const { data: published, refetch: recount, isFetching: counting, failureCount, isError: uncounted } = useQuery({ queryKey: publishedMenuKey(store.id), queryFn: () => platformMenuApi.published(store.id), enabled: pos });
+  const change = useMutation({
+    mutationFn: (manager: MenuManager) => platformMenuApi.setManager(store.id, manager),
+    onSuccess: async () => {
+      setLeaving(false);
+      // En este orden: quitarla con la pantalla todavía montada la vuelve a pedir, y ya no es del POS.
+      await qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
+      qc.removeQueries({ queryKey: publishedMenuKey(store.id) });
+    },
+  });
+  const last = uploads?.find((u) => u.status === 'uploaded')?.at;
+  const source = pos
+    ? `Precios del POS${last ? ` · subidos el ${hora.fechaYHora(last)}` : ''}`
+    : `Precios de ${label}${store.lastRead ? ` · leídos el ${hora.fechaYHora(store.lastRead.startedAt)}` : ''}`;
+  const lost = uncounted ? 'Se descartan los cambios por subir y se reactiva lo que agotó el POS.' : [
+    published && published.changes.length > 0 && `Se descarta${published.changes.length === 1 ? '' : 'n'} ${count(published.changes.length, 'cambio por subir', 'cambios por subir')}.`,
+    published && published.outByPos > 0 && `Se reactiva${published.outByPos === 1 ? '' : 'n'} ${count(published.outByPos, 'platillo agotado', 'platillos agotados')}.`,
+  ].filter(Boolean).join(' ');
+  const error = change.error && (change.error instanceof ApiError ? change.error.message : 'No se pudo cambiar. Intenta de nuevo.');
+  return (
+    <HStack gap={3} rowGap={2} wrap="wrap">
+      <Text fontWeight="600">Quién maneja el menú</Text>
+      <Segmented<MenuManager> label="Quién maneja el menú" value={store.menuManager ?? 'platform'} disabled={change.isPending}
+        options={[{ value: 'platform', label }, { value: 'pos', label: 'El POS' }]}
+        onChange={(v) => { if (v === store.menuManager) return; change.reset(); if (v === 'platform') { setLeaving(true); void recount(); } else change.mutate(v); }} />
+      <Text fontSize="sm" color="fg.muted">{source}</Text>
+      {error && !leaving && <Text role="alert" color="fg.error" fontWeight="600">{error}</Text>}
+      <ConfirmSheet isOpen={leaving} title={`¿Regresar el menú de ${store.label} a ${label}?`} description={lost || undefined}
+        confirmLabel={`Regresar a ${label}`} loading={change.isPending} destructive confirmDisabled={counting && failureCount === 0} onCancel={() => setLeaving(false)} onConfirm={() => change.mutate('platform')}>
+        {error && <Text role="alert" color="fg.error" mt={2}>{error}</Text>}
+      </ConfirmSheet>
+    </HStack>
   );
 }
 
@@ -82,7 +146,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
 const matches = (name: string, q: string) => normalize(name).includes(normalize(q.trim()));
 
 // Los precios que la tienda copió de su plataforma. Sin edición: con la API conectada el precio lo
-// pone la plataforma (constitución, restricciones del producto), y la pantalla lo dice con su fecha.
+// pone la plataforma (constitución, restricciones del producto) mientras ella maneje el menú, y la pantalla lo dice con su fecha.
 function StorePrices({ store, label }: { store: ConexionDePlataforma; label: string }) {
   const hora = useHoraDelNegocio();
   const [q, setQ] = useState('');
@@ -193,9 +257,6 @@ function ManualPrices({ platform, label }: { platform: MenuPlatform; label: stri
   );
 }
 
-// Dos decimales y no más: lo que se ve es lo que se guarda. Un tercero lo redondearía el servidor.
-const twoDecimals = (v: string) => !/\.\d{3,}$/.test(v);
-
 function ManualPriceSheet({ product, platform, label, onClose }: {
   product: MenuProduct;
   platform: MenuPlatform;
@@ -207,15 +268,8 @@ function ManualPriceSheet({ product, platform, label, onClose }: {
   const base = Number(product.price);
   const current = precioDeLista(menu, platform.id, product.id, base);
   const isException = menu?.platformPrices?.[platform.id]?.[product.id] !== undefined;
-  const [value, setValue] = useState(String(current));
   const [error, setError] = useState<string | null>(null);
-  // La hoja abierta ahora. Una respuesta que llega después de cerrar ESTA hoja (y abrir la de otro
-  // producto) no debe cerrar la otra: cada hoja vive con su `key` y deja de estar vigente al cerrarse.
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-
-  const typed = parseMonto(value);
-  const valid = typed.estado === 'valido' && typed.valor > 0;
+  const alive = useAlive();
 
   const done = () => {
     void qc.invalidateQueries({ queryKey: ['menu'] });
@@ -228,7 +282,7 @@ function ManualPriceSheet({ product, platform, label, onClose }: {
       : 'No se pudo guardar. Intenta de nuevo en un momento.');
   };
   const save = useMutation({
-    mutationFn: () => posApi.setPlatformPrice(product.id, platform.id, typed.estado === 'valido' ? typed.valor : 0),
+    mutationFn: (price: number) => posApi.setPlatformPrice(product.id, platform.id, price),
     onSuccess: done,
     onError: failed,
   });
@@ -238,50 +292,16 @@ function ManualPriceSheet({ product, platform, label, onClose }: {
     onError: failed,
   });
 
-  // La primera tecla reemplaza el precio que la hoja trae precargado (como `useKeypadField`): teclear
-  // 8 sobre «74.40» no debe dar «74.408».
-  const fresh = useRef(true);
-  const press = (k: string) => {
-    setError(null);
-    const first = fresh.current;
-    fresh.current = false;
-    const next = first ? (k === 'back' ? '' : pressKey('', k, true)) : pressKey(value, k, true);
-    if (twoDecimals(next)) setValue(next);
-  };
-
   return (
-    <DrawerRoot open placement="bottom" onOpenChange={(e) => { if (!e.open) onClose(); }}>
-      <DrawerBackdrop />
-      <DrawerContent borderTopRadius="l3" maxH="92dvh" display="flex" flexDirection="column">
-        <DrawerHeader pb={1}>
-          <Text fontSize="lg" fontWeight="700">{product.name} en {label}</Text>
-          <Text fontSize="sm" color="fg.muted">Mostrador {moneyExact(base)}</Text>
-        </DrawerHeader>
-        <DrawerBody flex="1" minH={0} overflowY="auto" pb={2}>
-          <HStack justify="space-between" mb={2}>
-            <Text color="fg.muted" fontSize="sm">Precio en {label}</Text>
-            <Text data-testid="precio-tecleado" fontSize="2xl" fontWeight="800">${value || '0'}</Text>
-          </HStack>
-          <Box maxW="360px" mx="auto">
-            <NumericKeypad allowDecimal onKey={press} />
-          </Box>
-          {error && <Text color="fg.error" mt={2}>{error}</Text>}
-          {isException && (
-            <Button mt={3} minH="44px" variant="ghost" colorPalette="gray" loading={remove.isPending}
-              onClick={() => { setError(null); remove.mutate(); }}>
-              Quitar precio (vuelve al calculado)
-            </Button>
-          )}
-        </DrawerBody>
-        <DrawerFooter borderTopWidth="1px" pt={3}>
-          <HStack gap={2} w="100%">
-            <Button flex="1" minH="52px" variant="outline" onClick={onClose}>Cancelar</Button>
-            <Button flex="2" minH="52px" disabled={!valid} loading={save.isPending} onClick={() => { setError(null); save.mutate(); }}>
-              Guardar
-            </Button>
-          </HStack>
-        </DrawerFooter>
-      </DrawerContent>
-    </DrawerRoot>
+    <PriceSheet title={`${product.name} en ${label}`} subtitle={`Mostrador ${moneyExact(base)}`} caption={`Precio en ${label}`}
+      initial={String(current)} saving={save.isPending} error={error} onTouch={() => setError(null)}
+      onSave={(price) => { setError(null); save.mutate(price); }} onClose={onClose}>
+      {isException && (
+        <Button mt={3} minH="44px" variant="ghost" colorPalette="gray" loading={remove.isPending}
+          onClick={() => { setError(null); remove.mutate(); }}>
+          Quitar precio (vuelve al calculado)
+        </Button>
+      )}
+    </PriceSheet>
   );
 }

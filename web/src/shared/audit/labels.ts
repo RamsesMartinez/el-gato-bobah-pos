@@ -66,6 +66,9 @@ export const ACTION_LABELS: Record<string, string> = {
   'platform_store.connected': 'Conectó una tienda de Uber Eats',
   'platform_store.integration_changed': 'Cambió la conexión con Uber Eats',
   'platform_store.disconnected': 'Desconectó una tienda de Uber Eats',
+  'platform_store.menu_manager_changed': 'Cambió quién maneja el menú de Uber Eats',
+  'platform_store.menu_uploaded': 'Subió el menú a Uber Eats',
+  'platform_store.menu_restored': 'Restauró el menú de Uber Eats',
   'settings.waste_threshold': 'Cambió el tope de aprobación',
   'settings.count_limits_changed': 'Cambió los límites del conteo',
   'ingredient.created': 'Creó el artículo',
@@ -225,6 +228,8 @@ function summarizeStore(action: string, before: ChangeData, after: ChangeData, z
     if (typeof after?.duration === 'string') parts.push(PAUSAS[after.duration] ?? after.duration);
     if (typeof after?.until === 'string') parts.push(`hasta las ${soloHora(after.until, zona)}`);
   }
+  if (action === 'platform_store.menu_manager_changed') parts.push(after?.menuManager === 'pos' ? 'lo maneja el POS' : 'lo maneja Uber Eats');
+  if (action === 'platform_store.menu_uploaded' && typeof after?.changes === 'number') parts.push(after.changes === 1 ? '1 cambio' : `${after.changes} cambios`);
   if (action === 'platform_store.connected' && after?.reactivated === true) parts.push('conectada otra vez');
   if (action === 'platform_store.integration_changed') {
     const sw = (k: string, nombre: string, f: string, m: string) => {

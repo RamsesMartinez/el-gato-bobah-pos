@@ -15,8 +15,8 @@ import (
 
 // Hosts de cada ambiente. `sandbox` devuelve la tienda y el menú REALES del comercio —verificado el
 // 2026-09-14— mientras la documentación dice que los datos de prueba se reinician periódicamente.
-// Esas dos cosas se contradicen; para LEER da igual, y para escribir sería bloqueante. Este paquete
-// no escribe.
+// Por eso el menú solo se escribe en una tienda que alguien puso a cargo del POS (spec 123), y contra
+// el sandbox solo se prueba con la tienda de prueba.
 const (
 	authSandbox = "https://sandbox-login.uber.com"
 	authProd    = "https://auth.uber.com"
@@ -89,7 +89,10 @@ func New(clientID, clientSecret, ambiente string) (*Client, error) {
 	return &Client{
 		clientID: clientID, clientSecret: clientSecret,
 		authBase: authBase, apiBase: apiBase,
-		http:  &http.Client{Timeout: tiempoDeLectura, Transport: soloLectura(http.DefaultTransport)},
+		// Sin seguir redirecciones: un 303 convierte un PUT en un GET que contesta 200 —una subida que nunca
+		// llegó— y un 307 manda el cuerpo a donde diga la respuesta.
+		http: &http.Client{Timeout: tiempoDeLectura, Transport: soloLectura(http.DefaultTransport),
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		auth:  &http.Client{Timeout: 30 * time.Second, Transport: soloElHostDeToken(hostAuth.Host, http.DefaultTransport)},
 		ahora: time.Now,
 	}, nil

@@ -1,7 +1,8 @@
 // Package uber habla con Uber Eats. **Casi todo es lectura**: las únicas escrituras son las rutas
 // exactas de la lista blanca del transporte (decidir, avisar listo, estado y tiempo de preparación
-// de la tienda, y la configuración de su integración). Nada que cree, modifique, borre o publique el menú, y eso está garantizado por el
-// transporte, no por una convención.
+// de la tienda, la configuración de su integración y, desde la spec 123, subir el menú y agotar un
+// artículo). Lo garantiza el transporte, no una convención. Que la tienda esté a cargo del POS lo
+// revisa el servicio antes de llegar aquí: este paquete no conoce la base.
 //
 // Sigue el precedente de internal/hibp: el conocimiento de una API ajena vive en un paquete propio,
 // sin base de datos ni lógica de negocio, para que no se mezcle con `app` (principio I).
@@ -21,10 +22,9 @@ const NombreDeLaPlataforma = "Uber Eats"
 
 // escriturasPermitidas es la lista blanca de rutas donde este paquete SÍ puede escribir.
 //
-// Son dos, y son las dos decisiones sobre un pedido que llegó: aceptarlo y rechazarlo. Sin ellas no
-// hay integración —un pedido que no se puede aceptar no sirve— y con cualquier otra, sí hay riesgo:
-// el `PUT` de menú reemplaza el menú publicado completo y el `DELETE` de `pos_data` desconecta la
-// integración, y ninguno de los dos se deshace.
+// Son dos, y son las dos decisiones sobre un pedido que llegó: aceptarlo y rechazarlo. Toda otra
+// escritura va por su forma exacta: el `PUT` de menú reemplaza el menú publicado completo y el
+// `DELETE` de `pos_data` desconecta la integración, y ninguno de los dos se deshace.
 //
 // Se comparan como SUFIJO de la ruta y no como subcadena: `strings.Contains` dejaría pasar
 // `/menus?x=accept_pos_order` y cualquier otra cosa que lleve el texto adentro.
@@ -51,8 +51,8 @@ func soloLectura(base http.RoundTripper) http.RoundTripper {
 	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != http.MethodGet && !escrituraPermitida(r) {
 			return nil, fmt.Errorf(
-				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir, cancelar o avisar listo un pedido, para el estado de la tienda y para la configuración de su integración, y un %s de menú reemplaza el menú publicado completo",
-				NombreDeLaPlataforma, r.Method, r.URL.Path, r.Method)
+				"%s: operación %s sobre %s bloqueada — este cliente solo escribe para decidir, cancelar o avisar listo un pedido, para el estado de la tienda, para la configuración de su integración, y para subir el menú o agotar un artículo por su ruta exacta",
+				NombreDeLaPlataforma, r.Method, r.URL.Path)
 		}
 		return base.RoundTrip(r)
 	})
@@ -93,6 +93,8 @@ func escrituraPermitida(r *http.Request) bool {
 			}
 		}
 		return false
+	case http.MethodPut:
+		return menuRoute.MatchString(r.URL.Path) && !dotSegment(r.URL.Path)
 	case http.MethodPatch, http.MethodDelete:
 		return posDataPath(r.URL.Path)
 	default:
@@ -126,13 +128,22 @@ var (
 // (`/v1/eats/stores/{id}`) y su menú siguen cerrados.
 var posDataRoute = regexp.MustCompile(`^/v1/eats/stores/[^/]+/pos_data$`)
 
+// menuRoute y menuItemRoute son las dos del menú (spec 123): subirlo completo (solo PUT) y cambiar la
+// disponibilidad de UN artículo (solo POST). Formas exactas; con otro verbo o un segmento de más
+// siguen cerradas.
+var (
+	menuRoute     = regexp.MustCompile(`^/v2/eats/stores/[^/]+/menus$`)
+	menuItemRoute = regexp.MustCompile(`^/v2/eats/stores/[^/]+/menus/items/[^/]+$`)
+)
+
 func posDataPath(path string) bool { return posDataRoute.MatchString(path) && !dotSegment(path) }
 
 // exactWriteRoute empata una de las formas exactas y rechaza los segmentos `.` y `..`, que el
 // `[^/]+` deja pasar y net/url no normaliza: `/v1/delivery/store/../update-store-status` es otra ruta.
 func exactWriteRoute(path string) bool {
 	if !readyRoute.MatchString(path) && !cancelRoute.MatchString(path) &&
-		!storeStatusRoute.MatchString(path) && !storePrepTimeRoute.MatchString(path) {
+		!storeStatusRoute.MatchString(path) && !storePrepTimeRoute.MatchString(path) &&
+		!menuItemRoute.MatchString(path) {
 		return false
 	}
 	return !dotSegment(path)

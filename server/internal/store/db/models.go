@@ -1857,6 +1857,7 @@ type PlatformConnection struct {
 	CreatedAt          time.Time `json:"created_at"`
 	CompanyID          int64     `json:"company_id"`
 	BranchID           int64     `json:"branch_id"`
+	MenuManager        string    `json:"menu_manager"`
 }
 
 type PlatformCredential struct {
@@ -1920,6 +1921,21 @@ type PlatformIncomingOrderLine struct {
 	Allergy             *string         `json:"allergy"`
 }
 
+type PlatformItemAvailability struct {
+	ConnectionID int64              `json:"connection_id"`
+	ExternalID   string             `json:"external_id"`
+	CompanyID    int64              `json:"company_id"`
+	Name         string             `json:"name"`
+	ManualOut    bool               `json:"manual_out"`
+	ManualBy     *int64             `json:"manual_by"`
+	ManualAt     pgtype.Timestamptz `json:"manual_at"`
+	SentOut      bool               `json:"sent_out"`
+	AlreadyOut   bool               `json:"already_out"`
+	Attempts     int32              `json:"attempts"`
+	NextAt       time.Time          `json:"next_at"`
+	AlertedAt    pgtype.Timestamptz `json:"alerted_at"`
+}
+
 type PlatformItemExclusion struct {
 	ConnectionID int64            `json:"connection_id"`
 	ExternalID   string           `json:"external_id"`
@@ -1943,6 +1959,18 @@ type PlatformItemLink struct {
 	IsCapturePrice   bool               `json:"is_capture_price"`
 }
 
+type PlatformMenuChange struct {
+	ID           int64            `json:"id"`
+	CompanyID    int64            `json:"company_id"`
+	ConnectionID int64            `json:"connection_id"`
+	Action       string           `json:"action"`
+	ExternalID   *string          `json:"external_id"`
+	ProductID    *int64           `json:"product_id"`
+	Price        *decimal.Decimal `json:"price"`
+	CreatedBy    int64            `json:"created_by"`
+	CreatedAt    time.Time        `json:"created_at"`
+}
+
 type PlatformMenuItem struct {
 	ReadID     int64            `json:"read_id"`
 	ExternalID string           `json:"external_id"`
@@ -1962,6 +1990,21 @@ type PlatformMenuRead struct {
 	ItemCount    *int32             `json:"item_count"`
 	FailureKind  *string            `json:"failure_kind"`
 	CompanyID    int64              `json:"company_id"`
+}
+
+type PlatformMenuUpload struct {
+	ID           int64              `json:"id"`
+	CompanyID    int64              `json:"company_id"`
+	ConnectionID int64              `json:"connection_id"`
+	Status       string             `json:"status"`
+	PreviousMenu []byte             `json:"previous_menu"`
+	SentMenu     []byte             `json:"sent_menu"`
+	Changes      []byte             `json:"changes"`
+	ChangeCount  int32              `json:"change_count"`
+	RestoredFrom *int64             `json:"restored_from"`
+	CreatedBy    int64              `json:"created_by"`
+	CreatedAt    time.Time          `json:"created_at"`
+	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
 }
 
 type PlatformOperator struct {

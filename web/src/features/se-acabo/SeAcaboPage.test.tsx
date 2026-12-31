@@ -10,6 +10,8 @@ import { SeAcaboPage } from './SeAcaboPage';
 
 const out = vi.hoisted(() => ({ search: vi.fn(), suggestions: vi.fn(), report: vi.fn(), undo: vi.fn(), notFound: vi.fn() }));
 vi.mock('../../api/stockOut', async (orig) => ({ ...(await orig<object>()), stockOutApi: out }));
+const dishes = vi.hoisted(() => ({ dishes: vi.fn(), setDishes: vi.fn() }));
+vi.mock('../../api/platformMenu', async (orig) => ({ ...(await orig<object>()), platformMenuApi: dishes }));
 const back = vi.hoisted(() => ({ warehouses: vi.fn() }));
 vi.mock('../../api/backoffice', async (orig) => ({ ...(await orig<object>()), backofficeApi: back }));
 
@@ -32,6 +34,8 @@ beforeEach(() => {
   out.report.mockResolvedValue({ id: 7, kind: 'report', notificationId: 3, delta: '-3', undoUntil: new Date(Date.now() + 90_000).toISOString(), confirmations: 1 });
   out.undo.mockResolvedValue(undefined);
   out.notFound.mockResolvedValue({ id: 8, notificationId: 4 });
+  dishes.dishes.mockResolvedValue([]);
+  dishes.setDishes.mockResolvedValue({ stillOut: false });
   back.warehouses.mockResolvedValue({ items: [{ id: 1, name: 'Local', isSales: true, isActive: true, itemsWithStock: 2 }] });
   useSessionStore.setState({ user: { id: 1, name: 'Ana', role: 'gerente', permissions: ['inventory.view'] } as never });
 });
@@ -292,5 +296,55 @@ describe('se acabó por almacén (spec 094)', () => {
       reportedById: 1, reportedBy: 'Ana', undoneAt: null, moved: true, open: true, warehouseId: 2, warehouseName: 'Bodega' }] });
     montar();
     expect((await screen.findByText('Cajeta')).closest('[data-row]')!.textContent).toContain('Bodega');
+  });
+});
+
+// Platillos publicados en las tiendas a cargo del POS (spec 123).
+describe('Se acabó · platillos de Uber Eats', () => {
+  const combo = { name: 'Combo pareja', stores: ['Centro'], refs: [{ connectionId: 1, externalId: 'combo' }], out: false };
+
+  test('salen en la misma búsqueda y se agotan con el segundo toque, sin tocar existencias', async () => {
+    dishes.dishes.mockImplementation((q: string) => Promise.resolve(q ? [combo] : []));
+    montar();
+    fireEvent.change(screen.getByLabelText('¿Qué se acabó?'), { target: { value: 'co' } });
+    const boton = await screen.findByRole('button', { name: /Combo pareja/ });
+    expect(await screen.findByText('2 coinciden')).toBeTruthy();
+    await confirmar(boton);
+    await waitFor(() => expect(dishes.setDishes).toHaveBeenCalledWith(combo.refs, true));
+    expect(await screen.findByText('Combo pareja se está agotando en Uber Eats')).toBeTruthy();
+    expect(out.report).not.toHaveBeenCalled();
+  });
+
+  test('lo agotado a mano se reactiva desde el panel', async () => {
+    dishes.dishes.mockResolvedValue([{ ...combo, out: true }]);
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reactivar Combo pareja' }));
+    await waitFor(() => expect(dishes.setDishes).toHaveBeenCalledWith(combo.refs, false));
+  });
+
+  test('reactivar algo que sigue sin insumo no promete que vuelve', async () => {
+    dishes.dishes.mockResolvedValue([{ ...combo, out: true }]);
+    dishes.setDishes.mockResolvedValue({ stillOut: true });
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reactivar Combo pareja' }));
+    expect(await screen.findByText(/Combo pareja sigue agotado/)).toBeTruthy();
+  });
+
+  test('reactivar un platillo no quita el deshacer de un reporte vigente', async () => {
+    dishes.dishes.mockResolvedValue([{ ...combo, out: true }]);
+    montar();
+    await confirmar(await screen.findByRole('button', { name: /Bolsa grande/ }));
+    await screen.findByRole('button', { name: /Deshacer/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Reactivar Combo pareja' }));
+    expect(await screen.findByText(/Combo pareja se está reactivando/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Deshacer/ })).toBeTruthy();
+  });
+
+  test('si los platillos fallan, reportar artículos sigue sirviendo', async () => {
+    dishes.dishes.mockRejectedValue(new Error('caído'));
+    montar();
+    fireEvent.change(screen.getByLabelText('¿Qué se acabó?'), { target: { value: 'queso' } });
+    expect(await screen.findByText('1 coinciden')).toBeTruthy();
+    expect(screen.queryByText('Agotado en Uber Eats')).toBeNull();
   });
 });

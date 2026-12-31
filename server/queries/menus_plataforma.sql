@@ -5,7 +5,7 @@
 -- Las tiendas conectadas de la empresa, con el nombre de su plataforma. Una empresa puede tener
 -- VARIAS de la misma plataforma: una por sucursal.
 select c.id, c.delivery_platform_id, p.name as platform_name,
-       c.external_store_id, c.label, c.is_active, c.created_at, b.name as branch_name
+       c.external_store_id, c.label, c.is_active, c.created_at, b.name as branch_name, c.menu_manager
 from platform_connections c
 join delivery_platforms p on p.id = c.delivery_platform_id
 join branches b on b.id = c.branch_id and b.company_id = c.company_id
@@ -15,7 +15,7 @@ order by p.name, c.id;
 
 -- name: GetPlatformConnection :one
 select c.id, c.delivery_platform_id, p.name as platform_name,
-       c.external_store_id, c.label, c.is_active, c.branch_id
+       c.external_store_id, c.label, c.is_active, c.branch_id, c.menu_manager
 from platform_connections c
 join delivery_platforms p on p.id = c.delivery_platform_id
 where c.id = $1;
@@ -38,7 +38,9 @@ delete from platform_connections where id = $1;
 insert into platform_connections (delivery_platform_id, external_store_id, label)
 values ($1, $2, $3)
 on conflict on constraint platform_connections_tienda
-do update set is_active = true, label = excluded.label
+do update set is_active = true, label = excluded.label,
+  -- Una tienda que se reconecta vuelve con su menú a cargo de la plataforma; la que ya estaba activa no cambia.
+  menu_manager = case when platform_connections.is_active then platform_connections.menu_manager else 'platform' end
 returning id, branch_id, (xmax <> 0)::boolean as reactivated;
 
 -- name: SetPlatformConnectionActive :execrows

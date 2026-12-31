@@ -245,6 +245,13 @@ func main() {
 	if cfg.PlatformOrdersSimulated {
 		storeStatus.Simulate()
 	}
+	// El menú desde el POS y lo que se agota solo (spec 123). Sin simulación aparte: en local el cliente ya
+	// es el Uber en memoria.
+	platformMenu := app.NewPlatformMenuService(st, credentials, menusPlataforma, nil)
+	availability := app.NewPlatformAvailabilityService(st, credentials, cfg.AlertEnvironment(), nil)
+	if notifier != nil {
+		availability.WithAlerts(notifier.Report)
+	}
 	// Conectar, consultar, cambiar y desconectar la tienda de Uber (spec 116).
 	uberIntegration := app.NewUberIntegrationService(st, credentials, cfg.AppBaseURL, nil)
 	if cfg.PlatformOrdersSimulated {
@@ -257,39 +264,41 @@ func main() {
 		os.Exit(1)
 	}
 	handlers := httpapi.NewHandlers(httpapi.Deps{
-		Media:               media,
-		Cfg:                 cfg,
-		Alerts:              notifier,
-		Version:             version,
-		BuiltAt:             builtAt,
-		JWT:                 jm,
-		Auth:                app.NewAuthServiceConPepper(st, jm, nil, cfg.PinPepper),
-		Users:               app.NewUsersService(st, hibpClient, cfg.HIBPEnabled, cfg.PinPepper),
-		Menu:                app.NewMenuService(st, nil),
-		WebSales:            app.NewWebSalesService(st),
-		PublicMenu:          app.NewPublicMenuService(st, cfg.MenuBaseURLOrDefault()),
-		MenuCache:           cache.NewMenuCache(cfg.RedisURL),
-		Suggest:             app.NewSuggestService(st, nil),
-		Costing:             costing,
-		Orders:              orders,
-		Drafts:              app.NewDraftsService(st, orders),
-		Accounts:            app.NewAccountsService(st, orders),
-		Backoffice:          app.NewBackofficeService(st, nil),
-		Tips:                app.NewTipsService(st, nil),
-		CashConcepts:        app.NewCashConceptsService(st),
-		Terminals:           app.NewTerminalsService(st),
-		DailySummary:        resumen,
-		Admin:               app.NewAdminService(st),
-		InventoryHealth:     app.NewInventoryHealthService(st),
-		APITokens:           app.NewAPITokensService(st),
-		Settings:            app.NewSettingsService(st, cfg.PinPepper),
-		Company:             companies,
-		Reset:               app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
-		Notifications:       app.NewNotificationsService(st, nil).WithMail(avisosMail),
-		ReportResend:        app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
-		PlatformStoreStatus: storeStatus,
-		UberIntegration:     uberIntegration,
-		Broker:              broker,
+		Media:                media,
+		Cfg:                  cfg,
+		Alerts:               notifier,
+		Version:              version,
+		BuiltAt:              builtAt,
+		JWT:                  jm,
+		Auth:                 app.NewAuthServiceConPepper(st, jm, nil, cfg.PinPepper),
+		Users:                app.NewUsersService(st, hibpClient, cfg.HIBPEnabled, cfg.PinPepper),
+		Menu:                 app.NewMenuService(st, nil),
+		WebSales:             app.NewWebSalesService(st),
+		PublicMenu:           app.NewPublicMenuService(st, cfg.MenuBaseURLOrDefault()),
+		MenuCache:            cache.NewMenuCache(cfg.RedisURL),
+		Suggest:              app.NewSuggestService(st, nil),
+		Costing:              costing,
+		Orders:               orders,
+		Drafts:               app.NewDraftsService(st, orders),
+		Accounts:             app.NewAccountsService(st, orders),
+		Backoffice:           app.NewBackofficeService(st, nil),
+		Tips:                 app.NewTipsService(st, nil),
+		CashConcepts:         app.NewCashConceptsService(st),
+		Terminals:            app.NewTerminalsService(st),
+		DailySummary:         resumen,
+		Admin:                app.NewAdminService(st),
+		InventoryHealth:      app.NewInventoryHealthService(st),
+		APITokens:            app.NewAPITokensService(st),
+		Settings:             app.NewSettingsService(st, cfg.PinPepper),
+		Company:              companies,
+		Reset:                app.NewResetService(st, mail, hibpClient, cfg.HIBPEnabled, cfg.AppBaseURL, nil),
+		Notifications:        app.NewNotificationsService(st, nil).WithMail(avisosMail),
+		ReportResend:         app.NewReportResendService(st, nil, app.MailSender(mail.Enabled, mail.Send), avisosMail, cfg.AppBaseURL),
+		PlatformStoreStatus:  storeStatus,
+		UberIntegration:      uberIntegration,
+		PlatformMenu:         platformMenu,
+		PlatformAvailability: availability,
+		Broker:               broker,
 		// nil cuando no hay ANTHROPIC_API_KEY: la extracción de tickets es opcional y el POS
 		// funciona capturando las líneas del gasto a mano (el handler responde 501).
 		PurchaseDoc:       app.NewPurchaseDocService(cfg.AnthropicAPIKey, cfg.AnthropicModel),
@@ -357,6 +366,10 @@ func main() {
 	// a lo más una vez por minuto (el servicio lleva la cuenta por pedido).
 	fondo.Go(func() {
 		app.RunPlatformFulfillmentPeriodically(ctxRecorte, 10*time.Second, fulfillment, activeCompanies)
+	})
+	// Lo que se acabó se agota en la plataforma en menos de 30 s (spec 123).
+	fondo.Go(func() {
+		app.RunPlatformAvailabilityPeriodically(ctxRecorte, 10*time.Second, availability, activeCompanies)
 	})
 	// Los avisos de inventario en vivo (spec 084): lo que abre el trigger de existencias llega a la
 	// campana sin recargar. Con la conexión de la aplicación: LISTEN no lee tablas.
@@ -956,8 +969,8 @@ func runHealthcheck(port, path string) int {
 // capturó cada empresa. Un mapa vacío es un estado normal: un negocio que no vende por plataformas
 // arranca igual y la pantalla dice que esa app no se puede conectar desde aquí.
 //
-// El cliente de Uber es de SOLO LECTURA salvo dos rutas: su transporte rechaza todo verbo distinto
-// de GET antes de abrir el socket, excepto aceptar y rechazar pedidos (ver internal/uber). Y el
+// El cliente de Uber es de SOLO LECTURA salvo una lista cerrada de rutas exactas: su transporte
+// rechaza lo demás antes de abrir el socket (ver internal/uber/solo_lectura.go). Y el
 // servicio de menús lo recibe como `app.LectorDeMenu`, que no declara ninguna escritura.
 func platformClientFactories(cfg config.Config) map[string]app.PlatformClientFactory {
 	factories := map[string]app.PlatformClientFactory{}
@@ -972,7 +985,7 @@ func platformClientFactories(cfg config.Config) map[string]app.PlatformClientFac
 			if err != nil {
 				return nil, err
 			}
-			return uberClient{cl}, nil
+			return uberClient{c: cl}, nil
 		}
 	}
 	if cfg.DiDiEnabled() {
@@ -1121,7 +1134,10 @@ func (simulatedDiDi) StoreAccess(_ context.Context, shopID string) (bool, time.T
 // simulatedUber: SOLO DESARROLLO con PLATFORM_ORDERS_SIMULATED (spec 116). Acepta cualquier
 // credencial y lista dos tiendas de mentira; decidir, el estado de la tienda y la integración ya los
 // simulan sus servicios. Así nada de lo que se prueba en local llega a Uber.
-type simulatedUber struct{ simulatedDiDi }
+type simulatedUber struct {
+	simulatedDiDi
+	uberMenuEditor
+}
 
 func (simulatedUber) ListarTiendas(context.Context) ([]domain.TiendaDePlataforma, error) {
 	return []domain.TiendaDePlataforma{{ID: "simulated-centro", Nombre: "Tienda de prueba Centro", Ciudad: "Centro"}}, nil
@@ -1153,7 +1169,10 @@ const nombreDeUberEnElCatalogo = "Uber Eats"
 
 // uberClient adapta el cliente a lo que los servicios necesitan. El paquete `uber` no conoce el
 // vocabulario del negocio y `app` no conoce los errores de Uber: la traducción vive en el borde.
-type uberClient struct{ c *uber.Client }
+type uberClient struct {
+	uberMenuEditor
+	c *uber.Client
+}
 
 func (u uberClient) LeerMenu(ctx context.Context, storeID string) ([]domain.ItemDePlataforma, error) {
 	return u.c.LeerMenu(ctx, storeID)

@@ -416,7 +416,7 @@ func (q *Queries) GetLastOKMenuRead(ctx context.Context, connectionID int64) (Ge
 
 const getPlatformConnection = `-- name: GetPlatformConnection :one
 select c.id, c.delivery_platform_id, p.name as platform_name,
-       c.external_store_id, c.label, c.is_active, c.branch_id
+       c.external_store_id, c.label, c.is_active, c.branch_id, c.menu_manager
 from platform_connections c
 join delivery_platforms p on p.id = c.delivery_platform_id
 where c.id = $1
@@ -430,6 +430,7 @@ type GetPlatformConnectionRow struct {
 	Label              string `json:"label"`
 	IsActive           bool   `json:"is_active"`
 	BranchID           int64  `json:"branch_id"`
+	MenuManager        string `json:"menu_manager"`
 }
 
 func (q *Queries) GetPlatformConnection(ctx context.Context, id int64) (GetPlatformConnectionRow, error) {
@@ -443,6 +444,7 @@ func (q *Queries) GetPlatformConnection(ctx context.Context, id int64) (GetPlatf
 		&i.Label,
 		&i.IsActive,
 		&i.BranchID,
+		&i.MenuManager,
 	)
 	return i, err
 }
@@ -930,7 +932,7 @@ func (q *Queries) ListMenuReads(ctx context.Context, arg ListMenuReadsParams) ([
 const listPlatformConnections = `-- name: ListPlatformConnections :many
 
 select c.id, c.delivery_platform_id, p.name as platform_name,
-       c.external_store_id, c.label, c.is_active, c.created_at, b.name as branch_name
+       c.external_store_id, c.label, c.is_active, c.created_at, b.name as branch_name, c.menu_manager
 from platform_connections c
 join delivery_platforms p on p.id = c.delivery_platform_id
 join branches b on b.id = c.branch_id and b.company_id = c.company_id
@@ -946,6 +948,7 @@ type ListPlatformConnectionsRow struct {
 	IsActive           bool      `json:"is_active"`
 	CreatedAt          time.Time `json:"created_at"`
 	BranchName         string    `json:"branch_name"`
+	MenuManager        string    `json:"menu_manager"`
 }
 
 // Menús de plataforma (spec 020). Todo bajo RLS: ninguna consulta filtra por company_id porque la
@@ -972,6 +975,7 @@ func (q *Queries) ListPlatformConnections(ctx context.Context) ([]ListPlatformCo
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.BranchName,
+			&i.MenuManager,
 		); err != nil {
 			return nil, err
 		}
@@ -1185,7 +1189,9 @@ const upsertPlatformConnection = `-- name: UpsertPlatformConnection :one
 insert into platform_connections (delivery_platform_id, external_store_id, label)
 values ($1, $2, $3)
 on conflict on constraint platform_connections_tienda
-do update set is_active = true, label = excluded.label
+do update set is_active = true, label = excluded.label,
+  -- Una tienda que se reconecta vuelve con su menú a cargo de la plataforma; la que ya estaba activa no cambia.
+  menu_manager = case when platform_connections.is_active then platform_connections.menu_manager else 'platform' end
 returning id, branch_id, (xmax <> 0)::boolean as reactivated
 `
 

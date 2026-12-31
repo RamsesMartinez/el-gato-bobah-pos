@@ -362,12 +362,21 @@ recategorizar un producto reescribe el pasado de cualquier reporte por categorí
     que describe cómo funciona algo, o que se queda puesto aunque no haya nada que decidir, es texto
     de revista: se quita o va al ícono de info. Dos avisos apilados en la misma hoja son un hallazgo
     de revisión.
-- **Con la API de una plataforma conectada, el precio lo pone la plataforma** (decidido el
-  2026-09-28). El precio por plataforma del POS de un producto emparejado se sobrescribe con el de
-  la plataforma en cada lectura del menú; nadie lo decide ni lo corrige a mano, y nunca se escribe
-  en la plataforma desde el POS. Tiene que ser **explícito en pantalla**: donde se ve ese precio,
-  se ve que lo pone la plataforma y cuándo se actualizó. La captura a mano queda solo para
-  plataformas no conectadas. Preguntas abiertas: [docs/emparejamiento-de-plataformas.md](../../docs/emparejamiento-de-plataformas.md).
+- **Cada tienda conectada dice quién maneja su menú: la plataforma o el POS, nunca los dos**
+  (decidido el 2026-12-10; enmienda la regla del 2026-09-28). Tiene que ser **explícito en
+  pantalla**: donde se ve un precio de plataforma, se ve quién lo pone y cuándo se actualizó. La
+  captura a mano por plataforma queda para las no conectadas. Decisiones:
+  [docs/emparejamiento-de-plataformas.md](../../docs/emparejamiento-de-plataformas.md).
+  - **La plataforma (por omisión)**: el precio de un producto emparejado se sobrescribe con el de la
+    plataforma en cada lectura del menú; nadie lo corrige a mano y el POS no escribe el menú.
+  - **El POS**: el precio por producto y tienda se captura en el POS y se publica en la plataforma.
+    Subir un menú reemplaza el publicado completo y allá no se deshace, así que antes de **cada**
+    subida se lee y se guarda el menú vigente para poder restaurarlo, se muestra qué cambia y una
+    persona con permiso confirma. Los ids ya publicados no se cambian: son la llave del
+    emparejamiento y del histórico de la plataforma.
+  - **El cliente de la plataforma solo abre las rutas exactas** de subir el menú y de cambiar un
+    artículo, cada una con su prueba; cualquier otra escritura sigue cerrada en el transporte.
+  - **El agotado sigue al «se acabó» del POS**: quien opera no lo decide dos veces.
 - **Quien opera nunca decide en el momento lo que se puede decidir al configurar** (decidido el
   2026-10-03). En un negocio de alto flujo, con varios pedidos a la vez y permisos repartidos, una
   pregunta del sistema a media operación es un pedido que se atrasa y una mala reseña en la
@@ -475,4 +484,4 @@ sección, **PATCH** si es redacción o una cita de código. Al enmendar, verific
 citados existan y que los subagentes de `.claude/agents/` y `.codex/agents/` sigan apuntando al
 principio correcto.
 
-**Version**: 1.33.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-11
+**Version**: 1.34.0 | **Ratified**: 2026-08-26 | **Last Amended**: 2026-12-31
