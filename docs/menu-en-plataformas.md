@@ -11,6 +11,10 @@ plataforma»*).
 > **Los números del negocio no van aquí.** Lo que se documenta son hechos que siguen siendo ciertos
 > en otro restaurante (AGENTS.md §1).
 
+> **Cómo se cambia lo publicado**: en una tienda de Uber Eats a cargo del POS se agrega, se quita y se
+> cambia de precio en «Menú y precios» y se sube con revisión (spec 123,
+> [mecanica/plataformas.md](mecanica/plataformas.md)). En las demás, en el portal de la plataforma.
+
 ---
 
 ## 1. La pregunta y la respuesta corta

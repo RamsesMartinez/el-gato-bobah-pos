@@ -149,6 +149,11 @@ solo leerlo. Verificado contra developer.uber.com (Eats Marketplace):
   del nombre), que hoy son la llave del emparejamiento. Es una decisión irreversible del principio
   VIII: se decide por escrito antes.
 
+**Reabierto y decidido (2026-12-10): cada tienda dice quién maneja su menú**, la plataforma (por
+omisión) o el POS. Se construyó en la spec 123; la mecánica está en
+[mecanica/plataformas.md](mecanica/plataformas.md). Lo que sigue es la decisión anterior, que ya no
+rige.
+
 **Decidido (2026-09-29): camino 1, Uber manda y el POS solo lee.** Precios y menú se editan en Uber
 Eats Manager; la regla del §1 queda igual y la guarda de solo lectura del transporte no se afloja.
 Descartados por ahora: (2) el POS manda precio y disponibilidad por ítem, y (3) el POS administra el

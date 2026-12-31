@@ -15,8 +15,8 @@ import (
 
 // Hosts de cada ambiente. `sandbox` devuelve la tienda y el menú REALES del comercio —verificado el
 // 2026-09-14— mientras la documentación dice que los datos de prueba se reinician periódicamente.
-// Esas dos cosas se contradicen; para LEER da igual, y para escribir sería bloqueante. Este paquete
-// no escribe.
+// Por eso el menú solo se escribe en una tienda que alguien puso a cargo del POS (spec 123), y contra
+// el sandbox solo se prueba con la tienda de prueba.
 const (
 	authSandbox = "https://sandbox-login.uber.com"
 	authProd    = "https://auth.uber.com"

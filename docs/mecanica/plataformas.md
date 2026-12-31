@@ -564,3 +564,30 @@ Las cuatro operaciones de *Integration Configuration* que Uber exige para produc
 - **No verificado contra Uber**: que acepte PKCE, que permita `DELETE pos_data` con el token de la
   app (la guía lo pone en la lista del token de la persona), y la llegada real desde uber.com con la
   cookie `Strict`.
+
+## El menú de Uber Eats desde el POS (spec 123)
+
+- **Quién maneja el menú es de cada tienda** (`platform_connections.menu_manager`: `platform`, por
+  omisión, o `pos`). Con `platform` nada cambia: el precio se copia en cada lectura y el POS no escribe.
+  Regresar a Uber Eats descarta los cambios sin subir y reactiva lo que agotó el POS.
+- **El `PUT` reemplaza el menú completo y allá no se deshace.** Se edita el JSON que dio Uber, no una
+  estructura de Go: lo que el POS no conoce (horarios, fotos, grupos, campos nuevos) viaja igual y los
+  ids publicados no cambian. El menú vigente se guarda en `platform_menu_uploads` antes de mandar; esa
+  fila es lo único que permite volver atrás, por eso una tienda con subidas no se borra.
+- **Confirmar lleva la huella de lo revisado.** Antes del `PUT` se relee y se rearma; si el menú, los
+  cambios o la última subida ya no son los revisados, `MENU_REVIEW_STALE` y se revisa otra vez. Una sola
+  subida abierta por tienda (índice único parcial).
+- **Sin respuesta de Uber la subida queda `unconfirmed`**, nunca «subida»: se comprueba leyendo el menú.
+  Mientras siga abierta no se ofrece otra. Un proceso que muere a media subida cae en lo mismo.
+- **El agotado sigue al «se acabó»**: un barrido cada 10 s compara lo que debería estar agotado
+  (reportes, vender sin existencia, lo marcado a mano) con lo que el POS ya agotó, y manda solo la
+  diferencia por la ruta del artículo. Lo que alguien agotó en Uber no se toca: solo se reactiva lo que
+  agotó el POS. Si falla se reintenta cada vez más espaciado y, si persiste, avisa.
+- **La ruta del artículo da 404 si el menú nunca se subió por la API** (documentado por Uber): en una
+  tienda recién pasada al POS, los agotados empiezan a llegar después de la primera subida.
+- **Lista blanca**: `PUT …/menus` y `POST …/menus/items/{id}`, exactas; otra escritura no sale del
+  transporte (`internal/uber/solo_lectura.go`).
+- **Nunca en la tienda real desde el ambiente de pruebas**: `test-api.uber.com` devuelve ahí el menú de
+  verdad. Se prueba con Uber simulado en local y, ya desplegado, solo con la tienda de prueba.
+- **En local** (`PLATFORM_ORDERS_SIMULATED=true`) el menú simulado vive en memoria y se pierde al
+  reiniciar la API.

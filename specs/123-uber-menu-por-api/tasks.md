@@ -67,8 +67,8 @@
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T032 [P] Documentar en `docs/mecanica/plataformas.md`, `docs/README.md`, `docs/menu-en-plataformas.md` y los comentarios de `server/internal/uber/solo_lectura.go` y `router.go` que hoy dicen «nunca escribe»
-- [ ] T033 e2e de quickstart en `web/e2e/menu-de-uber.spec.ts` contra la API local, capturas en `test-results/`; mide toques (SC-002) y que el agotado llegue en menos de 30 s (SC-004)
+- [X] T032 [P] Documentar en `docs/mecanica/plataformas.md`, `docs/README.md`, `docs/menu-en-plataformas.md` y los comentarios de `server/internal/uber/solo_lectura.go` y `router.go` que hoy dicen «nunca escribe»
+- [X] T033 e2e de quickstart en `web/e2e/menu-de-uber.spec.ts` contra la API local, capturas en `test-results/`; mide toques (SC-002) y que el agotado llegue en menos de 30 s (SC-004)
 - [ ] T034 Prueba con alguien sin contexto a 1280×854 y en 2K contra el build local; corregir lo que la atore (SC-006)
 - [ ] T035 `make ci-local` en verde
 - [ ] T036 En la tienda de prueba, desde el ambiente de pruebas: los cuatro pasos de quickstart «Tienda de prueba», con el menú original restaurado y comparado (SC-003, SC-005); anotar hallazgos en `~/gatobobah-datos/uber-hallazgos.md`
