@@ -71,7 +71,7 @@
 - [X] T033 e2e de quickstart en `web/e2e/menu-de-uber.spec.ts` contra la API local, capturas en `test-results/`; mide toques (SC-002) y que el agotado llegue en menos de 30 s (SC-004)
 - [X] T034 Prueba con alguien sin contexto a 1280×854 y en 2K contra el build local; corregir lo que la atore (SC-006)
 - [X] T035 `make ci-local` en verde
-- [ ] T036 En la tienda de prueba, desde el ambiente de pruebas: los cuatro pasos de quickstart «Tienda de prueba», con el menú original restaurado y comparado (SC-003, SC-005); anotar hallazgos en `~/gatobobah-datos/uber-hallazgos.md`
+- [X] T036 En la tienda de prueba, desde el ambiente de pruebas: los cuatro pasos de quickstart «Tienda de prueba», con el menú original restaurado y comparado (SC-003, SC-005); anotar hallazgos en `~/gatobobah-datos/uber-hallazgos.md`
 
 ## Dependencies
 
