@@ -34,6 +34,9 @@ var archivosDondeSePermiteNombrarUnVerboDeEscritura = map[string]bool{
 	// y el canje del código de la persona contra el host de autenticación.
 	"integration.go":      true,
 	"integration_test.go": true,
+	// Subir el menú y agotar un artículo (spec 123): PUT y POST, cada uno con su forma exacta.
+	"menu_write.go":      true,
+	"menu_write_test.go": true,
 }
 
 // LA ALARMA TEMPRANA de que nadie agregó una escritura (FR-007).
@@ -108,7 +111,7 @@ func TestNingunaDependenciaDeAutomatizacionDeNavegador(t *testing.T) {
 	}
 }
 
-// LA LISTA BLANCA NO PUEDE CRECER HACIA EL MENÚ NI HACIA LA TIENDA.
+// LOS SUFIJOS NO PUEDEN CRECER HACIA EL MENÚ NI HACIA LA TIENDA: ésos van por forma exacta.
 //
 // La spec 021 necesita exactamente dos escrituras —aceptar y rechazar un pedido— y para eso el
 // guardia dejó de ser «solo GET» y pasó a ser «solo GET, más estas rutas». Ese cambio es el riesgo:
@@ -150,6 +153,11 @@ func TestLaListaBlancaNoAbreElMenuNiLaTienda(t *testing.T) {
 	if posDataRoute.String() != `^/v1/eats/stores/[^/]+/pos_data$` {
 		t.Fatalf("la ruta de pos_data cambió de forma: %s", posDataRoute)
 	}
+	// El menú (spec 123): subirlo y cambiar un artículo, dos formas exactas.
+	if menuRoute.String() != `^/v2/eats/stores/[^/]+/menus$` ||
+		menuItemRoute.String() != `^/v2/eats/stores/[^/]+/menus/items/[^/]+$` {
+		t.Fatalf("las rutas del menú cambiaron de forma: %s %s", menuRoute, menuItemRoute)
+	}
 }
 
 // Y que el guardia siga rechazando lo que no está en la lista, en tiempo de ejecución y no solo en
@@ -160,7 +168,27 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 	}))
 
 	casos := []struct{ metodo, url string }{
-		{"PUT", "https://test-api.uber.com/v2/eats/stores/abc/menus"},
+		// El menú (spec 123): PUT solo al menú completo y POST solo a UN artículo.
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus"},
+		{"DELETE", "https://test-api.uber.com/v2/eats/stores/abc/menus"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/abc/menus/"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/abc/menus/x"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/../menus"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/%2e%2e/menus"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores//menus"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/a%2Fb/menus"},
+		{"PUT", "https://test-api.uber.com/x/v2/eats/stores/abc/menus"},
+		{"PUT", "https://test-api.uber.com/v1/eats/stores/abc/menus"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/abc"},
+		{"PUT", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz"},
+		{"PATCH", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz"},
+		{"DELETE", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz"},
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items"},
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/"},
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz/x"},
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/.."},
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/a%2Fb"},
+		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/categories/xyz"},
 		// pos_data (spec 116): solo POST, PATCH y DELETE con su forma exacta. Un PUT no es nada que
 		// Uber documente y los datos de la tienda siguen cerrados.
 		{"PUT", "https://test-api.uber.com/v1/eats/stores/abc/pos_data"},
@@ -184,7 +212,6 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		{"PATCH", "https://test-api.uber.com/v1/delivery/store/abc/update-store-status"},
 		{"DELETE", "https://test-api.uber.com/v1/eats/orders/abc/deny_pos_order"},
 		{"POST", "https://test-api.uber.com/v1/eats/store/abc/status"},
-		{"POST", "https://test-api.uber.com/v2/eats/stores/abc/menus/items/xyz"},
 		{"POST", "https://test-api.uber.com/v1/eats/orders/abc/accept_pos_order/../../menus"},
 		// «Listo» (spec 109) pasa SOLO con su forma exacta: un sufijo `/ready` abriría cualquier otra
 		// ruta que termine igual.
@@ -254,6 +281,7 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		"https://test-api.uber.com/v1/eats/orders/abc-123/cancel",
 		"https://test-api.uber.com/v1/delivery/store/bd1ed236-ee79/update-store-status",
 		"https://test-api.uber.com/v1/delivery/store/bd1ed236-ee79/update-store-prep-time",
+		"https://test-api.uber.com/v2/eats/stores/bd1ed236-ee79/menus/items/Crepa_Dulce%20(1)",
 	} {
 		req, err := http.NewRequest("POST", url, nil)
 		if err != nil {
@@ -282,5 +310,17 @@ func TestElGuardiaSigueRechazandoLoQueNoEstaEnLaLista(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "no debió llegar al socket") {
 			t.Errorf("%s pos_data lo bloqueó el guardia: %v", m, err)
 		}
+	}
+	// Y subir el menú completo (spec 123).
+	req, err := http.NewRequest("PUT", "https://test-api.uber.com/v2/eats/stores/bd1ed236-ee79/menus", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := rt.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "no debió llegar al socket") {
+		t.Errorf("subir el menú lo bloqueó el guardia: %v", err)
 	}
 }

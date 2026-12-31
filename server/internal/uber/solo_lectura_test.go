@@ -23,7 +23,7 @@ func TestElTransporteRechazaTodoVerboQueNoSeaGET(t *testing.T) {
 
 	cli := &http.Client{Transport: soloLectura(http.DefaultTransport)}
 	for _, verbo := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		req, err := http.NewRequest(verbo, srv.URL+"/v2/eats/stores/x/menus", strings.NewReader("{}"))
+		req, err := http.NewRequest(verbo, srv.URL+"/v2/eats/stores/x", strings.NewReader("{}"))
 		if err != nil {
 			t.Fatal(err)
 		}

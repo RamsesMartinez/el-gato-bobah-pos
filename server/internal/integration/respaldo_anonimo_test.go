@@ -43,6 +43,17 @@ import (
 // noPersonalData son las columnas de texto que pasan intactas a la base de pruebas. El valor dice
 // por qué no llevan datos de una persona.
 var noPersonalData = map[string]string{
+	// Menú de Uber Eats desde el POS (spec 123): lo publicado es catálogo a la vista de cualquier
+	// cliente, y los cambios guardan ids y precios, no personas.
+	"platform_connections.menu_manager":      "quién maneja el menú: plataforma o POS",
+	"platform_menu_changes.action":           "tipo de cambio de una lista cerrada",
+	"platform_menu_changes.external_id":      "id de artículo publicado",
+	"platform_menu_uploads.status":           "estado de la subida de una lista cerrada",
+	"platform_menu_uploads.previous_menu":    "menú publicado (catálogo)",
+	"platform_menu_uploads.sent_menu":        "menú enviado (catálogo)",
+	"platform_menu_uploads.changes":          "cambios subidos: ids de artículo y precios",
+	"platform_item_availability.external_id": "id de artículo publicado",
+	"platform_item_availability.name":        "nombre del platillo publicado (catálogo)",
 	// Sonido del aviso de pedido entrante (spec 112): id de un catálogo cerrado.
 	"business_settings.incoming_sound":  "id de sonido de una lista cerrada",
 	"delivery_platforms.incoming_sound": "id de sonido de una lista cerrada",

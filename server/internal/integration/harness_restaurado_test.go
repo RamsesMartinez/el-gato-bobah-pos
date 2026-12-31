@@ -323,6 +323,11 @@ func migrarAbajoHastaErr(t *testing.T, pool *pgxpool.Pool, version int64) error 
 // Una migración nueva cuyo Down se niegue con datos agrega aquí su limpieza, o su razón en
 // guardedDownWithoutCleanup; TestEveryGuardedDownHasItsTestCleanup truena si falta.
 var guardedDownCleanup = map[int64][]string{
+	// La 0150 se niega con menús guardados, tiendas a cargo del POS o platillos que el POS agotó: en la
+	// copia de prueba se borran y las tiendas vuelven a la plataforma.
+	150: {`delete from platform_item_availability`,
+		`delete from platform_menu_uploads`,
+		`update platform_connections set menu_manager = 'platform' where menu_manager = 'pos'`},
 	// La 0144 se niega con pagos devueltos sin turno o pedidos y devoluciones hechos sin abrir caja: en la
 	// copia de prueba se borran las devoluciones y se quita la marca.
 	144: {`delete from order_payment_voids where register_session_id is null`,
