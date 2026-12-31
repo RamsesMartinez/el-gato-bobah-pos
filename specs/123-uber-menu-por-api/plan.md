@@ -49,19 +49,27 @@ Sin violaciones. Se revisó otra vez después del diseño: sin cambios.
 
 ## Pantallas y maquetas
 
-Tres pantallas cambian; ninguna ruta nueva.
+Tres pantallas cambian. Elegidas por el dueño el 2026-12-31.
 
-1. **Menú y precios** de una tienda a cargo del POS: lista de lo publicado con su precio editable, lo
-   que está por subir, y las acciones agregar, quitar y subir. Con Uber Eats a cargo queda como hoy.
-2. **Revisión y subida**: qué cambia y la confirmación; la misma para restaurar.
-3. **Se acabó**: los platillos publicados que no llevan existencia aparecen al buscar, y lo agotado así
-   se reactiva desde el panel derecho.
+1. **Menú y precios** de una tienda a cargo del POS. Arriba, «Quién maneja el menú: Uber Eats / El POS».
+   Dos columnas: a la izquierda lo publicado por categoría, con el precio como botón (abre la hoja con
+   teclado numérico) y quitar en cada renglón; a la derecha, el panel fijo «Por subir (n)» con cada cambio,
+   su botón de descartar y «Revisar y subir» al pie. Junto al buscador, «Subidas» y «Agregar producto».
+   Con Uber Eats a cargo la pantalla queda como hoy.
+2. **Revisión y subida**, a pantalla completa: a la izquierda los cambios agrupados (cambian de precio,
+   entran, salen); a la derecha el resumen con los totales y el botón de subir. La misma pantalla sirve
+   para restaurar desde «Subidas» y para los resultados: subiendo, subido, rechazado, sin confirmar y
+   «cambió en Uber Eats».
+3. **Se acabó**: los platillos sin existencia salen mezclados al buscar, con el rótulo «Uber Eats» y el
+   mismo doble toque; lo agotado queda en el panel derecho, arriba de «Reportado hoy», con «Reactivar».
+
+Regresar la tienda a Uber Eats pide confirmación (FR-004) con la hoja de confirmación que ya usa el POS.
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
-| Menú y precios (POS a cargo) | pendiente | pendiente | |
-| Revisión y subida | pendiente | pendiente | |
-| Se acabó con platillos | pendiente | pendiente | |
+| Menú y precios (POS a cargo) | [página](https://claude.ai/artifact/1a3QeGtpTrKcLmV2moxCHc) | B · Dos columnas | Lo que está por subir se ve siempre y se descarta en un toque |
+| Revisión y subida | [página](https://claude.ai/artifact/7fTqgFg9SkvqM4TvaFGScb) | B · Pantalla completa | Los totales quedan a la vista junto al botón de subir |
+| Se acabó con platillos | [página](https://claude.ai/artifact/Xt96NEwZrstm3EqVnF6igG) | A · Mezclados y panel | Una sola lista y reactivar en un toque |
 
 ## Project Structure
 
@@ -81,7 +89,7 @@ server/
     └── integration/{migration_0150,platform_menu,platform_availability}_test.go
 web/src/
 ├── api/platformMenu.ts
-├── features/plataformas/{MenuYPreciosPage,PublishedMenu,MenuReviewSheet,MenuManagerControl}.tsx
+├── features/plataformas/{MenuYPreciosPage,PublishedMenu,MenuReview,MenuUploads}.tsx
 └── features/se-acabo/SeAcaboPage.tsx
 ```
 
