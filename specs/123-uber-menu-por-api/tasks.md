@@ -8,19 +8,19 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirmar `UBER_EATS_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en `deploy/.env` y que la 0150 sigue libre en `origin/develop`
+- [X] T001 Confirmar `UBER_EATS_ENV=sandbox` y `PLATFORM_ORDERS_SIMULATED=true` en `deploy/.env` y que la 0150 sigue libre en `origin/develop`
 
 ## Phase 2: Foundational (bloquea todas las historias)
 
-- [ ] T002 [P] Prueba de la migración sobre un respaldo restaurado y dos empresas: tiendas existentes en `platform`, llaves compuestas, únicos parciales, checks, Down que se niega; más `inTheThreeCases` de las tres tablas, en `server/internal/integration/migration_0150_test.go`
-- [ ] T003 Migración `server/migrations/0150_platform_menu_publishing.sql` según data-model.md; renglón en `guardedDownCleanup` (`server/internal/integration/harness_restaurado_test.go`) y columnas en `noPersonalData` (`server/internal/integration/respaldo_anonimo_test.go`)
-- [ ] T004 [P] Pruebas del guardia (FR-031) en `server/internal/uber/solo_lectura_test.go` y `server/internal/uber/sin_escrituras_test.go`: pasan solo `PUT …/menus` y `POST …/menus/items/{id}`; siguen cerrados los otros verbos, sub-rutas, `.`/`..` y rutas vecinas
-- [ ] T005 Abrir las dos rutas exactas en `server/internal/uber/solo_lectura.go`
-- [ ] T006 [P] Pruebas puras de edición del menú en `server/internal/uber/menu_edit_test.go`: precio, agregar (categoría existente por nombre, categoría nueva, menú vacío, grupos y opciones, id repetido), quitar (retira solo lo que esa eliminación dejó sin uso), campos desconocidos y números grandes intactos, `modifier_groups` nulo, precios por contexto, agotados del POS encima, diferencias, huella que ignora `suspension_info`
-- [ ] T007 Edición, diferencias y huella en `server/internal/uber/menu_edit.go`
-- [ ] T008 [P] Pruebas del cliente contra un servidor HTTP falso en `server/internal/uber/menu_write_test.go`: ruta, método y cuerpo exactos; 204, 4xx, 404, 429, 5xx y sin respuesta, cada uno con su clase; el texto de Uber no sale en el error
-- [ ] T009 Leer crudo, subir y suspender en `server/internal/uber/menu_write.go`
-- [ ] T010 [P] Pruebas de `server/internal/domain/platform_menu_test.go`: validación de cambios (FR-009), qué debe estar agotado, qué se manda, reintentos y rendición
+- [X] T002 [P] Prueba de la migración sobre un respaldo restaurado y dos empresas: tiendas existentes en `platform`, llaves compuestas, únicos parciales, checks, Down que se niega; más `inTheThreeCases` de las tres tablas, en `server/internal/integration/migration_0150_test.go`
+- [X] T003 Migración `server/migrations/0150_platform_menu_publishing.sql` según data-model.md; renglón en `guardedDownCleanup` (`server/internal/integration/harness_restaurado_test.go`) y columnas en `noPersonalData` (`server/internal/integration/respaldo_anonimo_test.go`)
+- [X] T004 [P] Pruebas del guardia (FR-031) en `server/internal/uber/solo_lectura_test.go` y `server/internal/uber/sin_escrituras_test.go`: pasan solo `PUT …/menus` y `POST …/menus/items/{id}`; siguen cerrados los otros verbos, sub-rutas, `.`/`..` y rutas vecinas
+- [X] T005 Abrir las dos rutas exactas en `server/internal/uber/solo_lectura.go`
+- [X] T006 [P] Pruebas puras de edición del menú en `server/internal/uber/menu_edit_test.go`: precio, agregar (categoría existente por nombre, categoría nueva, menú vacío, grupos y opciones, id repetido), quitar (retira solo lo que esa eliminación dejó sin uso), campos desconocidos y números grandes intactos, `modifier_groups` nulo, precios por contexto, agotados del POS encima, diferencias, huella que ignora `suspension_info`
+- [X] T007 Edición, diferencias y huella en `server/internal/uber/menu_edit.go`
+- [X] T008 [P] Pruebas del cliente contra un servidor HTTP falso en `server/internal/uber/menu_write_test.go`: ruta, método y cuerpo exactos; 204, 4xx, 404, 429, 5xx y sin respuesta, cada uno con su clase; el texto de Uber no sale en el error
+- [X] T009 Leer crudo, subir y suspender en `server/internal/uber/menu_write.go`
+- [X] T010 [P] Pruebas de `server/internal/domain/platform_menu_test.go`: validación de cambios (FR-009), qué debe estar agotado, qué se manda, reintentos y rendición
 - [ ] T011 Reglas en `server/internal/domain/platform_menu.go` y centinelas en `server/internal/httpapi/respond.go`
 - [ ] T012 Consultas en `server/queries/platform_menu.sql` y `make sqlc`
 - [ ] T013 Uber simulado con menú en memoria y adaptador del cliente en `server/cmd/api/main.go`; capacidad opcional en `server/internal/app/platform_credentials.go`
