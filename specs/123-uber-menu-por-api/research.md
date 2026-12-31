@@ -36,7 +36,7 @@ menú). **[D]** documentado, **[M]** medido en la tienda de prueba, **[S]** supo
 4. Disparar la lectura normal del menú, que ya copia precios por tienda y avisa a las tabletas.
 
 Una `unconfirmed`, o una `in_progress` con más de 5 minutos, se resuelve al revisar o subir otra vez:
-se lee el menú y se compara con el enviado. Igual = `uploaded`; distinto = `rejected`.
+se lee el menú y se compara con el enviado, sin contar `suspension_info` (como la huella). Igual = `uploaded`; distinto = `rejected`.
 
 ## R4. Identificadores de lo agregado
 

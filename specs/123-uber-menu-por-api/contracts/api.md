@@ -22,6 +22,8 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | Código | Cuándo |
 |---|---|
 | 409 `MENU_NOT_MANAGED_HERE` | la tienda la maneja Uber Eats o está desconectada |
+| 409 `MENU_STILL_MANAGED_HERE` | desconectar una tienda a cargo del POS o con agotados del POS sin reactivar |
+| 409 `STORE_HAS_MENU_BACKUPS` | quitar del POS una tienda con menús guardados |
 | 409 `MENU_REVIEW_STALE` | la huella ya no coincide |
 | 409 `MENU_UPLOAD_IN_PROGRESS` | hay otra subida de esa tienda |
 | 422 `MENU_WOULD_BE_EMPTY` | la subida no dejaría ningún platillo |

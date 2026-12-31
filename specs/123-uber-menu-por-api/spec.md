@@ -121,7 +121,9 @@ Si una subida salió mal, quien configura las plataformas vuelve a publicar el m
 - **Dos tiendas**: cambios, subidas, respaldos y agotados son de cada una; el «Se acabó» vale para las
   tiendas de la sucursal donde se reportó.
 - **Dos empresas**: ninguna ve ni toca lo de la otra.
-- **Tienda desconectada**: no se sube ni se agota; sus respaldos siguen.
+- **Desconectar una tienda a cargo del POS**: primero se regresa su menú a Uber Eats, para no dejar
+  platillos agotados sin quién los reactive. **Desconectada**: no se sube ni se agota; sus respaldos
+  siguen, y por eso una tienda con respaldos no se quita del POS.
 - **El sistema se cae a media subida**: queda «sin confirmar», con el menú anterior guardado, y no
   bloquea la siguiente.
 - **Uber Eats rechaza la subida**: los cambios siguen pendientes y se dice que Uber Eats no la aceptó.
