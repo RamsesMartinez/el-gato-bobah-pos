@@ -587,6 +587,10 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 					// Deshacer el propio; el de otro lo decide el servicio con el permiso de configurar.
 					r.Post("/stock/out-reports/{id}/undo", h.UndoOut)
 					r.Post("/stock/not-found", h.ReportNotFound)
+					// Platillos publicados en las tiendas a cargo del POS (spec 123): el mismo permiso, para
+					// que quien vende los agote desde la misma pantalla.
+					r.Get("/stock/platform-items", h.PublishedDishes)
+					r.Put("/stock/platform-items", h.SetPublishedDishes)
 					// La campana: quien reporta ve los avisos de existencia; «No lo encuentro» y cerrar a
 					// mano los filtra el servicio con el permiso de cada caso.
 					r.Get("/notifications", h.ListNotifications)
@@ -789,9 +793,10 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 				// Admin y gerente, como el resto de `/admin/*`: esto administra el catálogo, no
 				// cobra. El cajero tiene su tablero de pedidos.
 				//
-				// NINGUNA de estas rutas escribe en una plataforma. Los DELETE borran filas
-				// nuestras; la garantía de que no se puede tocar la tienda vive en el transporte
-				// de internal/uber, que rechaza todo verbo distinto de GET antes del socket.
+				// De estas rutas, solo `menu-uploads` escribe el menú de la plataforma (spec 123), y solo
+				// si la tienda está a cargo del POS: lo revisa el servicio. Los DELETE borran filas
+				// nuestras. Lo demás lo cierra el transporte de internal/uber, que rechaza antes del
+				// socket toda escritura fuera de su lista de rutas exactas.
 				r.With(RequirePermission(h.permissions, domain.PermPlatformsConfigure)).Route("/admin/platform-menus", func(r chi.Router) {
 					r.Get("/connections", h.ListPlatformConnections)
 					// Va limitado con el mismo contador que la lectura de menú: también habla con
@@ -824,6 +829,18 @@ func Router(cfg config.Config, jm *auth.Manager, h *Handlers, st *store.Store) h
 						// semanas. Una ráfaga solo puede ser un bucle en la pantalla.
 						r.With(rateLimitUser(h.platformMenuReads)).Post("/read", h.ReadPlatformMenu)
 						r.Get("/reads", h.ListPlatformMenuReads)
+						// El menú desde el POS (spec 123).
+						r.Put("/menu-manager", h.SetMenuManager)
+						r.Get("/published-menu", h.PublishedMenu)
+						r.Put("/menu-changes", h.SaveMenuChange)
+						r.Delete("/menu-changes/{changeId}", h.DiscardMenuChange)
+						r.Get("/menu-uploads", h.ListMenuUploads)
+						r.Group(func(r chi.Router) {
+							r.Use(rateLimitUser(h.platformMenuUploads))
+							r.Post("/menu-review", h.ReviewMenu)
+							r.Post("/menu-uploads", h.UploadMenu)
+							r.Post("/menu-uploads/{uploadId}/check", h.CheckMenuUpload)
+						})
 						r.Get("/pairing", h.PlatformMenuPairing)
 						r.Get("/differences", h.PlatformMenuDifferences)
 						r.Put("/links/{externalId}", h.SetPlatformItemLink)

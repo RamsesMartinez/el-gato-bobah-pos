@@ -123,6 +123,29 @@ func Error(w http.ResponseWriter, err error) {
 	// de «no confirmó».
 	case errors.Is(err, domain.ErrPlatformCancelRefused):
 		status, code = http.StatusConflict, "PLATFORM_CANCEL_REFUSED"
+	// El menú de la tienda desde el POS (spec 123). Sin el texto envuelto: trae el código de la plataforma.
+	case errors.Is(err, domain.ErrMenuNotManagedHere):
+		status, code, msg = http.StatusConflict, "MENU_NOT_MANAGED_HERE", domain.ErrMenuNotManagedHere.Error()
+	case errors.Is(err, domain.ErrMenuStillManagedHere):
+		status, code, msg = http.StatusConflict, "MENU_STILL_MANAGED_HERE", domain.ErrMenuStillManagedHere.Error()
+	case errors.Is(err, domain.ErrStoreHasMenuBackups):
+		status, code, msg = http.StatusConflict, "STORE_HAS_MENU_BACKUPS", domain.ErrStoreHasMenuBackups.Error()
+	case errors.Is(err, domain.ErrMenuReviewStale):
+		status, code, msg = http.StatusConflict, "MENU_REVIEW_STALE", domain.ErrMenuReviewStale.Error()
+	case errors.Is(err, domain.ErrMenuUploadInProgress):
+		status, code, msg = http.StatusConflict, "MENU_UPLOAD_IN_PROGRESS", domain.ErrMenuUploadInProgress.Error()
+	case errors.Is(err, domain.ErrMenuItemAlreadyPublished):
+		status, code, msg = http.StatusConflict, "MENU_ITEM_ALREADY_PUBLISHED", domain.ErrMenuItemAlreadyPublished.Error()
+	case errors.Is(err, domain.ErrMenuWouldBeEmpty):
+		status, code, msg = http.StatusUnprocessableEntity, "MENU_WOULD_BE_EMPTY", domain.ErrMenuWouldBeEmpty.Error()
+	case errors.Is(err, domain.ErrMenuNothingToUpload):
+		status, code, msg = http.StatusUnprocessableEntity, "MENU_NOTHING_TO_UPLOAD", domain.ErrMenuNothingToUpload.Error()
+	case errors.Is(err, domain.ErrPlatformMenuRejected):
+		status, code, msg = http.StatusBadGateway, "PLATFORM_MENU_REJECTED", domain.ErrPlatformMenuRejected.Error()
+	case errors.Is(err, domain.ErrPlatformMenuUnreadable):
+		status, code, msg = http.StatusBadGateway, "PLATFORM_MENU_UNREADABLE", domain.ErrPlatformMenuUnreadable.Error()
+	case errors.Is(err, domain.ErrPlatformFeatureUnsupported):
+		status, code, msg = http.StatusUnprocessableEntity, "PLATFORM_FEATURE_UNSUPPORTED", domain.ErrPlatformFeatureUnsupported.Error()
 	// La plataforma no confirmó la decisión: la tableta no la confunde con un fallo del POS.
 	case errors.Is(err, domain.ErrPlatformDidNotConfirm):
 		status, code = http.StatusConflict, "PLATFORM_DID_NOT_CONFIRM"

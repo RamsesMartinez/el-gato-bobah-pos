@@ -181,6 +181,9 @@ var auditActions = []struct {
 	{AuditPlatformStoreConnected, AuditGroupPrice},
 	{AuditPlatformStoreIntegrationChanged, AuditGroupPrice},
 	{AuditPlatformStoreDisconnected, AuditGroupPrice},
+	{AuditPlatformStoreMenuManagerChanged, AuditGroupPrice},
+	{AuditPlatformStoreMenuUploaded, AuditGroupPrice},
+	{AuditPlatformStoreMenuRestored, AuditGroupPrice},
 }
 
 const (
@@ -498,4 +501,11 @@ const (
 	AuditPlatformStoreConnected          AuditAction = "platform_store.connected"
 	AuditPlatformStoreIntegrationChanged AuditAction = "platform_store.integration_changed"
 	AuditPlatformStoreDisconnected       AuditAction = "platform_store.disconnected"
+)
+
+// El menú de la tienda desde el POS (spec 123). Guardan cuántos cambios, nunca el menú.
+const (
+	AuditPlatformStoreMenuManagerChanged AuditAction = "platform_store.menu_manager_changed"
+	AuditPlatformStoreMenuUploaded       AuditAction = "platform_store.menu_uploaded"
+	AuditPlatformStoreMenuRestored       AuditAction = "platform_store.menu_restored"
 )

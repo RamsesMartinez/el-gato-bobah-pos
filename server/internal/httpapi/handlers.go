@@ -178,6 +178,9 @@ type Deps struct {
 	PlatformStoreStatus *app.PlatformStoreStatusService
 	// UberIntegration: conectar, consultar, cambiar y desconectar la tienda de Uber (spec 116).
 	UberIntegration *app.UberIntegrationService
+	// PlatformMenu y PlatformAvailability: el menú de la tienda desde el POS y lo que se agota (spec 123).
+	PlatformMenu         *app.PlatformMenuService
+	PlatformAvailability *app.PlatformAvailabilityService
 }
 
 type Handlers struct {
@@ -197,6 +200,8 @@ type Handlers struct {
 	reportResend                                       *app.ReportResendService
 	platformStoreStatus                                *app.PlatformStoreStatusService
 	uberIntegration                                    *app.UberIntegrationService
+	platformMenu                                       *app.PlatformMenuService
+	platformAvailability                               *app.PlatformAvailabilityService
 	reportResendUser, reportResendCompany, resendLocks *rateLimiter
 	stockOut                                           *app.StockOutService
 	notifications                                      *app.NotificationsService
@@ -264,6 +269,8 @@ type Handlers struct {
 	// uberIntegrationWrites: activar, cambiar y desconectar (spec 116), con su propio contador para
 	// no compartir el de las lecturas de menú.
 	uberIntegrationWrites *rateLimiter
+	// platformMenuUploads: revisar, comprobar y subir bajan el menú completo de la plataforma cada vez.
+	platformMenuUploads *rateLimiter
 	// webhookIPs limita la puerta pública de las plataformas. Es la única ruta del negocio sin
 	// sesión, así que es la única que cualquiera puede alcanzar sin credenciales.
 	webhookIPs *rateLimiter
@@ -326,27 +333,29 @@ func newHandlers(d Deps) *Handlers {
 	permissions := d.Permissions
 	return &Handlers{
 		permissions: permissions, roles: d.Roles, passwordCheck: d.PasswordCheck,
-		media:               d.Media,
-		mediaWrites:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:media-writes:", mediaWritesMax, time.Minute),
-		attendance:          d.Attendance,
-		incomingSound:       d.IncomingSound,
-		audit:               d.Audit,
-		health:              d.InventoryHealth,
-		alerts:              d.Alerts,
-		apiTokens:           d.APITokens,
-		stockOut:            d.StockOut,
-		notifications:       d.Notifications,
-		mcpIPs:              newRateLimiter(d.Cfg.RedisURL, "ratelimit:mcp-ip:", mcpMaxIPRequests, time.Minute),
-		mcpTokens:           newRateLimiter(d.Cfg.RedisURL, "ratelimit:mcp-token:", mcpMaxTokenCalls, time.Minute),
-		tokenWrites:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:token-writes:", 30, time.Hour),
-		listEmails:          newRateLimiter(d.Cfg.RedisURL, "ratelimit:shopping-list-email:", 5, time.Hour),
-		reportResend:        d.ReportResend,
-		platformStoreStatus: d.PlatformStoreStatus,
-		uberIntegration:     d.UberIntegration,
-		reportResendUser:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-user:", reportResendUserMax, time.Hour),
-		reportResendCompany: newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-company:", reportResendCompanyMax, time.Hour),
-		resendLocks:         newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-lock:", 1, 5*time.Minute),
-		cfg:                 d.Cfg, version: d.Version, builtAt: d.BuiltAt, jwt: d.JWT, auth: d.Auth, users: d.Users,
+		media:                d.Media,
+		mediaWrites:          newRateLimiter(d.Cfg.RedisURL, "ratelimit:media-writes:", mediaWritesMax, time.Minute),
+		attendance:           d.Attendance,
+		incomingSound:        d.IncomingSound,
+		audit:                d.Audit,
+		health:               d.InventoryHealth,
+		alerts:               d.Alerts,
+		apiTokens:            d.APITokens,
+		stockOut:             d.StockOut,
+		notifications:        d.Notifications,
+		mcpIPs:               newRateLimiter(d.Cfg.RedisURL, "ratelimit:mcp-ip:", mcpMaxIPRequests, time.Minute),
+		mcpTokens:            newRateLimiter(d.Cfg.RedisURL, "ratelimit:mcp-token:", mcpMaxTokenCalls, time.Minute),
+		tokenWrites:          newRateLimiter(d.Cfg.RedisURL, "ratelimit:token-writes:", 30, time.Hour),
+		listEmails:           newRateLimiter(d.Cfg.RedisURL, "ratelimit:shopping-list-email:", 5, time.Hour),
+		reportResend:         d.ReportResend,
+		platformStoreStatus:  d.PlatformStoreStatus,
+		uberIntegration:      d.UberIntegration,
+		platformMenu:         d.PlatformMenu,
+		platformAvailability: d.PlatformAvailability,
+		reportResendUser:     newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-user:", reportResendUserMax, time.Hour),
+		reportResendCompany:  newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-company:", reportResendCompanyMax, time.Hour),
+		resendLocks:          newRateLimiter(d.Cfg.RedisURL, "ratelimit:report-resend-lock:", 1, 5*time.Minute),
+		cfg:                  d.Cfg, version: d.Version, builtAt: d.BuiltAt, jwt: d.JWT, auth: d.Auth, users: d.Users,
 		menu: d.Menu, webSales: d.WebSales, publicMenu: d.PublicMenu, menuCache: d.MenuCache, suggest: d.Suggest, costing: d.Costing, orders: d.Orders, drafts: d.Drafts, accounts: d.Accounts,
 		backoffice: d.Backoffice, tips: d.Tips, cashConcepts: d.CashConcepts, terminals: d.Terminals, dailySummary: d.DailySummary, admin: d.Admin, settings: d.Settings, company: d.Company, reset: d.Reset, broker: d.Broker,
 		purchaseDoc:       d.PurchaseDoc,
@@ -378,6 +387,7 @@ func newHandlers(d Deps) *Handlers {
 		platformAuthLinks:     newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-auth-link:", 60, time.Hour),
 		uberConnectReturns:    newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-connect-return:", 30, time.Hour),
 		uberIntegrationWrites: newRateLimiter(d.Cfg.RedisURL, "ratelimit:uber-integration-write:", 60, time.Hour),
+		platformMenuUploads:   newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-upload:", 120, time.Hour),
 		platformMenuReads: newRateLimiter(d.Cfg.RedisURL, "ratelimit:platform-menu-read:",
 			platformMenuReadMax, platformMenuReadWindow),
 		// EL LÍMITE DEL WEBHOOK ES POR IP y muy por encima del volumen real: lo que acota es una

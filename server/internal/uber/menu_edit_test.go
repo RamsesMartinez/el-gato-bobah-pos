@@ -34,7 +34,7 @@ const publishedMenu = `{
   {"id":"g1","title":{"translations":{"en":"Extras"}},"modifier_options":[{"id":"o1","type":"ITEM"}]},
   {"id":"g2","title":{"translations":{"en":"Quesos"}},"modifier_options":[{"id":"o2"}]}]}`
 
-func edit(t *testing.T, base string, e domain.MenuEdit) (string, []Skipped) {
+func edit(t *testing.T, base string, e domain.MenuEdit) (string, []domain.MenuSkip) {
 	t.Helper()
 	out, skipped, err := EditMenu([]byte(base), []byte(base), e, editNow)
 	if err != nil {
@@ -76,7 +76,7 @@ func itemOf(t *testing.T, menu, id string) object {
 func TestPriceEditKeepsEverythingElse(t *testing.T) {
 	out, skipped := edit(t, publishedMenu, domain.MenuEdit{Prices: map[string]int64{"a": 10200, "yano": 5}})
 	wantDiffs(t, diffs(t, publishedMenu, out), "price:Crepa Dulce")
-	if len(skipped) != 1 || skipped[0] != (Skipped{"yano", domain.MenuSkipItemGone}) {
+	if len(skipped) != 1 || skipped[0] != (domain.MenuSkip{ID: "yano", Reason: domain.MenuSkipItemGone}) {
 		t.Fatalf("un artículo que ya no existe se dice: %+v", skipped)
 	}
 	for _, keep := range []string{`"huge":9007199254740993`, `"tax_rate":16`, `"core_price":9500`, `"price":9900`, `"menu_type"`, `"huerfano"`, `"start_time":"09:00"`} {

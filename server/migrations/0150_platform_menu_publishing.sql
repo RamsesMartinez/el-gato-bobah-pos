@@ -91,7 +91,7 @@ create table platform_item_availability (
   manual_out    boolean not null default false,
   manual_by     bigint,
   manual_at     timestamptz,
-  -- Lo último que la plataforma confirmó: el POS lo tiene agotado.
+  -- El POS lo agotó. Se marca antes de llamar: con attempts > 0 no se sabe si llegó y se repite.
   sent_out      boolean not null default false,
   -- Ya estaba agotado allá y no fue el POS: ni se agota ni se reactiva.
   already_out   boolean not null default false,

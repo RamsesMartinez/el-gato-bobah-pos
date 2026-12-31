@@ -5,19 +5,19 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | Método y ruta | Cuerpo → respuesta |
 |---|---|
 | `PUT /admin/platform-menus/connections/{id}/menu-manager` | `{manager: "platform"\|"pos"}` → 204 |
-| `GET …/connections/{id}/published-menu` | → `{manager, readAt, items[], changes[], uploadInProgress}` |
+| `GET …/connections/{id}/published-menu` | → `{manager, readAt, items[], changes[], openUpload: null\|{id, status}, outByPos}`; `?fresh=true` relee la plataforma |
 | `PUT …/connections/{id}/menu-changes` | `{action, externalId?, productId?, price?}` → `{id}` |
 | `DELETE …/connections/{id}/menu-changes/{changeId}` | → 204 |
-| `POST …/connections/{id}/menu-review` | `{restoreFrom?}` → `{fingerprint, changes[], skipped[]}` |
+| `POST …/connections/{id}/menu-review` | `{restoreFrom?}` → `{fingerprint, changes[], skipped[], wouldBeEmpty}` |
 | `POST …/connections/{id}/menu-uploads` | `{fingerprint, restoreFrom?}` → `{id, status}` |
 | `GET …/connections/{id}/menu-uploads` | → `{uploads: [{id, status, changeCount, restoredFrom, by, at}]}` |
 | `POST …/connections/{id}/menu-uploads/{uploadId}/check` | comprueba una sin confirmar → `{id, status}` |
-| `GET /stock-out/platform-items?q=` | permiso de «Se acabó» → `{items: [{name, stores[], refs: [{connectionId, externalId}], out}]}`; sin `q`, los agotados a mano. Solo tiendas de la sucursal de la sesión |
-| `PUT /stock-out/platform-items` | mismo permiso, `{refs[], out}` → 204 |
+| `GET /stock/platform-items?q=` | permiso de «Se acabó» → `{items: [{name, stores[], refs: [{connectionId, externalId}], out}]}`; sin `q`, los agotados a mano. Solo tiendas de la sucursal de la sesión |
+| `PUT /stock/platform-items` | mismo permiso, `{refs[], out}` → 204 |
 
-- `items[]`: `{externalId, kind, name, category, price, linkedProductId, out: null\|"pos"\|"uber"}`.
+- `items[]`: `{externalId, kind, name, category, price, linkedProductId, counterPrice, out: null\|"pos"\|"uber"}`.
 - `changes[]` de la revisión: `{kind: "price"\|"added"\|"removed"\|"other", name, before, after}`.
-- `skipped[]`: cambios que ya no aplican (`product_inactive`, `item_gone`), con su nombre.
+- `skipped[]`: cambios que ya no aplican (`product_inactive`, `item_gone`, `already_published`), con su nombre.
 - Los arreglos siempre van, aunque estén vacíos.
 
 | Código | Cuándo |
@@ -29,6 +29,8 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | 409 `MENU_UPLOAD_IN_PROGRESS` | hay otra subida de esa tienda |
 | 422 `MENU_WOULD_BE_EMPTY` | la subida no dejaría ningún platillo |
 | 422 `MENU_NOTHING_TO_UPLOAD` | no hay cambios |
+| 409 `MENU_ITEM_ALREADY_PUBLISHED` | el producto que entra ya tiene su platillo publicado |
+| 502 `PLATFORM_MENU_UNREADABLE` | no se pudo leer el menú; no se subió nada |
 | 502 `PLATFORM_MENU_REJECTED` | Uber no aceptó el menú; los cambios siguen |
 | 200 con `status: "unconfirmed"` | Uber no contestó |
 

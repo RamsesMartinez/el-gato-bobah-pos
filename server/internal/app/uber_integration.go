@@ -412,6 +412,14 @@ func (s *UberIntegrationService) Disconnect(ctx context.Context, id int64, confi
 		return err
 	}
 	err = s.store.WithTx(ctx, func(q *db.Queries) error {
+		// Desconectada, nadie podría reactivar lo que el POS agotó (spec 123).
+		locked, err := q.LockConnectionForMenu(ctx, c.ID)
+		if err != nil {
+			return fmt.Errorf("tomar la tienda: %w", err)
+		}
+		if err := menuStillHeld(ctx, q, c.ID, locked.MenuManager); err != nil {
+			return err
+		}
 		if _, err := q.SetPlatformConnectionActive(ctx, db.SetPlatformConnectionActiveParams{ID: c.ID, IsActive: false}); err != nil {
 			return fmt.Errorf("apagar la tienda: %w", err)
 		}

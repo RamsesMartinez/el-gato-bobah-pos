@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -156,16 +155,23 @@ const (
 	MenuSkipAlreadyPublished = "already_published"
 )
 
-// MenuDocument es el menú crudo de la plataforma: solo su paquete lo interpreta.
-type MenuDocument = json.RawMessage
+// MenuSkip es un cambio que ya no aplica al menú publicado, y por qué.
+type MenuSkip struct {
+	ID     string // id publicado, o el que le tocaría al producto que entraba
+	Reason string
+}
 
 // AvailabilityState es lo que se sabe de un artículo en una tienda.
 type AvailabilityState struct {
-	Managed    bool // la tienda está activa y a cargo del POS
-	Auto       bool // el inventario dice que no hay
-	ManualOut  bool
-	SentOut    bool
-	AlreadyOut bool
+	Managed   bool // la tienda está activa y a cargo del POS
+	Auto      bool // el inventario dice que no hay
+	ManualOut bool
+	// SentOut: el POS lo agotó, o lo intentó y no se sabe si llegó. Se marca ANTES de llamar: si el
+	// proceso muere a media llamada, queda dicho que hay algo que reactivar.
+	SentOut bool
+	// Unconfirmed: la última llamada no se confirmó y hay que repetirla.
+	Unconfirmed bool
+	AlreadyOut  bool
 }
 
 // WantOut dice si el artículo debe estar agotado por el POS. Lo que ya estaba agotado en la
@@ -175,7 +181,9 @@ func (s AvailabilityState) WantOut() bool {
 }
 
 // NeedsSend dice si hay algo que mandarle a la plataforma.
-func (s AvailabilityState) NeedsSend() bool { return s.WantOut() != s.SentOut }
+func (s AvailabilityState) NeedsSend() bool {
+	return s.WantOut() != s.SentOut || (s.SentOut && s.Unconfirmed)
+}
 
 // Forgettable: ya no hay causa ni nada que reactivar.
 func (s AvailabilityState) Forgettable() bool {
@@ -199,3 +207,42 @@ func AvailabilityRetry(attempts int, unknownItem bool) (wait time.Duration, aler
 
 // FoldName compara nombres sin acentos, mayúsculas ni espacios de más.
 func FoldName(s string) string { return normalizarNombre(strings.TrimSpace(s)) }
+
+// OutByStock dice si un producto o extra del POS no se puede preparar: lo consume algo que una persona
+// reportó como «Se acabó» (reported), o es un producto que no se vende sin existencia (strict) y ya no
+// alcanza. Un aviso que abrió solo el sistema no llega hasta aquí: depende de existencias que pueden
+// estar mal cargadas.
+func OutByStock(g StockGraph, levels StockLevels, reported map[StockKey]bool, strict map[int64]bool, t PriceTarget) bool {
+	line := SaleLine{ProductID: t.ID, Qty: decimal.NewFromInt(1)}
+	product := t.ID
+	if t.Kind == LocalOpcion {
+		line = SaleLine{Qty: line.Qty, Options: []SaleOption{{OptionID: t.ID, Qty: line.Qty}}}
+		product = 0
+		if o := g.Options[t.ID]; o.LinkedProductID != nil {
+			product = *o.LinkedProductID
+		}
+	}
+	deltas, _ := g.ExpandSale(line)
+	for _, d := range deltas {
+		if reported[keyOf(d)] {
+			return true
+		}
+	}
+	return strict[product] && SoldOut(g, levels, product)
+}
+
+// AvailabilityFailedAlert arma el correo para nosotros cuando un agotado o reactivado no llega. Quien
+// opera no ve nada: no hay nada que pueda hacer desde la tableta.
+func AvailabilityFailedAlert(at time.Time, environment, platform string, connectionID, companyID int64, attempts int, unknownItem bool) ServerAlert {
+	why := "la plataforma no lo confirma"
+	if unknownItem {
+		why = "la plataforma no conoce el artículo (¿su menú nunca se ha subido desde el POS?)"
+	}
+	return ServerAlert{
+		At: at, Environment: environment, Method: "WORKER", Route: "platform_availability", CompanyID: companyID,
+		Kind:  "platform_item_availability",
+		Title: "Platillo agotado o reactivado que no llegó a la plataforma",
+		Message: SanitizeAlertText(fmt.Sprintf("Plataforma: %s. Tienda %d: %s después de %d intentos. Se sigue intentando.",
+			platform, connectionID, why, attempts)),
+	}
+}

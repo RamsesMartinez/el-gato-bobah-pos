@@ -86,6 +86,7 @@ type Conexion struct {
 	Label           string            `json:"label"`
 	BranchName      string            `json:"branchName"`
 	Activa          bool              `json:"active"`
+	MenuManager     string            `json:"menuManager"`
 	Configurada     bool              `json:"credentialsConfigured"`
 	UltimaLectura   *ResumenDeLectura `json:"lastRead"`
 }
@@ -114,7 +115,7 @@ func (s *MenusDePlataformaService) ListarConexiones(ctx context.Context) ([]Cone
 	for _, f := range filas {
 		c := Conexion{
 			ID: f.ID, PlatformID: f.DeliveryPlatformID, PlatformName: f.PlatformName,
-			ExternalStoreID: f.ExternalStoreID, Label: f.Label, BranchName: f.BranchName, Activa: f.IsActive,
+			ExternalStoreID: f.ExternalStoreID, Label: f.Label, BranchName: f.BranchName, Activa: f.IsActive, MenuManager: f.MenuManager,
 		}
 		if _, err := s.menuReaderFor(ctx, f.PlatformName); err == nil {
 			c.Configurada = true
@@ -281,6 +282,16 @@ func (s *MenusDePlataformaService) BorrarConexion(ctx context.Context, id int64)
 	}
 	if err != nil {
 		return fmt.Errorf("leer la conexión %d: %w", id, err)
+	}
+	if err := menuStillHeld(ctx, s.store.QC(ctx), id, c.MenuManager); err != nil {
+		return err
+	}
+	uploads, err := s.store.QC(ctx).CountMenuUploads(ctx, id)
+	if err != nil {
+		return fmt.Errorf("contar los menús guardados de %d: %w", id, err)
+	}
+	if uploads > 0 {
+		return domain.ErrStoreHasMenuBackups
 	}
 	if c.IsActive && c.PlatformName == domain.UberPlatformName {
 		// Sin acceso a la app no hay con qué desconectarla de Uber: ahí sí se quita.

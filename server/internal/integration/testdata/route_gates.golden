@@ -4,6 +4,7 @@ DELETE /api/v1/admin/platform-menus/connections/{id}/exclusions/{externalId} adm
 DELETE /api/v1/admin/platform-menus/connections/{id}/integration admin
 DELETE /api/v1/admin/platform-menus/connections/{id}/links/{externalId} admin,gerente
 DELETE /api/v1/admin/platform-menus/connections/{id}/local-exclusions admin,gerente
+DELETE /api/v1/admin/platform-menus/connections/{id}/menu-changes/{changeId} admin,gerente
 DELETE /api/v1/admin/products/{id}/groups/{groupId} admin,gerente
 DELETE /api/v1/admin/products/{id}/image admin,gerente
 DELETE /api/v1/business-settings/ticket-logo admin,gerente
@@ -29,8 +30,10 @@ GET /api/v1/admin/platform-menus/connections/{id}/candidates admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/differences admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/integration admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/links/count admin,gerente
+GET /api/v1/admin/platform-menus/connections/{id}/menu-uploads admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/pairing admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/prices admin,gerente
+GET /api/v1/admin/platform-menus/connections/{id}/published-menu admin,gerente
 GET /api/v1/admin/platform-menus/connections/{id}/reads admin,gerente
 GET /api/v1/admin/products/ admin,gerente
 GET /api/v1/admin/products/{id}/alt-names/similar admin,gerente
@@ -129,6 +132,7 @@ GET /api/v1/stock/movements admin,gerente
 GET /api/v1/stock/out-reports/search admin,gerente,cajero,mesero
 GET /api/v1/stock/out-reports/suggestions admin,gerente,cajero,mesero
 GET /api/v1/stock/pending-receipts admin,gerente
+GET /api/v1/stock/platform-items admin,gerente,cajero,mesero
 GET /api/v1/stock/presentation-suggestions admin,gerente
 GET /api/v1/stock/presentations admin,gerente
 GET /api/v1/stock/products/{id}/low-stock admin,gerente
@@ -176,6 +180,9 @@ POST /api/v1/admin/groups/{id}/options/reorder admin,gerente
 POST /api/v1/admin/modifier-options/{id}/composition/confirm admin,gerente
 POST /api/v1/admin/platform-menus/connections admin,gerente
 POST /api/v1/admin/platform-menus/connections/{id}/links/batch admin,gerente
+POST /api/v1/admin/platform-menus/connections/{id}/menu-review admin,gerente
+POST /api/v1/admin/platform-menus/connections/{id}/menu-uploads admin,gerente
+POST /api/v1/admin/platform-menus/connections/{id}/menu-uploads/{uploadId}/check admin,gerente
 POST /api/v1/admin/platform-menus/connections/{id}/read admin,gerente
 POST /api/v1/admin/platform-menus/uber/connect/activate admin
 POST /api/v1/admin/platform-menus/uber/connect/return admin
@@ -290,6 +297,8 @@ PUT /api/v1/admin/modifier-options/{id}/composition admin,gerente
 PUT /api/v1/admin/platform-menus/connections/{id}/exclusions/{externalId} admin,gerente
 PUT /api/v1/admin/platform-menus/connections/{id}/links/{externalId} admin,gerente
 PUT /api/v1/admin/platform-menus/connections/{id}/local-exclusions admin,gerente
+PUT /api/v1/admin/platform-menus/connections/{id}/menu-changes admin,gerente
+PUT /api/v1/admin/platform-menus/connections/{id}/menu-manager admin,gerente
 PUT /api/v1/admin/products/{id}/alt-names admin,gerente
 PUT /api/v1/admin/products/{id}/composition admin,gerente
 PUT /api/v1/admin/products/{id}/expected-waste admin,gerente
@@ -325,6 +334,7 @@ PUT /api/v1/stock/counts/{id}/lines/{ingredientId} admin,gerente
 PUT /api/v1/stock/counts/{id}/product-lines/{productId} admin,gerente
 PUT /api/v1/stock/ingredients/{id}/composition admin,gerente
 PUT /api/v1/stock/ingredients/{id}/place admin,gerente
+PUT /api/v1/stock/platform-items admin,gerente,cajero,mesero
 PUT /api/v1/stock/presentations/{id} admin,gerente
 PUT /api/v1/stock/products/{id}/low-stock admin,gerente
 PUT /api/v1/waste/reasons/{id} admin,gerente

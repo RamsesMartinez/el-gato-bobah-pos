@@ -122,17 +122,11 @@ func groupIDsOf(it object) []string {
 	return out
 }
 
-// Skipped es un cambio que ya no aplica al menú publicado.
-type Skipped struct {
-	ID     string
-	Reason string
-}
-
 // EditMenu aplica los cambios sobre el menú publicado y devuelve el que se va a enviar.
 //
 // La disponibilidad es siempre la de hoy: `current` es el menú publicado en este momento, y en una
 // restauración (base ≠ current) manda sobre lo que dijera el respaldo.
-func EditMenu(base, current []byte, edit domain.MenuEdit, now time.Time) ([]byte, []Skipped, error) {
+func EditMenu(base, current []byte, edit domain.MenuEdit, now time.Time) ([]byte, []domain.MenuSkip, error) {
 	m, err := parseMenu(base)
 	if err != nil {
 		return nil, nil, err
@@ -141,13 +135,13 @@ func EditMenu(base, current []byte, edit domain.MenuEdit, now time.Time) ([]byte
 	if err != nil {
 		return nil, nil, err
 	}
-	var skipped []Skipped
+	var skipped []domain.MenuSkip
 	lang := languageOf(m)
 
 	removed := false
 	for _, id := range edit.Remove {
 		if !dishIDs(m)[id] {
-			skipped = append(skipped, Skipped{id, domain.MenuSkipItemGone})
+			skipped = append(skipped, domain.MenuSkip{ID: id, Reason: domain.MenuSkipItemGone})
 			continue
 		}
 		removeDish(m, id)
@@ -161,7 +155,7 @@ func EditMenu(base, current []byte, edit domain.MenuEdit, now time.Time) ([]byte
 	for id, cents := range edit.Prices {
 		it, ok := items[id]
 		if !ok {
-			skipped = append(skipped, Skipped{id, domain.MenuSkipItemGone})
+			skipped = append(skipped, domain.MenuSkip{ID: id, Reason: domain.MenuSkipItemGone})
 			continue
 		}
 		pi := child(it, "price_info")
@@ -176,7 +170,7 @@ func EditMenu(base, current []byte, edit domain.MenuEdit, now time.Time) ([]byte
 	tax := commonTax(m)
 	for _, a := range edit.Add {
 		if _, ok := byID(objects(m["items"]))[domain.AddedItemID(a.ProductID)]; ok {
-			skipped = append(skipped, Skipped{domain.AddedItemID(a.ProductID), domain.MenuSkipAlreadyPublished})
+			skipped = append(skipped, domain.MenuSkip{ID: domain.AddedItemID(a.ProductID), Reason: domain.MenuSkipAlreadyPublished})
 			continue
 		}
 		addDish(m, a, lang, tax)
