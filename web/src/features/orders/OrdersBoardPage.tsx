@@ -29,6 +29,7 @@ import { useSessionStore } from '../../stores/session';
 import { can } from '../../app/permissions';
 import { round2 } from '../../domain/numeros';
 import { quedaPorDevolver } from '../../domain/devolucion';
+import { Programado } from '../../components/Programado';
 import { diaCortoYHora } from '../../utils/horaDelNegocio';
 import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import { tituloDeEntregadas, vacioDeEntregadas } from './ventanaDeEntregadas';
@@ -548,6 +549,8 @@ function Tarjeta({ o, acciones }: { o: BoardOrder; acciones: Acciones }) {
           </VStack>
         </HStack>
       </Flex>
+
+      <Programado p={o} zona={acciones.zona} ahora={new Date()} />
 
       {/* Con muchos pendientes la lista se recorta y hace scroll propio: una tarjeta de once
           productos medía ~620 px y en una tableta de 600 los botones quedaban fuera, sin salida a

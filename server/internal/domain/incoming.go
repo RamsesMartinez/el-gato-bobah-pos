@@ -62,6 +62,9 @@ type IncomingOrder struct {
 	Sound *string `json:"sound,omitempty"`
 	// Instructions: las del cliente para el pedido completo (spec 114); se omite si no hay.
 	Instructions string `json:"instructions,omitempty"`
+	// ScheduledFrom y ScheduledTo: cuándo espera el cliente un pedido programado; se omiten en uno normal.
+	ScheduledFrom *time.Time `json:"scheduledFrom,omitempty"`
+	ScheduledTo   *time.Time `json:"scheduledTo,omitempty"`
 	// Lines nunca es nil: un slice nil sale como `null` y la pantalla hace `.map()` al pintar.
 	Lines []IncomingLine `json:"lines"`
 }

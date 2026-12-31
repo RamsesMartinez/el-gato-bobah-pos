@@ -176,6 +176,9 @@ type OrderView struct {
 	// mostrador o de plataforma capturado a mano.
 	PlatformName      string `json:"platformName"`
 	PlatformDisplayID string `json:"platformDisplayId"`
+	// ScheduledFrom y ScheduledTo: cuándo espera el cliente un pedido programado; se omiten en uno normal.
+	ScheduledFrom *time.Time `json:"scheduledFrom,omitempty"`
+	ScheduledTo   *time.Time `json:"scheduledTo,omitempty"`
 	// PlatformTracking es lo último que se supo de la entrega de la plataforma (spec 109). Falta —no
 	// viaja como `null` con campos— en un pedido que no vino por la API o del que no se sabe nada.
 	PlatformTracking *BoardTracking `json:"platformTracking,omitempty"`
@@ -794,6 +797,7 @@ func (s *OrdersService) load(ctx context.Context, id int64) (*OrderView, error) 
 	switch plat, err := s.store.QC(ctx).PlatformThatCollectedOrder(ctx, id); {
 	case err == nil:
 		view.PlatformName, view.PlatformDisplayID = plat.PlatformName, plat.DisplayID
+		view.ScheduledFrom, view.ScheduledTo = cuando(plat.ScheduledFrom), cuando(plat.ScheduledTo)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return nil, err
 	}
@@ -909,6 +913,9 @@ type BoardOrder struct {
 	// pedido de mostrador.
 	PlatformName      string `json:"platformName"`
 	PlatformDisplayID string `json:"platformDisplayId"`
+	// ScheduledFrom y ScheduledTo: cuándo espera el cliente un pedido programado; se omiten en uno normal.
+	ScheduledFrom *time.Time `json:"scheduledFrom,omitempty"`
+	ScheduledTo   *time.Time `json:"scheduledTo,omitempty"`
 	// PlatformTracking es lo último que se supo de la entrega de la plataforma (spec 109). Falta —no
 	// viaja como `null` con campos— en un pedido que no vino por la API o del que no se sabe nada.
 	PlatformTracking *BoardTracking `json:"platformTracking,omitempty"`
@@ -989,6 +996,7 @@ func (s *OrdersService) Board(ctx context.Context) ([]BoardOrder, error) {
 			ServiceType: string(r.ServiceType), DeliveryPlatformID: r.DeliveryPlatformID,
 			CustomerName: r.CustomerName,
 			PlatformName: r.PlatformName, PlatformDisplayID: r.PlatformDisplayID,
+			ScheduledFrom: cuando(r.ScheduledFrom), ScheduledTo: cuando(r.ScheduledTo),
 			PlatformTracking: boardTracking(r.DeliveryState, r.CourierName, r.CourierVehicle, r.PickupEta, r.PlatformCancelledAt),
 			PlatformCancel:   r.AcceptedByApi && domain.PlatformCancelsOnline(r.PlatformName),
 			Notes:            derefStr(r.Notes),

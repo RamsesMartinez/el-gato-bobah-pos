@@ -36,7 +36,8 @@ func (s *IncomingOrdersService) Pending(ctx context.Context) ([]domain.IncomingO
 			Source: domain.IncomingSourcePlatform, ID: p.ID, SourceName: p.PlatformName,
 			DisplayID: p.DisplayID, CustomerName: p.CustomerName, ServiceType: p.ServiceType,
 			Total: p.Total, PlacedAt: p.PlacedAt, DecideBefore: p.DecideBefore, Sound: p.Sound,
-			Instructions: p.Instructions, Lines: renglonesEntrantes(p.Lines),
+			Instructions: p.Instructions, ScheduledFrom: p.ScheduledFrom, ScheduledTo: p.ScheduledTo,
+			Lines: renglonesEntrantes(p.Lines),
 		})
 	}
 	domain.SortByUrgency(out)

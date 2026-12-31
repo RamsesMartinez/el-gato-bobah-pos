@@ -1190,6 +1190,10 @@ func (u uberClient) FetchTracking(ctx context.Context, _, orderID string) ([]byt
 	return u.c.FetchOrder(ctx, orderID)
 }
 
+func (u uberClient) FetchSchedule(ctx context.Context, orderID string) ([]byte, error) {
+	return u.c.FetchSchedule(ctx, orderID)
+}
+
 // CancelOrder traduce lo que responde Uber al vocabulario del negocio: 404 es «allá ya no se puede»
 // y todo lo demás «no confirmó», que es lo que la tableta le dice a quien opera.
 func (u uberClient) CancelOrder(ctx context.Context, _, orderID, code, details string) error {
@@ -1209,6 +1213,7 @@ func (u uberClient) CancelOrder(ctx context.Context, _, orderID, code, details s
 var (
 	_ app.StoreStatusManager = uberClient{}
 	_ app.IntegrationManager = uberClient{}
+	_ app.ScheduleReader     = uberClient{}
 )
 
 func (u uberClient) AuthorizeURL(redirectURI, state, challenge string) string {

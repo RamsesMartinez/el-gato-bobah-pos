@@ -117,8 +117,10 @@ select id, event_id, event_type, connection_id, processed_at, outcome, failure_k
 -- name: InsertIncomingOrder :one
 insert into platform_incoming_orders (
   connection_id, external_order_id, display_id, placed_at, decide_before,
-  service_type, customer_name, total, raw_detail, special_instructions
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('special_instructions'))
+  service_type, customer_name, total, raw_detail, special_instructions,
+  scheduled_from, scheduled_to
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('special_instructions'),
+  sqlc.narg('scheduled_from'), sqlc.narg('scheduled_to'))
 on conflict (company_id, connection_id, external_order_id) do nothing
 returning id;
 
@@ -135,7 +137,7 @@ returning id;
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
        -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
-       p.incoming_sound, o.special_instructions
+       p.incoming_sound, o.special_instructions, o.scheduled_from, o.scheduled_to
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -359,7 +361,8 @@ select id, current_cost from products where id = any(sqlc.arg(ids)::bigint[]);
 -- name: PlatformThatCollectedOrder :one
 -- La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
 -- sin fila si se capturó en el POS.
-select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id,
+       i.scheduled_from, i.scheduled_to
   from platform_incoming_orders i
   join platform_connections c on c.id = i.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id

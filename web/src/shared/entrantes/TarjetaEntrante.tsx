@@ -6,6 +6,7 @@ import type { IconType } from 'react-icons';
 import type { PedidoEntrante, RenglonEntrante } from '../../api/pedidosEntrantes';
 import { money } from '../../utils/format';
 import { AvisoDeAlergia } from '../../components/AvisoDeAlergia';
+import { Programado } from '../../components/Programado';
 import { tiempoDe } from './urgencia';
 
 const TAP = '44px';
@@ -57,9 +58,10 @@ const piezas = (ls: RenglonEntrante[]) => ls.reduce((s, l) => s + Number(l.quant
  * nombre en grande, total a la derecha, renglones con borde. `plegada` esconde lo que pidieron
  * detrás de un toque para que, en hora pico, quepan los botones de más de un pedido.
  */
-export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAceptar, onRechazar }: {
+export function TarjetaEntrante({ p, ahora, zona, plegada, aceptando, ocupada, onAceptar, onRechazar }: {
   p: PedidoEntrante;
   ahora: number;
+  zona: string;
   plegada: boolean;
   aceptando: boolean;
   /** Otra decisión está en curso: no se ofrece una segunda a la vez. */
@@ -96,6 +98,8 @@ export function TarjetaEntrante({ p, ahora, plegada, aceptando, ocupada, onAcept
           </Text>
         </VStack>
       </Flex>
+
+      <Programado p={p} zona={zona} ahora={new Date(ahora)} />
 
       {abierta && (p.customerPhone || p.address) && (
         <VStack align="stretch" gap={0.5} mb={2} fontSize="sm">

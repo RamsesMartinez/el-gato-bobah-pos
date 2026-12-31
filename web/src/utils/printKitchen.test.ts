@@ -225,3 +225,10 @@ describe('comanda con alergia e instrucciones', () => {
     expect(limpio.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/ALERGIA|INSTRUCCIONES/);
   });
 });
+
+it('la comanda de un pedido programado dice para qué hora es, y la de uno normal no', () => {
+  const html = buildKitchenHtml({ ...pedido, openedAt: '2026-12-30T10:34:00Z',
+    scheduledFrom: '2026-12-30T11:15:00Z', scheduledTo: '2026-12-30T11:45:00Z' }, undefined, 'America/Mexico_City');
+  expect(html).toMatch(/class="programado">Programado · Entrega 05:15.*a 05:45/);
+  expect(buildKitchenHtml(pedido)).not.toContain('Programado');
+});

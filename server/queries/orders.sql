@@ -155,6 +155,7 @@ select o.id, o.daily_number, o.reference, o.folio_name, o.status, o.service_type
        o.opened_at, o.ready_at, o.notes,
        coalesce(pi.display_id, '')::text as platform_display_id,
        pi.delivery_state, pi.courier_name, pi.courier_vehicle, pi.pickup_eta, pi.platform_cancelled_at,
+       pi.scheduled_from, pi.scheduled_to,
        coalesce(pi.state = 'aceptado', false)::boolean as accepted_by_api,
        coalesce((select dp.name from delivery_platforms dp where dp.id = o.delivery_platform_id), '')::text as platform_name,
        coalesce((select sum(amount) from order_payments p where p.order_id = o.id and p.bounced_at is null), 0)::numeric(10,2) as paid,
@@ -167,7 +168,8 @@ from orders o
 -- `limit 1` sin orden). Sin filtrar el estado: un entrante `cancelado` con pedido sigue dando su
 -- número. El seguimiento solo existe en los `aceptado`. `limit 1`: no multiplica filas.
 left join lateral (select i.display_id, i.delivery_state, i.courier_name, i.courier_vehicle, i.pickup_eta,
-                          i.platform_cancelled_at, i.state
+                          i.platform_cancelled_at, i.state,
+                          i.scheduled_from, i.scheduled_to
                      from platform_incoming_orders i
                     where i.order_id = o.id
                     order by i.id desc limit 1) pi on true

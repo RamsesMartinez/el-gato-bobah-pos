@@ -40,6 +40,9 @@ export interface PedidoEntrante {
   sound?: string;
   /** Instrucciones del cliente para el pedido completo. */
   instructions?: string;
+  /** Cuándo espera el cliente un pedido programado; faltan en uno normal. */
+  scheduledFrom?: string;
+  scheduledTo?: string;
   /** Opcional a propósito: un `null` por un camino nuevo tumba la pantalla con la API en 200. */
   lines?: RenglonEntrante[];
 }

@@ -1,4 +1,4 @@
-import { fechaYHora, soloHora, soloFecha, zonaSegura, zonaEsUsable, diaCorto, diaCortoYHora } from './horaDelNegocio';
+import { fechaYHora, soloHora, soloFecha, zonaSegura, zonaEsUsable, diaCorto, diaCortoYHora, textoProgramado } from './horaDelNegocio';
 
 // LA HORA QUE SE MUESTRA ES LA DEL NEGOCIO, NO LA DE LA TABLETA.
 //
@@ -71,4 +71,14 @@ test('una fecha de negocio se lee como día corto y no corre de día', () => {
   // formatearla en México la corría al 7.
   expect(diaCorto('2026-10-08')).toBe('8 oct');
   expect(diaCorto('')).toBe('');
+});
+
+test('un pedido programado dice su horario, y el día solo si no es hoy', () => {
+  const p = { scheduledFrom: '2026-12-31T05:15:00Z', scheduledTo: '2026-12-31T05:45:00Z' };
+  const mx = 'America/Mexico_City';
+  // 11:15 p.m. del 30 en México, aunque en UTC ya sea 31.
+  expect(textoProgramado(p, mx, '2026-12-30T16:00:00Z')).toMatch(/^Programado · Entrega 11:15.*a 11:45/);
+  expect(textoProgramado(p, mx, '2026-12-29T16:00:00Z')).toMatch(/Entrega 30 dic.*11:15/);
+  expect(textoProgramado({ ...p, scheduledTo: p.scheduledFrom }, mx, '2026-12-30T16:00:00Z')).not.toContain(' a 11');
+  expect(textoProgramado({}, mx, '2026-12-30T16:00:00Z')).toBe('');
 });

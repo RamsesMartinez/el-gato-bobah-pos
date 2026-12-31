@@ -504,8 +504,10 @@ const insertIncomingOrder = `-- name: InsertIncomingOrder :one
 
 insert into platform_incoming_orders (
   connection_id, external_order_id, display_id, placed_at, decide_before,
-  service_type, customer_name, total, raw_detail, special_instructions
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+  service_type, customer_name, total, raw_detail, special_instructions,
+  scheduled_from, scheduled_to
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+  $11, $12)
 on conflict (company_id, connection_id, external_order_id) do nothing
 returning id
 `
@@ -521,6 +523,8 @@ type InsertIncomingOrderParams struct {
 	Total               *decimal.Decimal   `json:"total"`
 	RawDetail           *string            `json:"raw_detail"`
 	SpecialInstructions *string            `json:"special_instructions"`
+	ScheduledFrom       pgtype.Timestamptz `json:"scheduled_from"`
+	ScheduledTo         pgtype.Timestamptz `json:"scheduled_to"`
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -538,6 +542,8 @@ func (q *Queries) InsertIncomingOrder(ctx context.Context, arg InsertIncomingOrd
 		arg.Total,
 		arg.RawDetail,
 		arg.SpecialInstructions,
+		arg.ScheduledFrom,
+		arg.ScheduledTo,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -814,7 +820,7 @@ const listPendingIncomingOrders = `-- name: ListPendingIncomingOrders :many
 select o.id, o.connection_id, p.name as platform_name, o.external_order_id, o.display_id,
        o.placed_at, o.decide_before, o.service_type, o.customer_name, o.total,
        -- El sonido propio de su plataforma (spec 112); nulo = el base de la empresa.
-       p.incoming_sound, o.special_instructions
+       p.incoming_sound, o.special_instructions, o.scheduled_from, o.scheduled_to
   from platform_incoming_orders o
   join platform_connections c on c.id = o.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -840,6 +846,8 @@ type ListPendingIncomingOrdersRow struct {
 	Total               *decimal.Decimal   `json:"total"`
 	IncomingSound       *string            `json:"incoming_sound"`
 	SpecialInstructions *string            `json:"special_instructions"`
+	ScheduledFrom       pgtype.Timestamptz `json:"scheduled_from"`
+	ScheduledTo         pgtype.Timestamptz `json:"scheduled_to"`
 }
 
 // Lo que pinta el aviso de la tableta. Ordenado por urgencia: el más cerca de expirar primero, que
@@ -866,6 +874,8 @@ func (q *Queries) ListPendingIncomingOrders(ctx context.Context, now time.Time) 
 			&i.Total,
 			&i.IncomingSound,
 			&i.SpecialInstructions,
+			&i.ScheduledFrom,
+			&i.ScheduledTo,
 		); err != nil {
 			return nil, err
 		}
@@ -1087,7 +1097,8 @@ func (q *Queries) OrderNoticeCandidates(ctx context.Context, arg OrderNoticeCand
 }
 
 const platformThatCollectedOrder = `-- name: PlatformThatCollectedOrder :one
-select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id
+select p.name::text as platform_name, coalesce(i.display_id, '')::text as display_id,
+       i.scheduled_from, i.scheduled_to
   from platform_incoming_orders i
   join platform_connections c on c.id = i.connection_id
   join delivery_platforms p on p.id = c.delivery_platform_id
@@ -1097,8 +1108,10 @@ select p.name::text as platform_name, coalesce(i.display_id, '')::text as displa
 `
 
 type PlatformThatCollectedOrderRow struct {
-	PlatformName string `json:"platform_name"`
-	DisplayID    string `json:"display_id"`
+	PlatformName  string             `json:"platform_name"`
+	DisplayID     string             `json:"display_id"`
+	ScheduledFrom pgtype.Timestamptz `json:"scheduled_from"`
+	ScheduledTo   pgtype.Timestamptz `json:"scheduled_to"`
 }
 
 // La plataforma que cobró el pedido y el número que el cliente ve en su app, si entró por la API;
@@ -1106,7 +1119,12 @@ type PlatformThatCollectedOrderRow struct {
 func (q *Queries) PlatformThatCollectedOrder(ctx context.Context, orderID int64) (PlatformThatCollectedOrderRow, error) {
 	row := q.db.QueryRow(ctx, platformThatCollectedOrder, orderID)
 	var i PlatformThatCollectedOrderRow
-	err := row.Scan(&i.PlatformName, &i.DisplayID)
+	err := row.Scan(
+		&i.PlatformName,
+		&i.DisplayID,
+		&i.ScheduledFrom,
+		&i.ScheduledTo,
+	)
 	return i, err
 }
 

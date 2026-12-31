@@ -152,6 +152,9 @@ export interface OrderView {
   // compilador obligue a la guarda en lo que se arma en el POS sin pasar por el servidor.
   platformName?: string;
   platformDisplayId?: string;
+  // Cuándo espera el cliente un pedido programado; faltan en uno normal.
+  scheduledFrom?: string;
+  scheduledTo?: string;
   customerName: string | null;
   subtotal: string;
   // Lo que se descontó, siempre presente aunque sea "0.00". El servidor lo manda en toda respuesta
@@ -339,6 +342,9 @@ export interface BoardOrder {
   // mostrador. Opcionales: el front se despliega antes que el backend.
   platformName?: string;
   platformDisplayId?: string;
+  // Cuándo espera el cliente un pedido programado; faltan en uno normal.
+  scheduledFrom?: string;
+  scheduledTo?: string;
   // Lo último que se supo de la entrega de la plataforma (spec 109). Falta en un pedido que no vino
   // por la API o del que no se sabe nada; opcional para que el compilador obligue a la guarda.
   platformTracking?: PlatformTracking;

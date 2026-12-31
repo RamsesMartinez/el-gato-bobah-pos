@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -776,6 +776,14 @@ describe('pedidos de plataforma: la marca, el número del cliente y el seguimien
     expect(c.textContent?.match(/35A34/g)).toHaveLength(1);
     expect(within(c).getByText(/Uber Eats · Mostrador · Ana/)).toBeInTheDocument();
     expect(c.getAttribute('data-platform')).toBe('Uber Eats');
+  });
+
+  test('en curso: un pedido programado dice para cuándo es, y uno normal no', async () => {
+    pintar(pedido({ ...deUber, scheduledFrom: '2026-12-30T11:15:00Z', scheduledTo: '2026-12-30T11:45:00Z' }));
+    expect(await tarjeta('35A34')).toHaveTextContent(/Programado · Entrega.*05:15.*a 05:45/);
+    cleanup();
+    pintar(pedido(deUber));
+    expect(await tarjeta('35A34')).not.toHaveTextContent('Programado');
   });
 
   test('la franja de la plataforma no la pisa el naranja de «debe»', async () => {

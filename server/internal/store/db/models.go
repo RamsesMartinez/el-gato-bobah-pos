@@ -1901,6 +1901,8 @@ type PlatformIncomingOrder struct {
 	TrackedAt           pgtype.Timestamptz     `json:"tracked_at"`
 	TrackingEndedAt     pgtype.Timestamptz     `json:"tracking_ended_at"`
 	SpecialInstructions *string                `json:"special_instructions"`
+	ScheduledFrom       pgtype.Timestamptz     `json:"scheduled_from"`
+	ScheduledTo         pgtype.Timestamptz     `json:"scheduled_to"`
 }
 
 type PlatformIncomingOrderLine struct {

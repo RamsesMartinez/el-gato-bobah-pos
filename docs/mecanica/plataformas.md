@@ -463,6 +463,13 @@ Lo que exige Uber para verificar la integración («Quality & Performance Standa
   nuevo) y cambia la liga del detalle a `/v1/delivery/order/{id}`, cuya forma el POS no interpreta:
   el cliente la lee como `/v2/eats/order/{id}` en el mismo host (mismo id; `ponytail:` en
   `v2OrderLink`). `delivery.state_changed` no cambia.
+- **La hora de un pedido programado** (migración 0149). Uber lo manda con `orders.notification`, igual
+  que uno normal (medido el 2026-12-30), y la forma v2 no trae la hora: solo está en
+  `GET /v1/delivery/order/{id}` → `scheduled_order_target_delivery_time_range`, y Uber deja de mandarla
+  cuando el pedido se completa. Por eso cada pedido hace una segunda lectura (`FetchSchedule`, 4 s
+  como máximo) y se guarda en `platform_incoming_orders.scheduled_from/_to`. Si la lectura falla, el pedido
+  entra sin hora y queda `platform_order_schedule_unread` en el log. Es la hora de ENTREGA al
+  cliente, no la de empezar a preparar.
 - **Qué se enciende en Uber, y lo hace una persona en la tienda de prueba**: `webhooks_version`
   1.0.0 (`PATCH /pos_data`) y pedirle a Uber que encienda las alergias. Después: un pedido con
   alergia y una cancelación desde el POS.
