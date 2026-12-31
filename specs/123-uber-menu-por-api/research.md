@@ -36,7 +36,9 @@ menú). **[D]** documentado, **[M]** medido en la tienda de prueba, **[S]** supo
 4. Disparar la lectura normal del menú, que ya copia precios por tienda y avisa a las tabletas.
 
 Una `unconfirmed`, o una `in_progress` con más de 5 minutos, se resuelve al revisar o subir otra vez:
-se lee el menú y se compara con el enviado, sin contar `suspension_info` (como la huella). Igual = `uploaded`; distinto = `rejected`.
+se lee el menú y se compara con el enviado, sin contar `suspension_info` (como la huella) y
+con la función de diferencias de la revisión, no por igualdad del JSON: Uber puede devolver nulos u orden
+distintos. Igual = `uploaded`; distinto = `rejected`.
 
 ## R4. Identificadores de lo agregado
 
@@ -44,7 +46,8 @@ se lee el menú y se compara con el enviado, sin contar `suspension_info` (como 
 `egb-c-<categoría>`. El grupo va por asignación y no por grupo porque el mínimo y el máximo se pueden
 cambiar por producto. Uber pide ids únicos y sin `/` ni `;` [D]. Si la categoría ya existe con el mismo
 nombre (sin acentos ni mayúsculas), se usa esa. El idioma de los textos es la llave que ya usa el menú.
-`tax_info` es el de los demás artículos si todos traen el mismo; si no, vacío.
+Un producto cuyo id ya está publicado no se puede agregar otra
+vez. `tax_info` es el de los demás artículos si todos traen el mismo; si no, vacío.
 
 ## R5. Quitar
 
@@ -66,6 +69,9 @@ estaba huérfano antes se queda: no es parte del cambio.
   sucursal de la tienda, más lo que el mostrador ya da por agotado (`domain.SoldOut`). El aviso que
   abre solo el sistema no cuenta: depende de existencias que pueden estar mal cargadas.
 - **Insumo**: agota productos y extras cuya receta base lo consume, con el mismo grafo de la venta.
+- **Sucursal**: la existencia se lee del almacén de venta de la sucursal **de la tienda**
+  (`sales_warehouse_of`), no de la sesión: con dos sucursales, `current_sales_warehouse_id()` truena. El
+  grafo de recetas solo se carga si la empresa tiene tiendas a cargo del POS.
 - **Lo agotado directamente en Uber**: antes de agotar se lee el menú; si el artículo ya estaba
   suspendido y no fue el POS, se anota y no se toca ni al agotar ni al reactivar.
 

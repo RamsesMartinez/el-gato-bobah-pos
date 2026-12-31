@@ -53,7 +53,7 @@ conoce y sus inserts toman el valor por omisión.
 
 | Columna | Tipo | Nota |
 |---|---|---|
-| connection_id, external_id | PK | FK compuesta de la tienda, **no action**; `external_id` de 1 a 200 |
+| connection_id, external_id | PK | FK compuesta de la tienda, cascade (borrar la tienda ya se niega con `sent_out`); `external_id` de 1 a 200 |
 | name | text | para el panel de «Se acabó» sin leer el menú |
 | manual_out | boolean | alguien lo agotó a mano |
 | manual_by, manual_at | | `manual_out = (manual_by is not null)`; autor con FK compuesta |
@@ -63,6 +63,10 @@ conoce y sus inserts toman el valor por omisión.
 
 El barrido atiende también las filas `sent_out` de tiendas que ya no maneja el POS, hasta reactivarlas.
 Una tienda a cargo del POS o con `sent_out` no se desconecta ni se borra: primero se regresa a Uber Eats.
+
+Al regresar la tienda a Uber Eats, `manual_out` queda en falso y se borran las filas con `sent_out` falso: si
+no, volver al POS meses después agotaría un platillo viejo. Reconectar una tienda la deja a cargo de Uber
+Eats.
 
 Se borra la fila cuando no hay causa y `sent_out` es falso. **No** referencia el menú leído, por la
 misma razón que las parejas: podar lecturas no debe olvidar qué agotó el POS.
@@ -74,5 +78,5 @@ Se niega si hay subidas, tiendas a cargo del POS o filas `sent_out` (perdería l
 
 ## Respaldo anónimo
 
-`previous_menu`, `sent_menu`, `name`, `external_id`, `action`, `status`, `menu_manager`: catálogo
+`previous_menu`, `sent_menu`, `changes`, `name`, `external_id`, `action`, `status`, `menu_manager`: catálogo
 público, sin datos personales; van a `noPersonalData` con su porqué.

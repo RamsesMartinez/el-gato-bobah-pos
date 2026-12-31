@@ -63,7 +63,24 @@ Tres pantallas cambian. Elegidas por el dueño el 2026-12-31.
 3. **Se acabó**: los platillos sin existencia salen mezclados al buscar, con el rótulo «Uber Eats» y el
    mismo doble toque; lo agotado queda en el panel derecho, arriba de «Reportado hoy», con «Reactivar».
 
-Regresar la tienda a Uber Eats pide confirmación (FR-004) con la hoja de confirmación que ya usa el POS.
+**Estados que las maquetas no dibujan** (de la revisión de pantalla; se construyen así):
+
+- La revisión y «Subidas» esconden la plataforma, la tienda y el responsable: el título nombra la tienda
+  y nada en pantalla abandona una subida en curso.
+- Leyendo y «No se pudo leer el menú» con «Reintentar»; sin cambios, «Subir» deshabilitado.
+- Sin confirmar: «No sabemos si llegó a Uber Eats» con «Comprobar», en el resultado y en «Subidas», sin
+  perder «Restaurar». Con una así o en curso no se ofrece subir.
+- «Ya no aplican (n)» arriba de la revisión, con los cambios que no se van a mandar.
+- Menú vacío: la lista dice que no hay platillos y ofrece «Agregar producto». Si la subida no deja
+  ninguno, «Subir» se deshabilita y lo dice en un renglón.
+- Extras: precio editable (admite $0), sin quitar. El precio usa las reglas de dos decimales que ya hay.
+- Quitar va a 24 px del precio; en un platillo que se quita, el mismo lugar dice «Deshacer».
+- Nombres largos en dos renglones. El precio del mostrador se ve en la hoja de precio.
+- Dos tiendas: se escoge en el mismo renglón de fichas que ya usa la pantalla.
+- Regresar a Uber Eats: `ConfirmSheet` que nombra la tienda, cuántos cambios se descartan y cuántos
+  platillos se reactivan.
+- «Se acabó»: el aviso dice «Se está agotando en Uber Eats»: aún no lo confirma Uber. El panel lista solo
+  lo agotado a mano, que es lo único que ahí se reactiva; lo que sigue a la existencia no aparece.
 
 | Pantalla | Maquetas | Elegida | Por qué |
 |----------|----------|---------|---------|
