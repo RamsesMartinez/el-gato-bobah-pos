@@ -1,0 +1,88 @@
+# Implementation Plan: Menú de Uber Eats desde el POS
+
+**Branch**: `123-uber-menu-por-api` | **Date**: 2026-12-31 | **Spec**: [spec.md](spec.md)
+
+## Summary
+
+Cada tienda de Uber Eats dice quién maneja su menú. Con el POS a cargo se preparan cambios guardados en
+la base, se revisan contra el menú publicado en ese momento y se suben **editando el menú vigente**, no
+armando uno desde cero: así se conserva todo lo que el POS no conoce. Antes de enviar, el menú vigente
+queda guardado. El agotado lo calcula un barrido de fondo a partir del «Se acabó» que ya existe y manda
+solo el artículo que cambió.
+
+## Technical Context
+
+**Language/Version**: Go 1.27.5 · TypeScript, React 19
+
+**Primary Dependencies**: las del repo (chi, pgx, sqlc, goose; Chakra v3, TanStack Query). Ninguna nueva.
+
+**Storage**: PostgreSQL; migración 0150 (una columna y tres tablas, aditiva)
+
+**Testing**: unitarios en `domain` y `uber`; integración contra Postgres con el rol `gatobobah_app`;
+Vitest; Playwright a 1280×854 contra la API local con Uber simulado; al final, la tienda de prueba
+
+**Target Platform**: API en la VM; POS en el equipo de mostrador (1280×854 mínimo)
+
+**Project Type**: web (server + web)
+
+**Performance Goals**: agotado en Uber en menos de 30 s (barrido cada 10 s); revisión en menos de 5 s
+
+**Constraints**: el PUT reemplaza el menú completo y no se deshace; solo la tienda de prueba
+
+**Scale/Scope**: menús de ~250 artículos y ~210 KB; pocas tiendas por empresa
+
+## Constitution Check
+
+| Principio | Cómo se cumple |
+|---|---|
+| I. Capas | Handlers en `httpapi/handlers_platform_menu.go`; orquestación en `app/platform_menu.go` y `app/platform_availability.go`; reglas puras en `domain/platform_menu.go`; la forma JSON de Uber solo en `uber/menu_edit.go` y `uber/menu_write.go` (puras las primeras, HTTP las segundas); SQL por sqlc |
+| II. Errores | Centinelas en `domain`, mapeo en `httpapi.Error`; el texto de Uber nunca se devuelve ni se registra, solo su clase |
+| III. Dinero | `decimal` con dos decimales y `domain.ValidMoney`; a Uber van centavos enteros; el servidor calcula la revisión |
+| IV. Pruebas | Primero la prueba. `inTheThreeCases` para cada consulta; 0150 con su prueba y su limpieza de Down; aditiva, la API anterior sigue funcionando |
+| V. Seguridad | Permiso `platforms.configure` en todo lo del menú; el candado «el POS a cargo» se revisa en el servicio antes de llamar a Uber; lista blanca con formas exactas y método; límites a cuerpo y cantidad de cambios |
+| VI. YAGNI | Solo Uber; sin programación, sin nombres por plataforma, sin permiso nuevo |
+| VII. Idioma | Identificadores en inglés; textos en español |
+| VIII. Puertas | «Una lista de productos por plataforma»: los cambios y agotados cuelgan de (tienda, artículo publicado), no del producto, así que uno a varios sigue abierto. «Precio por canal»: sigue por (producto, tienda). El menú anterior y el enviado se guardan desde la primera subida: es el hecho irrecuperable |
+| Restricciones | Regla «cada tienda dice quién maneja su menú» (1.34.0). Quien opera no decide dos veces |
+
+Sin violaciones. Se revisó otra vez después del diseño: sin cambios.
+
+## Pantallas y maquetas
+
+Tres pantallas cambian; ninguna ruta nueva.
+
+1. **Menú y precios** de una tienda a cargo del POS: lista de lo publicado con su precio editable, lo
+   que está por subir, y las acciones agregar, quitar y subir. Con Uber Eats a cargo queda como hoy.
+2. **Revisión y subida**: qué cambia y la confirmación; la misma para restaurar.
+3. **Se acabó**: los platillos publicados que no llevan existencia aparecen al buscar, y lo agotado así
+   se reactiva desde el panel derecho.
+
+| Pantalla | Maquetas | Elegida | Por qué |
+|----------|----------|---------|---------|
+| Menú y precios (POS a cargo) | pendiente | pendiente | |
+| Revisión y subida | pendiente | pendiente | |
+| Se acabó con platillos | pendiente | pendiente | |
+
+## Project Structure
+
+```text
+server/
+├── migrations/0150_platform_menu_publishing.sql
+├── queries/platform_menu.sql
+├── cmd/api/main.go                       # barrido y Uber simulado con menú en memoria
+└── internal/
+    ├── domain/platform_menu.go           # cambios, validación, reglas de agotado, reintentos
+    ├── uber/solo_lectura.go              # dos rutas exactas más
+    ├── uber/menu_edit.go                 # editar, comparar y huella del menú (puro)
+    ├── uber/menu_write.go                # leer crudo, subir, suspender (HTTP)
+    ├── app/platform_menu.go              # responsable, cambios, revisar, subir, restaurar
+    ├── app/platform_availability.go      # barrido de agotados
+    ├── httpapi/handlers_platform_menu.go
+    └── integration/{migration_0150,platform_menu,platform_availability}_test.go
+web/src/
+├── api/platformMenu.ts
+├── features/plataformas/{MenuYPreciosPage,PublishedMenu,MenuReviewSheet,MenuManagerControl}.tsx
+└── features/se-acabo/SeAcaboPage.tsx
+```
+
+**Structure Decision**: se sigue la estructura del repo; ningún paquete nuevo.
