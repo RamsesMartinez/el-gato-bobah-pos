@@ -41,6 +41,11 @@ func (c *Client) TraerDetalleDePedido(ctx context.Context, liga string) ([]byte,
 	if err != nil {
 		return nil, err
 	}
+	return c.getOrder(ctx, destino)
+}
+
+// getOrder lee un pedido de una dirección ya verificada y devuelve su cuerpo crudo.
+func (c *Client) getOrder(ctx context.Context, destino string) ([]byte, error) {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return nil, err
@@ -309,4 +314,20 @@ func (c *Client) ligaDeLaPlataforma(liga string) (string, error) {
 		return "", fmt.Errorf("%w: la liga del pedido apunta a %s y no a %s", ErrRespuesta, u.Host, base.Host)
 	}
 	return v2OrderLink(u), nil
+}
+
+// scheduleTimeout es corto porque la lectura corre antes de contestarle el aviso a Uber: si no
+// responde a tiempo, el pedido entra sin su hora.
+const scheduleTimeout = 4 * time.Second
+
+// FetchSchedule lee el pedido en su forma v1, la única que trae la hora de un pedido programado: la v2
+// que interpreta el dominio no la lleva, y el aviso es el mismo que el de un pedido normal (medido
+// con un pedido real del sandbox el 2026-12-30).
+func (c *Client) FetchSchedule(ctx context.Context, orderID string) ([]byte, error) {
+	if !validOrderID(orderID) {
+		return nil, fmt.Errorf("%w: sin id de pedido", ErrRespuesta)
+	}
+	ctx, cancel := context.WithTimeout(ctx, scheduleTimeout)
+	defer cancel()
+	return c.getOrder(ctx, fmt.Sprintf("%s/v1/delivery/order/%s", c.apiBase, url.PathEscape(orderID)))
 }

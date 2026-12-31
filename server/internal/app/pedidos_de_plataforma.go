@@ -49,6 +49,12 @@ type DecisorDePedidos interface {
 	CancelOrder(ctx context.Context, store, orderID, code, details string) error
 }
 
+// ScheduleReader lo cumple la plataforma que manda la hora de un pedido programado aparte de su
+// detalle. Hoy solo Uber; DiDi no lo cumple y sus pedidos entran como siempre.
+type ScheduleReader interface {
+	FetchSchedule(ctx context.Context, orderID string) ([]byte, error)
+}
+
 // AvisoEntrante es lo que la puerta pública entrega al servicio: los bytes crudos y sus cabeceras.
 // El servicio decide si son auténticos; el handler no interpreta nada antes.
 type AvisoEntrante struct {
@@ -666,6 +672,10 @@ func (s *PedidosDePlataformaService) registrarPedido(ctx context.Context, plataf
 		if rechazar, err = s.autoRejectUnrelayable(ctx, plataforma, decisor, conexion, pedido.ID); err != nil {
 			return false, domain.FalloSinCredenciales, err
 		}
+	} else if err := readSchedule(ctx, decisor, &pedido); err != nil {
+		// El pedido entra igual: perder uno ya cobrado es peor que no saber su hora.
+		slog.WarnContext(ctx, "platform_order_schedule_unread", "platform", plataforma,
+			"external_order_id", pedido.ID, "failure", decisor.ClaseDeFallo(err))
 	}
 	_, nuevo, err = s.saveIncomingOrder(ctx, conexion, pedido, crudo, s.plazo, rechazar)
 	if errors.Is(err, domain.ErrPlatformDidNotConfirm) {
@@ -676,6 +686,20 @@ func (s *PedidosDePlataformaService) registrarPedido(ctx context.Context, plataf
 	}
 	// Rechazado solo: no hay nada que la tableta tenga que pintar ni sonar.
 	return nuevo && !pedido.NoTransmisible, "", nil
+}
+
+// readSchedule le pone al pedido la hora para la que el cliente lo programó, si la plataforma la da.
+func readSchedule(ctx context.Context, decisor DecisorDePedidos, order *domain.PedidoDePlataforma) error {
+	reader, ok := decisor.(ScheduleReader)
+	if !ok {
+		return nil
+	}
+	raw, err := reader.FetchSchedule(ctx, order.ID)
+	if err != nil {
+		return err
+	}
+	order.ScheduledFrom, order.ScheduledTo, err = domain.ReadDeliverySchedule(raw)
+	return err
 }
 
 // autoRejectUnrelayable arma el rechazo de un pedido cuyas alergias o instrucciones el POS no puede
@@ -750,6 +774,7 @@ func (s *PedidosDePlataformaService) saveIncomingOrder(ctx context.Context, conn
 			ServiceType:  db.ServiceType(order.TipoDeServicio),
 			CustomerName: opt(order.Cliente), Total: optDec(order.Total),
 			RawDetail: ptr(string(raw)), SpecialInstructions: opt(order.Instrucciones),
+			ScheduledFrom: optTime(order.ScheduledFrom), ScheduledTo: optTime(order.ScheduledTo),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Ya estaba: otro aviso del mismo pedido ganó la carrera. No es un fallo.
@@ -850,6 +875,9 @@ type PedidoPendiente struct {
 	Lines        []RenglonPendiente `json:"lines"`
 	// Instructions: las del cliente para el pedido completo (spec 114).
 	Instructions string `json:"instructions,omitempty"`
+	// ScheduledFrom y ScheduledTo: cuándo espera el cliente un pedido programado; se omiten en uno normal.
+	ScheduledFrom *time.Time `json:"scheduledFrom,omitempty"`
+	ScheduledTo   *time.Time `json:"scheduledTo,omitempty"`
 	// Sound: el sonido propio de su plataforma (spec 112); nil = el base de la empresa.
 	Sound *string `json:"sound,omitempty"`
 }
@@ -890,6 +918,7 @@ func (s *PedidosDePlataformaService) Pendientes(ctx context.Context) ([]PedidoPe
 			PlacedAt: cuando(f.PlacedAt), DecideBefore: cuando(f.DecideBefore),
 			ServiceType: string(f.ServiceType), CustomerName: textoDe(f.CustomerName),
 			Total: valor(f.Total), Sound: f.IncomingSound, Instructions: textoDe(f.SpecialInstructions),
+			ScheduledFrom: cuando(f.ScheduledFrom), ScheduledTo: cuando(f.ScheduledTo),
 			Lines: []RenglonPendiente{},
 		})
 	}

@@ -72,6 +72,16 @@ export function diaCortoYHora(iso: string | Date | null | undefined, zona: strin
   }).replace('.,', ',');
 }
 
+// textoProgramado: «Programado · Entrega 05:15 a.m. a 05:45 a.m.», o '' si el pedido no es programado.
+// Con el día solo si no es el de `ref`: hoy sobra, y mañana sin día se prepararía hoy.
+export function textoProgramado(p: { scheduledFrom?: string; scheduledTo?: string }, zona: string, ref: string | Date): string {
+  const desde = soloHora(p.scheduledFrom, zona);
+  if (!desde) return '';
+  const otroDia = diaDelNegocio(p.scheduledFrom, zona) !== diaDelNegocio(ref, zona);
+  const hasta = soloHora(p.scheduledTo, zona);
+  return `Programado · Entrega ${otroDia ? diaCortoYHora(p.scheduledFrom, zona) : desde}${hasta && hasta !== desde ? ` a ${hasta}` : ''}`;
+}
+
 // diaCorto: una FECHA DE NEGOCIO ("2026-10-08", sin hora) como "8 oct". Sin hora no hay zona que
 // aplicar: se formatea en UTC a propósito, porque leerla como medianoche UTC y pintarla en México
 // la corría al día anterior.

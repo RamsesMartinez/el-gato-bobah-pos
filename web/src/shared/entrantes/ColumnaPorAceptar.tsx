@@ -7,6 +7,7 @@ import { posApi } from '../../api/pos';
 import {
   aceptarEntrante, rechazarEntrante, MOTIVOS_DE_RECHAZO, type MotivoDeRechazo, type PedidoEntrante,
 } from '../../api/pedidosEntrantes';
+import { useHoraDelNegocio } from '../../hooks/useHoraDelNegocio';
 import type { OrderView } from '../../types/pos';
 import { KitchenTicket } from '../tickets/AutoPrintTicket';
 import { useColumnaPorAceptar } from './estado';
@@ -25,6 +26,7 @@ import { CLAVE_ENTRANTES, useEntrantes } from './useEntrantes';
 export function ColumnaPorAceptar({ oculta = false }: { oculta?: boolean }) {
   const { pedidos } = useEntrantes();
   const qc = useQueryClient();
+  const { zona } = useHoraDelNegocio();
   const [decidiendo, setDecidiendo] = useState<number | null>(null);
   const [aceptandoId, setAceptandoId] = useState<number | null>(null);
   const [rechazando, setRechazando] = useState<PedidoEntrante | null>(null);
@@ -118,7 +120,7 @@ export function ColumnaPorAceptar({ oculta = false }: { oculta?: boolean }) {
               moviera uno u otro según dónde tocara. */}
           <VStack align="stretch" gap={2}>
             {pedidos.map((p, i) => (
-              <TarjetaEntrante key={`${p.source}-${p.id}`} p={p} ahora={ahora} plegada={i > 0}
+              <TarjetaEntrante key={`${p.source}-${p.id}`} p={p} ahora={ahora} zona={zona} plegada={i > 0}
                 aceptando={aceptandoId === p.id} ocupada={decidiendo !== null}
                 onAceptar={() => void aceptar(p)} onRechazar={() => setRechazando(p)} />
             ))}

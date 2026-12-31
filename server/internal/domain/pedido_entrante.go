@@ -30,6 +30,9 @@ type PedidoDePlataforma struct {
 	// cocina. Uber exige rechazarlo (Quality & Performance Standards); se rechaza solo, con
 	// SPECIAL_INSTRUCTIONS, y nunca suena en la tableta.
 	NoTransmisible bool
+	// ScheduledFrom y ScheduledTo: el rango en que el cliente espera un pedido programado; cero en uno
+	// normal. No vienen en este detalle: los llena ReadDeliverySchedule.
+	ScheduledFrom, ScheduledTo time.Time
 }
 
 // RenglonDePlataforma es un platillo pedido, con sus opciones colgando. Una opción es un renglón

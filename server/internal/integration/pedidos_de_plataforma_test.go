@@ -41,7 +41,10 @@ type decisorFalso struct {
 	// seguimiento es el detalle que devuelve la consulta del repartidor; consultas, cuántas hubo.
 	seguimiento      []byte
 	seguimientoFalla error
-	consultas        atomic.Int32
+	// horario es el pedido en la forma v1, de donde sale la hora programada.
+	horario      []byte
+	horarioFalla error
+	consultas    atomic.Int32
 	// mientrasListo corre dentro del aviso de «listo»: simula una llamada lenta.
 	mientrasListo func()
 	// cancelaciones cuenta las cancelaciones hacia la plataforma (spec 114); cancelFalla es lo que
@@ -50,6 +53,17 @@ type decisorFalso struct {
 	cancelaciones     atomic.Int32
 	cancelFalla       error
 	ultimaCancelacion [2]string
+}
+
+// FetchSchedule responde lo que la prueba diga; sin nada, un pedido normal.
+func (d *decisorFalso) FetchSchedule(ctx context.Context, pedidoID string) ([]byte, error) {
+	if d.horarioFalla != nil {
+		return nil, d.horarioFalla
+	}
+	if d.horario == nil {
+		return []byte(`{"order":{"id":"x"}}`), nil
+	}
+	return d.horario, nil
 }
 
 func (d *decisorFalso) CancelOrder(ctx context.Context, tienda, pedidoID, code, details string) error {

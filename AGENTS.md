@@ -421,8 +421,8 @@ mecánica:
     integración). Ojo: `uuid.Nil` es **función** (`uuid.Nil()`) y no existe `NewString()`.
   - `strings.CutLast` es lo que usa `rateKeyIP` para tomar el último XFF.
   - `new(expr)` ya acepta un valor: `new(x)` en vez de `v := x; &v`.
-- **`overrides` en `web/package.json`: hoy hay DOS, y los dos cruzan un major que el padre no
-  acepta** (2026-10-31). Los arreglos de `minimatch` (GHSA-g3hv-75wg-m249) y de `glob`
+- **`overrides` en `web/package.json`: hoy hay CUATRO, y todos cruzan un major que el padre no
+  acepta** (2026-10-31; los dos últimos, 2026-12-31). Los arreglos de `minimatch` (GHSA-g3hv-75wg-m249) y de `glob`
   (GHSA-3g3m-2fjr-6pw4) solo existen en un major que sus padres, ya en su última versión, todavía no
   piden:
   - `minimatch: "^11.0.7"`: `eslint` (`@eslint/config-array`) y `typescript-eslint` piden `^10`. El
@@ -431,6 +431,10 @@ mecánica:
     sigue tronando.
   - `glob: "^14.0.2"`: `workbox-build` 7.4.1 pide `^11`. Verificado que el service worker precarga
     los mismos 16 archivos que antes, y que en Chromium se instala y avisa de la versión nueva.
+
+  - `parse5: "^8.1.1"` (GHSA-wp8c-jm64-5g84) y `domutils: "^4.1.0"` (GHSA-42h4-gpjh-8xhf y
+    GHSA-67qx-9g9r-35qr): `cheerio`, que trae `mjml`, pide `^7` y `^3`. Solo corren al compilar las
+    plantillas de correo y en las pruebas. Verificado que `bun run compilar-correos` da la misma salida.
 
   Se borra cada uno en cuanto su padre pida el major corregido. **Cuando el padre SÍ acepta la
   versión corregida y bun conserva la vieja en el lockfile** (pasó con `zod`, `fast-uri` y

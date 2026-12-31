@@ -22,7 +22,7 @@ const pedido: PedidoEntrante = {
 
 describe('TarjetaEntrante: lo que eligió el cliente', () => {
   it('muestra la cantidad de una opción repetida y la opción de una opción, como la comanda', () => {
-    render(<Provider><TarjetaEntrante p={pedido} ahora={Date.now()} plegada={false} aceptando={false} ocupada={false}
+    render(<Provider><TarjetaEntrante p={pedido} ahora={Date.now()} zona="America/Mexico_City" plegada={false} aceptando={false} ocupada={false}
       onAceptar={vi.fn()} onRechazar={vi.fn()} /></Provider>);
     // Antes salía «Búfalo, BBQ, Bubble tea chico»: sin el 2× la cocina hace la mitad de búfalo, y
     // sin el 25% el bubble tea sale con el azúcar que sea.
@@ -41,7 +41,7 @@ describe('TarjetaEntrante: alergias e instrucciones (spec 114)', () => {
       r('Refresco', '1', '25.00'),
     ],
   };
-  const pintar = (p: PedidoEntrante, plegada = false) => render(<Provider><TarjetaEntrante p={p} ahora={Date.now()}
+  const pintar = (p: PedidoEntrante, plegada = false) => render(<Provider><TarjetaEntrante p={p} ahora={Date.now()} zona="America/Mexico_City"
     plegada={plegada} aceptando={false} ocupada={false} onAceptar={vi.fn()} onRechazar={vi.fn()} /></Provider>);
 
   it('el aviso va bajo el platillo y bajo la opción que lo trae', () => {
@@ -83,5 +83,22 @@ describe('TarjetaEntrante: alergias e instrucciones (spec 114)', () => {
     unmount();
     pintar(pedido, true);
     expect(screen.getByRole('button', { name: /^2 productos$/ })).toBeInTheDocument();
+  });
+});
+
+// Uno para las 5:15 llegó a las 4:34 y se veía como uno normal: cocina lo prepararía antes de tiempo.
+describe('TarjetaEntrante: pedido programado', () => {
+  const pintar = (extra: Partial<PedidoEntrante>, plegada: boolean) => render(<Provider><TarjetaEntrante p={{ ...pedido, ...extra }}
+    ahora={Date.parse('2026-12-30T10:34:00Z')} zona="America/Mexico_City" plegada={plegada} aceptando={false} ocupada={false}
+    onAceptar={vi.fn()} onRechazar={vi.fn()} /></Provider>);
+
+  it.each([false, true])('dice para qué hora es (plegada: %s)', (plegada) => {
+    pintar({ scheduledFrom: '2026-12-30T11:15:00Z', scheduledTo: '2026-12-30T11:45:00Z' }, plegada);
+    expect(screen.getByText(/^Programado · Entrega 05:15.*a 05:45/)).toBeInTheDocument();
+  });
+
+  it('uno normal no dice nada', () => {
+    pintar({}, false);
+    expect(screen.queryByText(/Programado/)).toBeNull();
   });
 });

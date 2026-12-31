@@ -1,6 +1,6 @@
 import { nombresDeOpciones } from './nombresDeOpciones';
 import type { ReceiptOrder } from '../types/pos';
-import { soloHora } from './horaDelNegocio';
+import { soloHora, textoProgramado } from './horaDelNegocio';
 import { DEFAULT_TIMEZONE } from './zonaPorDefecto';
 import { printableLines } from './printableLines';
 import { orderRef } from './orderRef';
@@ -73,6 +73,9 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
     .join('');
 
   const instrucciones = order.notes ? `<div class="instrucciones">INSTRUCCIONES: ${esc(order.notes)}</div>` : '';
+  // Contra la hora del pedido y no la de ahora: reimprimirla otro día no cambia el papel.
+  const programado = textoProgramado(order, zona ?? DEFAULT_TIMEZONE, order.openedAt);
+  const paraCuando = programado ? `<div class="programado">${esc(programado)}</div>` : '';
   const quien = order.customerName ? `<div class="quien">${esc(order.customerName)}</div>` : '';
 
 // Tipografía grande y de ancho fijo: se lee de lejos, con las manos ocupadas y bajo la luz de una
@@ -95,6 +98,7 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
   /* La alergia sale como un renglón más bajo su platillo, sin resaltar (dueño, 2026-12-11): también
      se imprime en papel térmico. El énfasis vive en la pantalla. */
   .alergia { font-size: 16px; font-weight: 700; padding-left: 14px; text-transform: uppercase; }
+  .programado { font-size: 18px; font-weight: 800; border: 2px solid #000; padding: 3px 6px; margin-bottom: 8px; }
   .instrucciones { font-size: 16px; font-weight: 700; border: 2px solid #000; padding: 3px 6px; margin-bottom: 8px; }
   /* Lo primero que se lee del papel: sin esto, cocina no distingue un agregado de un pedido nuevo
      con el mismo nombre y prepara dos veces. */
@@ -109,6 +113,6 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
   </div>
   <div class="hora">${horaTxt}</div>
 </div>
-${quien}${instrucciones}${lineas}
+${paraCuando}${quien}${instrucciones}${lineas}
 </body></html>`;
 }
