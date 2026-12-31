@@ -3,7 +3,6 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/shopspring/decimal"
 
@@ -67,18 +66,10 @@ func (h *Handlers) SetMenuManager(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PublishedMenu: GET …/connections/{id}/published-menu[?fresh=true].
+// PublishedMenu: GET …/connections/{id}/published-menu.
 func (h *Handlers) PublishedMenu(w http.ResponseWriter, r *http.Request) {
-	fresh := false
-	if v := r.URL.Query().Get("fresh"); v != "" {
-		var err error
-		if fresh, err = strconv.ParseBool(v); err != nil {
-			Error(w, fmt.Errorf("%w: fresh inválido", domain.ErrValidation))
-			return
-		}
-	}
 	if id, _, ok := h.menuRequest(w, r, nil); ok {
-		v, err := h.platformMenu.Published(r.Context(), id, fresh)
+		v, err := h.platformMenu.Published(r.Context(), id)
 		reply(w, v, err)
 	}
 }

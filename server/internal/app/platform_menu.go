@@ -245,13 +245,13 @@ type MenuChangeView struct {
 	Price      *decimal.Decimal `json:"price"`
 }
 
-// Published lista lo publicado con los cambios por subir. `fresh` obliga a releer la plataforma.
-func (s *PlatformMenuService) Published(ctx context.Context, id int64, fresh bool) (*PublishedMenuView, error) {
+// Published lista lo publicado con los cambios por subir.
+func (s *PlatformMenuService) Published(ctx context.Context, id int64) (*PublishedMenuView, error) {
 	c, pub, err := s.managed(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	menu, err := s.publishedMenu(ctx, c, pub, fresh)
+	menu, err := s.publishedMenu(ctx, c, pub, false)
 	if err != nil {
 		return nil, err
 	}

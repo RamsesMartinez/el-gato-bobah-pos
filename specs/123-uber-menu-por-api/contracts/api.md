@@ -5,7 +5,7 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | Método y ruta | Cuerpo → respuesta |
 |---|---|
 | `PUT /admin/platform-menus/connections/{id}/menu-manager` | `{manager: "platform"\|"pos"}` → 204 |
-| `GET …/connections/{id}/published-menu` | → `{manager, readAt, items[], changes[], openUpload: null\|{id, status}, outByPos}`; `?fresh=true` relee la plataforma |
+| `GET …/connections/{id}/published-menu` | → `{manager, readAt, items[], changes[], openUpload: null\|{id, status}, outByPos}` |
 | `PUT …/connections/{id}/menu-changes` | `{action, externalId?, productId?, price?}` → `{id}` |
 | `DELETE …/connections/{id}/menu-changes/{changeId}` | → 204 |
 | `POST …/connections/{id}/menu-review` | `{restoreFrom?}` → `{fingerprint, changes[], skipped[], wouldBeEmpty}` |

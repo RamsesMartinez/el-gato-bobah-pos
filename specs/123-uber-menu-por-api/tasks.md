@@ -34,8 +34,8 @@
 - [X] T014 [P] [US1] Pruebas de integración en `server/internal/integration/platform_menu_test.go`: por omisión Uber Eats; sin permiso 403; con Uber Eats a cargo toda escritura da `MENU_NOT_MANAGED_HERE` y Uber recibe cero llamadas; regresar descarta cambios, apaga lo manual y deja por reactivar lo enviado; bitácora; desconectar y quitar tienda se niegan según el contrato; reconectar vuelve a Uber Eats; otra empresa no la ve
 - [X] T015 [US1] Cambio de responsable en `server/internal/app/platform_menu.go`; candados al desconectar y quitar en `server/internal/app/menus_de_plataforma.go` y el servicio de integración
 - [X] T016 [US1] Rutas y manejador en `server/internal/httpapi/router.go` y `server/internal/httpapi/handlers_platform_menu.go`
-- [ ] T017 [P] [US1] Prueba y llamadas de `web/src/api/platformMenu.ts`
-- [ ] T018 [US1] Selector «Quién maneja el menú», quién pone el precio y de cuándo es (FR-005), y confirmación de regreso con sus conteos en `web/src/features/plataformas/MenuYPreciosPage.tsx`, con su prueba en `MenuYPreciosPage.test.tsx` (fila «Menú y precios» de Maquetas)
+- [X] T017 [P] [US1] Prueba y llamadas de `web/src/api/platformMenu.ts`
+- [X] T018 [US1] Selector «Quién maneja el menú», quién pone el precio y de cuándo es (FR-005), y confirmación de regreso con sus conteos en `web/src/features/plataformas/MenuYPreciosPage.tsx`, con su prueba en `MenuYPreciosPage.test.tsx` (fila «Menú y precios» de Maquetas)
 
 ## Phase 4: User Story 2 — Preparar cambios y subirlos (P1)
 
@@ -45,8 +45,8 @@
 - [X] T020 [P] [US2] Pruebas de integración de la subida en `server/internal/integration/platform_menu_upload_test.go`: revisión contra lo publicado; huella vieja 409; respaldo confirmado antes del envío y sin respaldo no se envía; dos a la vez pasa una; rechazo deja los cambios; sin respuesta y caída a la mitad quedan sin confirmar y se resuelven leyendo; edición hecha durante la subida no se pierde; menú sin platillos; ya no aplican; parejas y precios por tienda después, y aviso a las tabletas; límites de cuerpo y de frecuencia; agotados del POS conservados (FR-030); bitácora
 - [X] T021 [US2] Lista publicada, cambios, revisión, subida y comprobación en `server/internal/app/platform_menu.go`
 - [X] T022 [US2] Rutas y manejadores (arreglos nunca nulos, límites de cuerpo y de frecuencia) en `server/internal/httpapi/handlers_platform_menu.go` y `router.go`
-- [ ] T023 [US2] `web/src/features/plataformas/PublishedMenu.tsx` con su prueba: dos columnas, precio, quitar/deshacer, agregar, panel «Por subir», vacío, leyendo y sin lectura, dos tiendas (fila «Menú y precios» de Maquetas)
-- [ ] T024 [US2] `web/src/features/plataformas/MenuReview.tsx` con su prueba: grupos, totales, ya no aplican, sin cambios, subiendo, subido, rechazado, sin confirmar con «Comprobar», cambió en Uber Eats (fila «Revisión y subida» de Maquetas)
+- [X] T023 [US2] `web/src/features/plataformas/PublishedMenu.tsx` con su prueba: dos columnas, precio, quitar/deshacer, agregar, panel «Por subir», vacío, leyendo y sin lectura, dos tiendas (fila «Menú y precios» de Maquetas)
+- [X] T024 [US2] `web/src/features/plataformas/MenuReview.tsx` con su prueba: grupos, totales, ya no aplican, sin cambios, subiendo, subido, rechazado, sin confirmar con «Comprobar», cambió en Uber Eats (fila «Revisión y subida» de Maquetas)
 
 ## Phase 5: User Story 3 — Lo que se acabó se agota solo (P1)
 
@@ -55,7 +55,7 @@
 - [X] T025 [P] [US3] Pruebas de integración en `server/internal/integration/platform_availability_test.go`: producto con varios platillos; insumo por receta base de producto y de extra; aviso del sistema no cuenta; agotado del mostrador (FR-025); deshacer, llegó y conteo reactivan; ya agotado en Uber no se toca; tienda de Uber Eats a cargo no se toca; dos sucursales activas y dos empresas; reintento, 404 cada hora, un solo aviso al rendirse; tienda regresada se reactiva; cero subidas de menú; a mano (FR-027): sin permiso de «Se acabó» 403, platillo sin pareja, dos tiendas, tienda que maneja Uber Eats, de otra sucursal o de otra empresa rechazada, y reactivar deja agotado lo que sigue sin existencia; `inTheThreeCases`
 - [X] T026 [US3] Barrido en `server/internal/app/platform_availability.go` y su arranque cada 10 s en `server/cmd/api/main.go`
 - [X] T027 [US3] Buscar, agotar y reactivar a mano: servicio, rutas y permiso de «Se acabó» en `server/internal/app/platform_availability.go`, `server/internal/httpapi/handlers_platform_menu.go` y `router.go`
-- [ ] T028 [US3] Platillos en la búsqueda y panel «Agotado en Uber Eats» en `web/src/features/se-acabo/SeAcaboPage.tsx`, con su prueba (fila «Se acabó» de Maquetas)
+- [X] T028 [US3] Platillos en la búsqueda y panel «Agotado en Uber Eats» en `web/src/features/se-acabo/SeAcaboPage.tsx`, con su prueba (fila «Se acabó» de Maquetas)
 
 ## Phase 6: User Story 4 — Volver al menú anterior (P2)
 
@@ -63,7 +63,7 @@
 
 - [X] T029 [US4] Pruebas de integración en `server/internal/integration/platform_menu_upload_test.go`: restaurar deja el menú guardado salvo lo agotado por el POS, guarda también el que había, no toca los cambios por subir, no acepta un respaldo de otra tienda ni empresa; queda en la bitácora con la persona; la lista no trae los menús
 - [X] T030 [US4] Restaurar y lista de subidas en `server/internal/app/platform_menu.go` y su manejador
-- [ ] T031 [US4] `web/src/features/plataformas/MenuUploads.tsx` con su prueba, abriendo `MenuReview` (fila «Revisión y subida» de Maquetas)
+- [X] T031 [US4] `web/src/features/plataformas/MenuUploads.tsx` con su prueba, abriendo `MenuReview` (fila «Revisión y subida» de Maquetas)
 
 ## Phase 7: Polish & Cross-Cutting
 

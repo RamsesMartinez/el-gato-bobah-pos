@@ -233,7 +233,7 @@ func TestWithThePlatformInChargeNothingIsWritten(t *testing.T) {
 	t.Parallel()
 	k := newMenuKit(t, "menu-plataforma")
 	price := app.MenuChangeInput{Action: "price", ExternalID: "dulce", Price: pesosPtr("95")}
-	_, errView := k.svc.Published(k.ctx, k.conn, false)
+	_, errView := k.svc.Published(k.ctx, k.conn)
 	_, errSave := k.svc.SaveChange(k.ctx, k.conn, price, k.e.user)
 	_, errReview := k.svc.Review(k.ctx, k.conn, nil)
 	_, errUpload := k.svc.Upload(k.ctx, k.conn, "x", nil, k.e.user)
@@ -335,7 +335,7 @@ func TestMenuChangesAreCheckedAgainstWhatIsPublished(t *testing.T) {
 	k.change(t, app.MenuChangeInput{Action: "price", ExternalID: "dulce", Price: pesosPtr("96")})
 	k.change(t, app.MenuChangeInput{Action: "price", ExternalID: "nuez", Price: pesosPtr("0")}) // un extra gratis sí
 	add := k.change(t, app.MenuChangeInput{Action: "add", ProductID: fresh})
-	v, err := k.svc.Published(k.ctx, k.conn, false)
+	v, err := k.svc.Published(k.ctx, k.conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestPlatformMenuInTheThreeCases(t *testing.T) {
 	inTheThreeCases(t, k.e.company, other, func(t *testing.T, st *store.Store, ctx context.Context) {
 		svc := app.NewPlatformMenuService(st, k.uber, k.reader, nil)
 		avail := app.NewPlatformAvailabilityService(st, k.uber, "prueba", nil)
-		_, e1 := svc.Published(ctx, k.conn, false)
+		_, e1 := svc.Published(ctx, k.conn)
 		_, e2 := svc.SaveChange(ctx, k.conn, app.MenuChangeInput{Action: "price", ExternalID: "dulce", Price: pesosPtr("1")}, k.e.user)
 		_, e3 := svc.Review(ctx, k.conn, &up)
 		_, e4 := svc.Upload(ctx, k.conn, "x", nil, k.e.user)
@@ -434,7 +434,6 @@ func TestPlatformMenuRoutes(t *testing.T) {
 	}
 	expect("POST", base+"/menu-review", admin, `{}`, 409, "MENU_NOT_MANAGED_HERE")
 	expect("PUT", base+"/menu-manager", admin, `{"manager":"pos"}`, 204, "")
-	expect("GET", base+"/published-menu?fresh=quizas", admin, "", 400, "")
 	expect("GET", base+"/published-menu", admin, "", 200, `"changes":[]`)
 	expect("GET", base+"/menu-uploads", admin, "", 200, `"uploads":[]`)
 	expect("POST", base+"/menu-review", admin, `{}`, 200, `"changes":[],"skipped":[]`)

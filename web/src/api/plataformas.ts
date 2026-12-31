@@ -50,6 +50,8 @@ export interface ConexionDePlataforma {
   /** La sucursal de la tienda (spec 107). Opcional: una versión anterior del servidor no la manda. */
   branchName?: string;
   active: boolean;
+  /** Quién maneja el menú (spec 123). Opcional: la versión anterior del servidor no la manda. */
+  menuManager?: 'platform' | 'pos';
   /** Si el despliegue tiene credenciales para esa plataforma. Nunca viaja el secreto ni parte de él. */
   credentialsConfigured: boolean;
   /** `null` = NUNCA se ha leído. No es lo mismo que «sin diferencias». */

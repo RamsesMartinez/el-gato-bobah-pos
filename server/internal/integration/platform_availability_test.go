@@ -90,7 +90,7 @@ func TestReportingAnIngredientOutSuspendsItsDishes(t *testing.T) {
 	if s := k.uber.sent(); s != "" {
 		t.Fatalf("lo ya agotado se volvió a mandar: %q", s)
 	}
-	v, err := k.svc.Published(k.ctx, k.conn, true)
+	v, err := k.svc.Published(k.ctx, k.conn)
 	if err != nil || v.OutByPOS != 2 || v.Items[0].Out == nil || *v.Items[0].Out != "pos" {
 		t.Fatalf("la pantalla no lo dice: %+v, %v", v, err)
 	}

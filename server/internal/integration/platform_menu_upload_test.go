@@ -247,7 +247,7 @@ func TestAnUploadWithoutAnswerIsResolvedByReading(t *testing.T) {
 	if err != nil || res.Status != domain.MenuUploadUnconfirmed {
 		t.Fatalf("sin respuesta = %+v, %v", res, err)
 	}
-	v, err := k.svc.Published(k.ctx, k.conn, false)
+	v, err := k.svc.Published(k.ctx, k.conn)
 	if err != nil || v.OpenUpload == nil || v.OpenUpload.Status != domain.MenuUploadUnconfirmed {
 		t.Fatalf("la pantalla no sabe que está sin confirmar: %+v, %v", v, err)
 	}
