@@ -232,3 +232,11 @@ it('la comanda de un pedido programado dice para qué hora es, y la de uno norma
   expect(html).toMatch(/class="programado">Programado · Entrega 05:15.*a 05:45/);
   expect(buildKitchenHtml(pedido)).not.toContain('Programado');
 });
+
+// Medido en Chromium a 189 px (rollo de 58 mm): junto a la referencia, la hora terminaba en 232 y la
+// impresora la cortaba. Con lugar se queda a la derecha; sin él baja a su propio renglón, entera.
+it('la hora de llegada baja de renglón en vez de salirse del papel', () => {
+  const html = buildKitchenHtml(pedido);
+  expect(html).toMatch(/\.cab \{[^}]*flex-wrap: wrap/);
+  expect(html).toMatch(/\.hora \{[^}]*white-space: nowrap/);
+});

@@ -87,9 +87,9 @@ export function buildKitchenHtml(order: ReceiptOrder, soloLineas?: number[], zon
   .folio { font-size: ${tamanoDelFolio(order.folioName || orderRef(order))}px; font-weight: 800; line-height: 1.05; }
   /* Negro y grueso: la térmica imprime a 1 bit, y un gris sale como puntos salteados. */
   .num { font-size: 15px; font-weight: 800; color: #000; }
-  .cab { display: flex; justify-content: space-between; align-items: baseline;
+  .cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
          border-bottom: 2px dashed #000; padding-bottom: 6px; margin-bottom: 8px; }
-  .hora { font-size: 16px; }
+  .hora { font-size: 16px; margin-left: auto; white-space: nowrap; }
   .quien { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
   .linea { margin-bottom: 10px; }
   .prod { font-size: 20px; font-weight: 700; }
