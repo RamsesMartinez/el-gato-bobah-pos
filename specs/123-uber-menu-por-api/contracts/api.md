@@ -12,7 +12,7 @@ Todo bajo `/api/v1`. Las de `/admin/platform-menus` piden `platforms.configure`.
 | `POST …/connections/{id}/menu-uploads` | `{fingerprint, restoreFrom?}` → `{id, status}` |
 | `GET …/connections/{id}/menu-uploads` | → `{uploads: [{id, status, changeCount, restoredFrom, by, at}]}` |
 | `POST …/connections/{id}/menu-uploads/{uploadId}/check` | comprueba una sin confirmar → `{id, status}` |
-| `GET /stock-out/platform-items?q=` | permiso de «Se acabó» → `{items: [{name, stores[], refs: [{connectionId, externalId}], out}]}`; sin `q`, los agotados a mano |
+| `GET /stock-out/platform-items?q=` | permiso de «Se acabó» → `{items: [{name, stores[], refs: [{connectionId, externalId}], out}]}`; sin `q`, los agotados a mano. Solo tiendas de la sucursal de la sesión |
 | `PUT /stock-out/platform-items` | mismo permiso, `{refs[], out}` → 204 |
 
 - `items[]`: `{externalId, kind, name, category, price, linkedProductId, out: null\|"pos"\|"uber"}`.

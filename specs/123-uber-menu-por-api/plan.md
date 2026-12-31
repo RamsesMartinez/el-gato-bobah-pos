@@ -103,7 +103,7 @@ server/
     ├── app/platform_menu.go              # responsable, cambios, revisar, subir, restaurar
     ├── app/platform_availability.go      # barrido de agotados
     ├── httpapi/handlers_platform_menu.go
-    └── integration/{migration_0150,platform_menu,platform_availability}_test.go
+    └── integration/{migration_0150,platform_menu,platform_menu_upload,platform_availability}_test.go
 web/src/
 ├── api/platformMenu.ts
 ├── features/plataformas/{MenuYPreciosPage,PublishedMenu,MenuReview,MenuUploads}.tsx

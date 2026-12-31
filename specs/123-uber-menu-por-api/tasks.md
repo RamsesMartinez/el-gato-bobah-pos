@@ -41,8 +41,8 @@
 
 **Goal**: cambiar, agregar, quitar, revisar y subir. **Independent Test**: los tres cambios llegan y ninguno más.
 
-- [ ] T019 [P] [US2] Pruebas de integración de cambios por subir en `server/internal/integration/platform_menu_test.go`: guardar, reemplazar, descartar, precio inválido, producto inactivo o ya publicado, opción sin quitar, precio propuesto (FR-008), `inTheThreeCases`
-- [ ] T020 [P] [US2] Pruebas de integración de la subida en `server/internal/integration/platform_menu_upload_test.go`: revisión contra lo publicado; huella vieja 409; respaldo confirmado antes del envío y sin respaldo no se envía; dos a la vez pasa una; rechazo deja los cambios; sin respuesta y caída a la mitad quedan sin confirmar y se resuelven leyendo; edición hecha durante la subida no se pierde; menú sin platillos; ya no aplican; parejas y precios por tienda después; agotados del POS conservados (FR-030); bitácora
+- [ ] T019 [US2] Pruebas de integración de cambios por subir en `server/internal/integration/platform_menu_test.go`: guardar, reemplazar, descartar, precio inválido, producto inactivo o ya publicado, opción sin quitar, precio propuesto (FR-008), `inTheThreeCases`
+- [ ] T020 [P] [US2] Pruebas de integración de la subida en `server/internal/integration/platform_menu_upload_test.go`: revisión contra lo publicado; huella vieja 409; respaldo confirmado antes del envío y sin respaldo no se envía; dos a la vez pasa una; rechazo deja los cambios; sin respuesta y caída a la mitad quedan sin confirmar y se resuelven leyendo; edición hecha durante la subida no se pierde; menú sin platillos; ya no aplican; parejas y precios por tienda después, y aviso a las tabletas; límites de cuerpo y de frecuencia; agotados del POS conservados (FR-030); bitácora
 - [ ] T021 [US2] Lista publicada, cambios, revisión, subida y comprobación en `server/internal/app/platform_menu.go`
 - [ ] T022 [US2] Rutas y manejadores (arreglos nunca nulos, límites de cuerpo y de frecuencia) en `server/internal/httpapi/handlers_platform_menu.go` y `router.go`
 - [ ] T023 [US2] `web/src/features/plataformas/PublishedMenu.tsx` con su prueba: dos columnas, precio, quitar/deshacer, agregar, panel «Por subir», vacío, leyendo y sin lectura, dos tiendas (fila «Menú y precios» de Maquetas)
@@ -52,7 +52,7 @@
 
 **Goal**: agotar y reactivar sin segunda decisión. **Independent Test**: reportar, ver agotado, deshacer, ver disponible.
 
-- [ ] T025 [P] [US3] Pruebas de integración en `server/internal/integration/platform_availability_test.go`: producto con varios platillos; insumo por receta base de producto y de extra; aviso del sistema no cuenta; agotado del mostrador (FR-025); deshacer, llegó y conteo reactivan; ya agotado en Uber no se toca; tienda de Uber Eats a cargo no se toca; dos sucursales activas y dos empresas; reintento, 404 cada hora, un solo aviso al rendirse; tienda regresada se reactiva; cero subidas de menú; `inTheThreeCases`
+- [ ] T025 [P] [US3] Pruebas de integración en `server/internal/integration/platform_availability_test.go`: producto con varios platillos; insumo por receta base de producto y de extra; aviso del sistema no cuenta; agotado del mostrador (FR-025); deshacer, llegó y conteo reactivan; ya agotado en Uber no se toca; tienda de Uber Eats a cargo no se toca; dos sucursales activas y dos empresas; reintento, 404 cada hora, un solo aviso al rendirse; tienda regresada se reactiva; cero subidas de menú; a mano (FR-027): sin permiso de «Se acabó» 403, platillo sin pareja, dos tiendas, tienda que maneja Uber Eats, de otra sucursal o de otra empresa rechazada, y reactivar deja agotado lo que sigue sin existencia; `inTheThreeCases`
 - [ ] T026 [US3] Barrido en `server/internal/app/platform_availability.go` y su arranque cada 10 s en `server/cmd/api/main.go`
 - [ ] T027 [US3] Buscar, agotar y reactivar a mano: servicio, rutas y permiso de «Se acabó» en `server/internal/app/platform_availability.go`, `server/internal/httpapi/handlers_platform_menu.go` y `router.go`
 - [ ] T028 [US3] Platillos en la búsqueda y panel «Agotado en Uber Eats» en `web/src/features/se-acabo/SeAcaboPage.tsx`, con su prueba (fila «Se acabó» de Maquetas)
@@ -61,7 +61,7 @@
 
 **Goal**: restaurar con la misma revisión. **Independent Test**: subir, restaurar, comparar.
 
-- [ ] T029 [P] [US4] Pruebas de integración en `server/internal/integration/platform_menu_upload_test.go`: restaurar deja el menú guardado salvo lo agotado por el POS, guarda también el que había, no toca los cambios por subir, no acepta un respaldo de otra tienda ni empresa; la lista no trae los menús
+- [ ] T029 [US4] Pruebas de integración en `server/internal/integration/platform_menu_upload_test.go`: restaurar deja el menú guardado salvo lo agotado por el POS, guarda también el que había, no toca los cambios por subir, no acepta un respaldo de otra tienda ni empresa; queda en la bitácora con la persona; la lista no trae los menús
 - [ ] T030 [US4] Restaurar y lista de subidas en `server/internal/app/platform_menu.go` y su manejador
 - [ ] T031 [US4] `web/src/features/plataformas/MenuUploads.tsx` con su prueba, abriendo `MenuReview` (fila «Revisión y subida» de Maquetas)
 
@@ -77,6 +77,7 @@
 
 - Fase 2 bloquea todo. US1 bloquea US2, US3 y US4 (el candado). US4 depende de US2 (la revisión).
 - US3 es independiente de US2, salvo FR-030, que se prueba en T020 con filas de agotado sembradas.
+- T036 corre después del merge a develop y de su despliegue al ambiente de pruebas (lo pidió el dueño).
 - Dentro de cada historia: pruebas → servicio → rutas → pantalla.
 
 ## Parallel Example

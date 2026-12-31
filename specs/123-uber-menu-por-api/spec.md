@@ -124,8 +124,8 @@ Si una subida salió mal, quien configura las plataformas vuelve a publicar el m
 - **Desconectar una tienda a cargo del POS**: primero se regresa su menú a Uber Eats, para no dejar
   platillos agotados sin quién los reactive. **Desconectada**: no se sube ni se agota; sus respaldos
   siguen, y por eso una tienda con respaldos no se quita del POS.
-- **El sistema se cae a media subida**: queda «sin confirmar», con el menú anterior guardado, y no
-  bloquea la siguiente.
+- **El sistema se cae a media subida**: queda «sin confirmar», con el menú anterior guardado. Al revisar o
+  subir otra vez, el sistema la comprueba solo leyendo el menú y sigue.
 - **Uber Eats rechaza la subida**: los cambios siguen pendientes y se dice que Uber Eats no la aceptó.
 - **Se acabó algo mientras se revisa**: el agotado no cuenta como cambio de menú ni invalida la revisión.
 - **Un producto agregado se inactivó antes de subir**: sale de la lista y la revisión lo dice.
@@ -202,7 +202,8 @@ Si una subida salió mal, quien configura las plataformas vuelve a publicar el m
 - **FR-026**: Cuando deja de cumplirse la causa, el sistema MUST reactivar lo que él mismo agotó, y
   MUST NOT reactivar lo que se agotó directamente en Uber Eats.
 - **FR-027**: Quien puede reportar «Se acabó» MUST poder agotar y reactivar, desde esa pantalla, un
-  platillo publicado en tiendas a cargo del POS, aunque su producto no lleve existencia.
+  platillo publicado en las tiendas a cargo del POS de la sucursal donde está, aunque su producto no
+  lleve existencia.
 - **FR-028**: Agotar y reactivar MUST NOT resubir el menú ni cambiar ningún otro dato del artículo.
 - **FR-029**: Un agotado o reactivado que Uber Eats no confirma MUST reintentarse, y si se rinde MUST
   avisarse a soporte por el canal de avisos de error que ya existe; quien opera no recibe la falla.
