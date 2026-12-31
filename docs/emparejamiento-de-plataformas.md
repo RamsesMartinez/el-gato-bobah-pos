@@ -6,6 +6,13 @@ Recoge lo que el dueño decidió y lo que salió de evaluar la pantalla actual. 
 ese spec, junto con [catalogo-por-canal.md](catalogo-por-canal.md), cuya decisión 1 —el mapeo
 apunta a una configuración vendible, no a un producto— sigue mandando.
 
+## 0. Enmienda (2026-12-10): cada tienda dice quién maneja su menú
+
+Por omisión manda la plataforma y todo lo del §1 sigue igual. Una tienda puede pasar a que **su menú
+lo maneje el POS**: entonces el precio se captura en el POS y se publica (spec 123). Reabre el camino
+3 del §5, ya con tienda de prueba. La regla completa está en la constitución, *Restricciones del
+producto*.
+
 ## 1. Regla decidida (2026-09-28): con la API conectada, el precio lo pone la plataforma
 
 **Si una plataforma está conectada por API, su precio manda siempre.** El precio por plataforma
